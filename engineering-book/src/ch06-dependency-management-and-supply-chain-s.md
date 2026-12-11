@@ -1,33 +1,28 @@
-# Dependency Management and Supply Chain Security 🟢
+# Управление зависимостями и безопасность цепочки поставок 🟢
 
-> **What you'll learn:**
-> - Scanning for known vulnerabilities with `cargo-audit`
-> - Enforcing license, advisory, and source policies with `cargo-deny`
-> - Supply chain trust verification with Mozilla's `cargo-vet`
-> - Tracking outdated dependencies and detecting breaking API changes
-> - Visualizing and deduplicating your dependency tree
+> **Что вы изучите:**
+> - Поиск известных уязвимостей через `cargo-audit`
+> - Проверку лицензий, уведомлений и источников через `cargo-deny`
+> - Проверку доверия к цепочке поставок через `cargo-vet` от Mozilla
+> - Отслеживание устаревших зависимостей и несовместимых изменений API
+> - Просмотр и дедупликацию дерева зависимостей
 >
-> **Cross-references:** [Release Profiles](ch07-release-profiles-and-binary-size.md) — `cargo-udeps` trims unused dependencies found here · [CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) — audit and deny jobs in the pipeline · [Build Scripts](ch01-build-scripts-buildrs-in-depth.md) — `build-dependencies` are part of your supply chain too
+> **Связанные главы:** [профили выпуска](ch07-release-profiles-and-binary-size.md) — `cargo-udeps` находит неиспользуемые зависимости · [конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md) — задания `audit` и `deny` в конвейере · [сценарии сборки](ch01-build-scripts-buildrs-in-depth.md) — `build-dependencies` тоже часть цепочки поставок
 
-A Rust binary doesn't just contain your code — it contains every transitive
-dependency in your `Cargo.lock`. A vulnerability, license violation, or
-malicious crate anywhere in that tree becomes *your* problem. This chapter
-covers the tools that make dependency management auditable and automated.
+Двоичный файл Rust содержит не только ваш код: в нём все транзитивные зависимости из `Cargo.lock`. Уязвимость, нарушение лицензии или вредоносный крейт в этом дереве становятся *вашей* проблемой. Глава описывает инструменты, которые делают управление зависимостями проверяемым и автоматическим.
 
-### cargo-audit — Known Vulnerability Scanning
+### cargo-audit: поиск известных уязвимостей
 
-[`cargo-audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit)
-checks your `Cargo.lock` against the [RustSec Advisory Database](https://rustsec.org/),
-which tracks known vulnerabilities in published crates.
+[`cargo-audit`](https://github.com/rustsec/rustsec/tree/main/cargo-audit) сверяет `Cargo.lock` с [базой RustSec](https://rustsec.org/). База отслеживает известные уязвимости опубликованных крейтов.
 
 ```bash
-# Install
+# Установка
 cargo install cargo-audit
 
-# Scan for known vulnerabilities
+# Поиск известных уязвимостей
 cargo audit
 
-# Output:
+# Вывод:
 # Crate:     chrono
 # Version:   0.4.19
 # Title:     Potential segfault in localtime_r invocations
@@ -36,24 +31,24 @@ cargo audit
 # URL:       https://rustsec.org/advisories/RUSTSEC-2020-0159
 # Solution:  Upgrade to >= 0.4.20
 
-# Check and fail CI if vulnerabilities exist
+# Проверка с ошибкой CI при уязвимостях
 cargo audit --deny warnings
 
-# Generate JSON output for automated processing
+# Вывод JSON для автоматической обработки
 cargo audit --json
 
-# Fix vulnerabilities by updating Cargo.lock
+# Исправление через обновление Cargo.lock
 cargo audit fix
 ```
 
-**CI integration:**
+**Интеграция в CI:**
 
 ```yaml
 # .github/workflows/audit.yml
 name: Security Audit
 on:
   schedule:
-    - cron: '0 0 * * *'  # Daily check — advisories appear continuously
+    - cron: '0 0 * * *'  # Ежедневная проверка: уведомления появляются постоянно
   push:
     paths: ['Cargo.lock']
 
@@ -67,44 +62,43 @@ jobs:
           token: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-### cargo-deny — Comprehensive Policy Enforcement
+### cargo-deny: проверка политик
 
-[`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny) goes far beyond
-vulnerability scanning. It enforces policies across four dimensions:
+[`cargo-deny`](https://github.com/EmbarkStudios/cargo-deny) выходит далеко за рамки уязвимостей. Он проверяет четыре направления:
 
-1. **Advisories** — known vulnerabilities (like cargo-audit)
-2. **Licenses** — allowed/denied license list
-3. **Bans** — forbidden crates or duplicate versions
-4. **Sources** — allowed registries and git sources
+1. **Уведомления**: известные уязвимости, как в `cargo-audit`
+2. **Лицензии**: список разрешённых и запрещённых лицензий
+3. **Запреты**: запрещённые крейты и повторяющиеся версии
+4. **Источники**: разрешённые реестры и git-источники
 
 ```bash
-# Install
+# Установка
 cargo install cargo-deny
 
-# Initialize configuration
+# Создаём конфигурацию
 cargo deny init
-# Creates deny.toml with documented defaults
+# Создаёт deny.toml с настройками по умолчанию и пояснениями
 
-# Run all checks
+# Все проверки
 cargo deny check
 
-# Run specific checks
+# Отдельные проверки
 cargo deny check advisories
 cargo deny check licenses
 cargo deny check bans
 cargo deny check sources
 ```
 
-**Example `deny.toml`:**
+**Пример `deny.toml`:**
 
 ```toml
 # deny.toml
 
 [advisories]
-vulnerability = "deny"        # Fail on known vulnerabilities
-unmaintained = "warn"         # Warn on unmaintained crates
-yanked = "deny"               # Fail on yanked crates
-notice = "warn"               # Warn on informational advisories
+vulnerability = "deny"        # Ошибка при известных уязвимостях
+unmaintained = "warn"         # Предупреждение о крейтах без поддержки
+yanked = "deny"               # Ошибка при отозванных крейтах
+notice = "warn"               # Предупреждение об информационных уведомлениях
 
 [licenses]
 allow = [
@@ -115,109 +109,104 @@ allow = [
     "ISC",
     "Unicode-DFS-2016",
 ]
-copyleft = "deny"             # No GPL/LGPL/AGPL in this project
-default = "deny"              # Deny anything not explicitly allowed
+copyleft = "deny"             # В проекте нет GPL, LGPL и AGPL
+default = "deny"              # Запрещаем всё, что не разрешено явно
 
 [bans]
-multiple-versions = "warn"    # Warn if same crate appears at 2 versions
-wildcards = "deny"            # No path = "*" in dependencies
-highlight = "all"             # Show all duplicates, not just first
+multiple-versions = "warn"    # Предупреждение, если крейт есть в двух версиях
+wildcards = "deny"            # Запрещаем путь "*" в зависимостях
+highlight = "all"             # Показываем все повторы, а не только первый
 
-# Ban specific problematic crates
+# Запрещаем конкретные проблемные крейты
 deny = [
-    # openssl-sys pulls in C OpenSSL — prefer rustls
+    # openssl-sys тянет OpenSSL на C: предпочитаем rustls
     { name = "openssl-sys", wrappers = ["native-tls"] },
 ]
 
-# Allow specific duplicate versions (when unavoidable)
+# Разрешаем конкретные повторяющиеся версии, если без них нельзя
 [[bans.skip]]
 name = "syn"
-version = "1.0"               # syn 1.x and 2.x often coexist
+version = "1.0"               # syn 1.x и 2.x часто сосуществуют
 
 [sources]
-unknown-registry = "deny"     # Only allow crates.io
-unknown-git = "deny"          # No random git dependencies
+unknown-registry = "deny"     # Разрешаем только crates.io
+unknown-git = "deny"          # Запрещаем произвольные зависимости из git
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 ```
 
-**License enforcement** is particularly valuable for commercial projects:
+**Проверка лицензий** особенно полезна коммерческим проектам:
 
 ```bash
-# Check which licenses are in your dependency tree
+# Какие лицензии есть в дереве зависимостей
 cargo deny list
 
-# Output:
+# Вывод:
 # MIT          — 127 crates
 # Apache-2.0   — 89 crates
 # BSD-3-Clause — 12 crates
-# MPL-2.0      — 3 crates   ← might need legal review
+# MPL-2.0      — 3 crates   ← возможна юридическая проверка
 # Unicode-DFS  — 1 crate
 ```
 
-### cargo-vet — Supply Chain Trust Verification
+### cargo-vet: проверка доверия
 
-[`cargo-vet`](https://github.com/mozilla/cargo-vet) (from Mozilla) addresses a
-different question: not "does this crate have known bugs?" but "has a trusted
-human actually reviewed this code?"
+[`cargo-vet`](https://github.com/mozilla/cargo-vet) от Mozilla отвечает на другой вопрос. Не «есть ли в крейте известные ошибки», а «проверил ли этот код доверенный человек».
 
 ```bash
-# Install
+# Установка
 cargo install cargo-vet
 
-# Initialize (creates supply-chain/ directory)
+# Инициализация: создаёт каталог supply-chain
 cargo vet init
 
-# Check which crates need review
+# Какие крейты нужно проверить
 cargo vet
 
-# After reviewing a crate, certify it:
+# После проверки крейта выдаём подтверждение
 cargo vet certify serde 1.0.203
-# Records that you've audited serde 1.0.203 for your criteria
+# Записывает, что serde 1.0.203 проверен по вашим критериям
 
-# Import audits from trusted organizations
+# Импортируем проверки доверенных организаций
 cargo vet import mozilla
 cargo vet import google
 cargo vet import bytecode-alliance
 ```
 
-**How it works:**
+**Как это устроено:**
 
 ```text
 supply-chain/
-├── audits.toml       ← Your team's audit certifications
-├── config.toml       ← Trust configuration and criteria
-└── imports.lock      ← Pinned imports from other organizations
+├── audits.toml       ← подтверждения проверок вашей команды
+├── config.toml       ← настройки доверия и критерии
+└── imports.lock      ← зафиксированные импорты других организаций
 ```
 
-`cargo-vet` is most valuable for organizations with strict supply-chain
-requirements (government, finance, infrastructure). For most teams,
-`cargo-deny` provides sufficient protection.
+`cargo-vet` нужен организациям с жёсткими требованиями к цепочке поставок: государственные структуры, финансы, инфраструктура. Большинству команд хватает `cargo-deny`.
 
-### cargo-outdated and cargo-semver-checks
+### cargo-outdated и cargo-semver-checks
 
-**`cargo-outdated`** — find dependencies that have newer versions:
+**`cargo-outdated`** находит зависимости с новыми версиями:
 
 ```bash
 cargo install cargo-outdated
 
 cargo outdated --workspace
-# Output:
+# Вывод:
 # Name        Project  Compat  Latest   Kind
 # serde       1.0.193  1.0.203 1.0.203  Normal
 # regex       1.9.6    1.10.4  1.10.4   Normal
-# thiserror   1.0.50   1.0.61  2.0.3    Normal  ← major version available
+# thiserror   1.0.50   1.0.61  2.0.3    Normal  ← доступна новая мажорная версия
 ```
 
-**`cargo-semver-checks`** — detect breaking API changes before publishing.
-Essential for library crates:
+**`cargo-semver-checks`** находит несовместимые изменения API до публикации. Это важно для крейтов-библиотек:
 
 ```bash
 cargo install cargo-semver-checks
 
-# Check if your changes are semver-compatible
+# Проверяем совместимость изменений с semver
 cargo semver-checks
 
-# Output:
+# Вывод:
 # ✗ Function `parse_gpu_csv` is now private (was public)
 #   → This is a BREAKING change. Bump MAJOR version.
 #
@@ -227,22 +216,21 @@ cargo semver-checks
 # ✓ Function `parse_gpu_csv_v2` was added (non-breaking)
 ```
 
-### cargo-tree — Dependency Visualization and Deduplication
+### cargo-tree: просмотр и дедупликация зависимостей
 
-`cargo tree` is built into Cargo (no installation needed) and is invaluable
-for understanding your dependency graph:
+`cargo tree` входит в Cargo, установка не нужна. Он помогает понять граф зависимостей:
 
 ```bash
-# Full dependency tree
+# Полное дерево зависимостей
 cargo tree
 
-# Find why a specific crate is included
+# Почему в дереве есть конкретный крейт
 cargo tree --invert --package openssl-sys
-# Shows all paths from your crate to openssl-sys
+# Все пути от вашего крейта к openssl-sys
 
-# Find duplicate versions
+# Повторяющиеся версии
 cargo tree --duplicates
-# Output:
+# Вывод:
 # syn v1.0.109
 # └── serde_derive v1.0.193
 #
@@ -250,29 +238,24 @@ cargo tree --duplicates
 # ├── thiserror-impl v1.0.56
 # └── tokio-macros v2.2.0
 
-# Show only direct dependencies
+# Только прямые зависимости
 cargo tree --depth 1
 
-# Show dependency features
+# Возможности зависимостей
 cargo tree --format "{p} {f}"
 
-# Count total dependencies
+# Общее число зависимостей
 cargo tree | wc -l
 ```
 
-**Deduplication strategy**: When `cargo tree --duplicates` shows the same crate
-at two major versions, check if you can update the dependency chain to unify them.
-Each duplicate adds compile time and binary size.
+**Стратегия дедупликации.** Когда `cargo tree --duplicates` показывает один крейт в двух мажорных версиях, проверьте, можно ли обновить цепочку и объединить их. Каждый повтор добавляет время компиляции и размер файла.
 
-### Application: Multi-Crate Dependency Hygiene
+### Применение: гигиена зависимостей рабочего пространства
 
-The workspace uses `[workspace.dependencies]` for centralized
-version management — an excellent practice. Combined with
-[`cargo tree --duplicates`](ch07-release-profiles-and-binary-size.md) for size
-analysis, this prevents version drift and reduces binary bloat:
+Рабочее пространство применяет `[workspace.dependencies]` для централизованного управления версиями. Это хорошая практика. Вместе с [`cargo tree --duplicates`](ch07-release-profiles-and-binary-size.md) для анализа размера она предотвращает расхождение версий и лишний объём файла:
 
 ```toml
-# Root Cargo.toml — all versions pinned in one place
+# Корневой Cargo.toml: все версии в одном месте
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = { version = "1.0", features = ["preserve_order"] }
@@ -282,17 +265,17 @@ anyhow = "1.0"
 rayon = "1.8"
 ```
 
-**Recommended additions for the project:**
+**Рекомендуемые дополнения для проекта:**
 
 ```bash
-# Add to CI pipeline:
-cargo deny init              # One-time setup
-cargo deny check             # Every PR — licenses, advisories, bans
-cargo audit --deny warnings  # Every push — vulnerability scanning
-cargo outdated --workspace   # Weekly — track available updates
+# Добавить в конвейер CI:
+cargo deny init              # разовая настройка
+cargo deny check             # каждый запрос на слияние: лицензии, уведомления, запреты
+cargo audit --deny warnings  # каждая отправка: поиск уязвимостей
+cargo outdated --workspace   # раз в неделю: доступные обновления
 ```
 
-**Recommended `deny.toml` for the project:**
+**Рекомендуемый `deny.toml` для проекта:**
 
 ```toml
 [advisories]
@@ -301,10 +284,10 @@ yanked = "deny"
 
 [licenses]
 allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Unicode-DFS-2016"]
-copyleft = "deny"     # Hardware diagnostics tool — no copyleft
+copyleft = "deny"     # инструмент диагностики оборудования: без copyleft
 
 [bans]
-multiple-versions = "warn"   # Track duplicates, don't block yet
+multiple-versions = "warn"   # отслеживаем повторы, пока не блокируем
 wildcards = "deny"
 
 [sources]
@@ -312,79 +295,78 @@ unknown-registry = "deny"
 unknown-git = "deny"
 ```
 
-### Supply Chain Audit Pipeline
+### Конвейер проверки цепочки поставок
 
 ```mermaid
 flowchart LR
-    PR["Pull Request"] --> AUDIT["cargo audit<br/>Known CVEs"]
-    AUDIT --> DENY["cargo deny check<br/>Licenses + Bans + Sources"]
-    DENY --> OUTDATED["cargo outdated<br/>Weekly schedule"]
-    OUTDATED --> SEMVER["cargo semver-checks<br/>Library crates only"]
-    
-    AUDIT -->|"Fail"| BLOCK["❌ Block merge"]
-    DENY -->|"Fail"| BLOCK
-    SEMVER -->|"Breaking change"| BUMP["Bump major version"]
-    
+    PR["Запрос на слияние"] --> AUDIT["cargo audit<br/>известные уязвимости"]
+    AUDIT --> DENY["cargo deny check<br/>лицензии, запреты, источники"]
+    DENY --> OUTDATED["cargo outdated<br/>раз в неделю"]
+    OUTDATED --> SEMVER["cargo semver-checks<br/>только крейты-библиотеки"]
+
+    AUDIT -->|"Ошибка"| BLOCK["❌ Блокируем слияние"]
+    DENY -->|"Ошибка"| BLOCK
+    SEMVER -->|"Несовместимое изменение"| BUMP["Поднимаем мажорную версию"]
+
     style BLOCK fill:#ff6b6b,color:#000
     style BUMP fill:#ffd43b,color:#000
     style PR fill:#e3f2fd,color:#000
 ```
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟢 Exercise 1: Audit Your Dependencies
+#### 🟢 Упражнение 1: проверьте свои зависимости
 
-Run `cargo audit` and `cargo deny init && cargo deny check` on any Rust project. How many advisories are found? How many license categories are in your tree?
+Запустите `cargo audit` и `cargo deny init && cargo deny check` на любом проекте Rust. Сколько уведомлений найдено? Сколько категорий лицензий в дереве?
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
 cargo audit
-# Note any advisories — often chrono, time, or older crates
+# Отметьте уведомления: часто это chrono, time и старые крейты
 
 cargo deny init
 cargo deny list
-# Shows license breakdown: MIT (N), Apache-2.0 (N), etc.
+# Показывает распределение лицензий: MIT (N), Apache-2.0 (N) и другие
 
 cargo deny check
-# Shows full audit across all four dimensions
+# Полная проверка по четырём направлениям
 ```
 </details>
 
-#### 🟡 Exercise 2: Find and Eliminate Duplicate Dependencies
+#### 🟡 Упражнение 2: найдите и устраните повтор зависимостей
 
-Run `cargo tree --duplicates` on a workspace. Find a crate that appears at two versions. Can you update `Cargo.toml` to unify them? Measure the compile-time and binary-size impact.
+Запустите `cargo tree --duplicates` в рабочем пространстве. Найдите крейт в двух версиях. Можно ли обновить `Cargo.toml` и объединить их? Измерьте влияние на время компиляции и размер файла.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
 cargo tree --duplicates
-# Typical: syn 1.x and syn 2.x
+# Типичный случай: syn 1.x и syn 2.x
 
-# Find who pulls in the old version:
+# Кто тянет старую версию:
 cargo tree --invert --package syn@1.0.109
-# Output: serde_derive 1.0.xxx -> syn 1.0.109
+# Вывод: serde_derive 1.0.xxx -> syn 1.0.109
 
-# Check if a newer serde_derive uses syn 2.x:
+# Проверяем, использует ли новый serde_derive syn 2.x:
 cargo update -p serde_derive
 cargo tree --duplicates
-# If syn 1.x is gone, you've eliminated a duplicate
+# Если syn 1.x исчез, повтор устранён
 
-# Measure impact:
-time cargo build --release  # Before and after
+# Измеряем влияние: до и после
+time cargo build --release
 cargo bloat --release --crates | head -20
 ```
 </details>
 
-### Key Takeaways
+### Главное
 
-- `cargo audit` catches known CVEs — run it on every push and on a daily schedule
-- `cargo deny` enforces four policy dimensions: advisories, licenses, bans, and sources
-- Use `[workspace.dependencies]` to centralize version management across a multi-crate workspace
-- `cargo tree --duplicates` reveals bloat; each duplicate adds compile time and binary size
-- `cargo-vet` is for high-security environments; `cargo-deny` is sufficient for most teams
+- `cargo audit` находит известные уязвимости. Запускайте его при каждой отправке и раз в день по расписанию
+- `cargo deny` проверяет четыре направления: уведомления, лицензии, запреты и источники
+- Применяйте `[workspace.dependencies]` для централизованного управления версиями в рабочем пространстве
+- `cargo tree --duplicates` показывает лишний объём: каждый повтор добавляет время компиляции и размер файла
+- `cargo-vet` нужен средам с высокими требованиями к безопасности. Большинству команд хватает `cargo-deny`
 
 ---
-

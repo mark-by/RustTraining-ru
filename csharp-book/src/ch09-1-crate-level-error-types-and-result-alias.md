@@ -1,13 +1,14 @@
-## Crate-Level Error Types and Result Aliases
+## Типы ошибок уровня крейта и псевдонимы Result
 
-> **What you'll learn:** The production pattern of defining a per-crate error enum with `thiserror`,
-> creating a `Result<T>` type alias, and when to choose `thiserror` (libraries) vs `anyhow` (applications).
+> **Что вы изучите:** рабочий приём с перечислением ошибок на каждый крейт через `thiserror`,
+> псевдоним типа `Result<T>` и выбор между `thiserror` для библиотек и `anyhow` для приложений.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
-A critical pattern for production Rust: define a per-crate error enum and a `Result` type alias to eliminate boilerplate.
+Важный приём рабочего Rust: объявить перечисление ошибок на каждый крейт и псевдоним типа
+`Result`, чтобы убрать повторяющийся код.
 
-### The Pattern
+### Приём
 ```rust
 // src/error.rs
 use thiserror::Error;
@@ -30,21 +31,21 @@ pub enum AppError {
     NotFound { entity: String, id: String },
 }
 
-/// Crate-wide Result alias — every function returns this
+/// Псевдоним Result на весь крейт: его возвращает каждая функция
 pub type Result<T> = std::result::Result<T, AppError>;
 ```
 
-### Usage Throughout Your Crate
+### Применение по всему крейту
 ```rust
 use crate::error::{AppError, Result};
 
-// Assumes a database pool is available, e.g.:
+// Предполагается, что пул соединений с базой доступен, например:
 // async fn get_user(pool: &PgPool, id: Uuid) -> Result<User>
-// Here we show the pattern with `pool` as shorthand.
+// Здесь приём показан с сокращением `pool`.
 pub async fn get_user(id: Uuid) -> Result<User> {
     let user = sqlx::query_as!(User, "SELECT * FROM users WHERE id = $1", id)
         .fetch_optional(&pool)
-        .await?;  // sqlx::Error → AppError::Database via #[from]
+        .await?;  // sqlx::Error превращается в AppError::Database через #[from]
 
     user.ok_or_else(|| AppError::NotFound {
         entity: "User".into(),
@@ -62,9 +63,9 @@ pub async fn create_user(req: CreateUserRequest) -> Result<User> {
 }
 ```
 
-### C# Comparison
+### Сравнение с C#
 ```csharp
-// C# equivalent pattern
+// Эквивалентный приём в C#
 public class AppException : Exception
 {
     public string ErrorCode { get; }
@@ -74,31 +75,31 @@ public class AppException : Exception
     }
 }
 
-// But in C#, callers don't know what exceptions to expect!
-// In Rust, the error type is in the function signature.
+// Но в C# вызывающий не знает, каких исключений ждать!
+// В Rust тип ошибки виден в сигнатуре функции.
 ```
 
-### Why This Matters
-- **`thiserror`** generates `Display` and `Error` impls automatically
-- **`#[from]`** enables the `?` operator to convert library errors automatically
-- The `Result<T>` alias means every function signature is clean: `fn foo() -> Result<Bar>`
-- **Unlike C# exceptions**, callers see all possible error variants in the type
+### Почему это важно
+- **`thiserror`** создаёт реализации `Display` и `Error` автоматически
+- **`#[from]`** позволяет оператору `?` преобразовывать ошибки библиотек сам
+- Псевдоним `Result<T>` делает сигнатуры чистыми: `fn foo() -> Result<Bar>`
+- **В отличие от исключений C#**, вызывающий видит все возможные варианты ошибок в типе
 
 
-### thiserror vs anyhow: When to Use Which
+### thiserror и anyhow: что выбирать
 
-Two crates dominate Rust error handling. Choosing between them is the first decision you'll make:
+В обработке ошибок Rust главенствуют два крейта. Выбор между ними вы делаете первым:
 
 | | `thiserror` | `anyhow` |
 |---|---|---|
-| **Purpose** | Define structured error types for **libraries** | Quick error handling for **applications** |
-| **Output** | Custom enum you control | Opaque `anyhow::Error` wrapper |
-| **Caller sees** | All error variants in the type | Just `anyhow::Error` — opaque |
-| **Best for** | Library crates, APIs, any code with consumers | Binaries, scripts, prototypes, CLI tools |
-| **Downcasting** | `match` on variants directly | `error.downcast_ref::<MyError>()` |
+| **Назначение** | Структурированные типы ошибок для **библиотек** | Быстрая обработка ошибок для **приложений** |
+| **Результат** | Своё перечисление под вашим контролем | Непрозрачная обёртка `anyhow::Error` |
+| **Что видит вызывающий** | Все варианты ошибок в типе | Только `anyhow::Error`, без подробностей |
+| **Лучше для** | Библиотечных крейтов, API, любого кода с потребителями | Исполняемых файлов, скриптов, прототипов, утилит командной строки |
+| **Приведение к типу** | `match` по вариантам напрямую | `error.downcast_ref::<MyError>()` |
 
 ```rust
-// thiserror — for LIBRARIES (callers need to match on error variants)
+// thiserror для БИБЛИОТЕК: вызывающим нужно сопоставлять варианты ошибок
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -123,7 +124,7 @@ pub fn read_config(path: &str) -> Result<String, StorageError> {
 ```
 
 ```rust
-// anyhow — for APPLICATIONS (just propagate errors, don't define types)
+// anyhow для ПРИЛОЖЕНИЙ: ошибки просто передаются, типы не объявляются
 use anyhow::{Context, Result};
 
 fn main() -> Result<()> {
@@ -136,31 +137,35 @@ fn main() -> Result<()> {
     println!("Listening on port {port}");
     Ok(())
 }
-// anyhow::Result<T> = Result<T, anyhow::Error>
-// .context() adds human-readable context to any error
+// anyhow::Result<T> это Result<T, anyhow::Error>
+// .context() добавляет понятное человеку пояснение к любой ошибке
 ```
 
 ```csharp
-// C# comparison:
-// thiserror ≈ defining custom exception classes with specific properties
-// anyhow ≈ catching Exception and wrapping with message:
+// Сравнение с C#:
+// thiserror примерно как объявление своих классов исключений со свойствами
+// anyhow примерно как перехват Exception и обёртка с сообщением:
 //   throw new InvalidOperationException("Failed to read config", ex);
 ```
 
-**Guideline**: If your code is a **library** (other code calls it), use `thiserror`. If your code is an **application** (the final binary), use `anyhow`. Many projects use both — `thiserror` for the library crate's public API, `anyhow` in the `main()` binary.
+**Правило**: если ваш код это **библиотека**, которую вызывают другие, берите `thiserror`.
+Если ваш код это **приложение**, итоговый исполняемый файл, берите `anyhow`.
+Многие проекты применяют оба: `thiserror` в открытом API библиотечного крейта,
+`anyhow` в `main()` исполняемого файла.
 
-### Error Recovery Patterns
+### Приёмы восстановления после ошибок
 
-C# developers are used to `try/catch` blocks that recover from specific exceptions. Rust uses combinators on `Result` for the same purpose:
+Разработчик на C# привык к блокам `try` и `catch`, которые восстанавливаются после
+конкретных исключений. В Rust для этого служат комбинаторы `Result`:
 
 ```rust
 use std::fs;
 
-// Pattern 1: Recover with a fallback value
+// Приём 1. Восстановление значением по умолчанию
 let config = fs::read_to_string("config.toml")
-    .unwrap_or_else(|_| String::from("port = 8080"));  // default if missing
+    .unwrap_or_else(|_| String::from("port = 8080"));  // значение по умолчанию
 
-// Pattern 2: Recover from specific errors, propagate others
+// Приём 2. Восстановление после конкретных ошибок, остальные передаём дальше
 fn read_or_create(path: &str) -> Result<String, std::io::Error> {
     match fs::read_to_string(path) {
         Ok(content) => Ok(content),
@@ -169,11 +174,11 @@ fn read_or_create(path: &str) -> Result<String, std::io::Error> {
             fs::write(path, &default)?;
             Ok(default)
         }
-        Err(e) => Err(e),  // propagate permission errors, etc.
+        Err(e) => Err(e),  // ошибки доступа и прочие передаём дальше
     }
 }
 
-// Pattern 3: Add context before propagating
+// Приём 3. Добавление пояснения перед передачей
 use anyhow::Context;
 
 fn load_config() -> anyhow::Result<Config> {
@@ -184,7 +189,7 @@ fn load_config() -> anyhow::Result<Config> {
     Ok(config)
 }
 
-// Pattern 4: Map errors to your domain type
+// Приём 4. Преобразование ошибки в свой тип предметной области
 fn parse_port(s: &str) -> Result<u16, AppError> {
     s.parse::<u16>()
         .map_err(|_| AppError::Validation {
@@ -194,35 +199,35 @@ fn parse_port(s: &str) -> Result<u16, AppError> {
 ```
 
 ```csharp
-// C# equivalents:
+// Аналоги в C#:
 try { config = File.ReadAllText("config.toml"); }
-catch (FileNotFoundException) { config = "port = 8080"; }  // Pattern 1
+catch (FileNotFoundException) { config = "port = 8080"; }  // Приём 1
 
 try { /* ... */ }
-catch (FileNotFoundException) { /* create file */ }        // Pattern 2
-catch { throw; }                                            // re-throw others
+catch (FileNotFoundException) { /* создаём файл */ }        // Приём 2
+catch { throw; }                                            // остальные пробрасываем
 ```
 
-**When to recover vs propagate:**
-- **Recover** when the error has a sensible default or retry strategy
-- **Propagate with `?`** when the *caller* should decide what to do
-- **Add context** (`.context()`) at module boundaries to build an error trail
+**Когда восстанавливаться, а когда передавать ошибку дальше:**
+- **Восстанавливайтесь**, когда у ошибки есть разумное значение по умолчанию или стратегия повтора
+- **Передавайте через `?`**, когда решение должен принять *вызывающий*
+- **Добавляйте пояснение** через `.context()` на границах модулей, чтобы собрать след ошибки
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Design a Crate Error Type</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: спроектируйте тип ошибки крейта</strong> (нажмите, чтобы раскрыть)</summary>
 
-You're building a user registration service. Design the error type using `thiserror`:
+Вы делаете службу регистрации пользователей. Спроектируйте тип ошибки через `thiserror`:
 
-1. Define `RegistrationError` with variants: `DuplicateEmail(String)`, `WeakPassword(String)`, `DatabaseError(#[from] sqlx::Error)`, `RateLimited { retry_after_secs: u64 }`
-2. Create a `type Result<T> = std::result::Result<T, RegistrationError>;` alias
-3. Write a `register_user(email: &str, password: &str) -> Result<()>` that demonstrates `?` propagation and explicit error construction
+1. Объявите `RegistrationError` с вариантами `DuplicateEmail(String)`, `WeakPassword(String)`, `DatabaseError(#[from] sqlx::Error)`, `RateLimited { retry_after_secs: u64 }`
+2. Создайте псевдоним `type Result<T> = std::result::Result<T, RegistrationError>;`
+3. Напишите `register_user(email: &str, password: &str) -> Result<()>`, показывающую передачу через `?` и явное создание ошибки
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use thiserror::Error;
@@ -251,10 +256,10 @@ pub fn register_user(email: &str, password: &str) -> Result<()> {
         ));
     }
 
-    // This ? converts sqlx::Error → RegistrationError::Database automatically
+    // Оператор ? преобразует sqlx::Error в RegistrationError::Database сам
     // db.check_email_unique(email).await?;
 
-    // This is explicit construction for domain logic
+    // А здесь ошибка создаётся явно, по правилу предметной области
     if email.contains("+spam") {
         return Err(RegistrationError::DuplicateEmail(email.to_string()));
     }
@@ -263,11 +268,10 @@ pub fn register_user(email: &str, password: &str) -> Result<()> {
 }
 ```
 
-**Key pattern**: `#[from]` enables `?` for library errors; explicit `Err(...)` for domain logic. The Result alias keeps every signature clean.
+**Главный приём**: `#[from]` включает `?` для ошибок библиотек, а `Err(...)`
+применяется для ошибок предметной области. Псевдоним `Result` держит сигнатуры чистыми.
 
 </details>
 </details>
 
 ***
-
-

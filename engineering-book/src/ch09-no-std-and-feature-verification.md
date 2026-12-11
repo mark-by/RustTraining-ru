@@ -1,151 +1,146 @@
-# `no_std` and Feature Verification 🔴
+# `no_std` и проверка возможностей 🔴
 
-> **What you'll learn:**
-> - Verifying feature combinations systematically with `cargo-hack`
-> - The three layers of Rust: `core` vs `alloc` vs `std` and when to use each
-> - Building `no_std` crates with custom panic handlers and allocators
-> - Testing `no_std` code on host and with QEMU
+> **Что вы изучите:**
+> - Систематическую проверку комбинаций возможностей через `cargo-hack`
+> - Три слоя Rust: `core`, `alloc` и `std`, когда какой применять
+> - Сборку крейтов `no_std` со своими обработчиками паники и аллокаторами
+> - Тестирование кода `no_std` на хост-машине и через QEMU
 >
-> **Cross-references:** [Windows & Conditional Compilation](ch10-windows-and-conditional-compilation.md) — the platform half of this topic · [Cross-Compilation](ch02-cross-compilation-one-source-many-target.md) — cross-compiling to ARM and embedded targets · [Miri and Sanitizers](ch05-miri-valgrind-and-sanitizers-verifying-u.md) — verifying `unsafe` code in `no_std` environments · [Build Scripts](ch01-build-scripts-buildrs-in-depth.md) — `cfg` flags emitted by `build.rs`
+> **Связанные главы:** [Windows и условная компиляция](ch10-windows-and-conditional-compilation.md) — платформенная часть темы · [кросс-компиляция](ch02-cross-compilation-one-source-many-target.md) — сборка для ARM и встраиваемых целей · [Miri и санитайзеры](ch05-miri-valgrind-and-sanitizers-verifying-u.md) — проверка кода `unsafe` в средах `no_std` · [сценарии сборки](ch01-build-scripts-buildrs-in-depth.md) — флаги `cfg` из `build.rs`
 
-Rust runs everywhere from 8-bit microcontrollers to cloud servers. This chapter
-covers the foundation: stripping the standard library with `#![no_std]` and
-verifying that your feature combinations actually compile.
+Rust работает везде: от восьмибитных микроконтроллеров до облачных серверов. Глава описывает основу: отказ от стандартной библиотеки через `#![no_std]` и проверку того, что комбинации возможностей действительно компилируются.
 
-### Verifying Feature Combinations with `cargo-hack`
+### Проверка комбинаций возможностей через `cargo-hack`
 
-[`cargo-hack`](https://github.com/taiki-e/cargo-hack) tests all feature
-combinations systematically — essential for crates with `#[cfg(...)]` code:
+[`cargo-hack`](https://github.com/taiki-e/cargo-hack) систематически проверяет все комбинации возможностей. Это важно для крейтов с кодом `#[cfg(...)]`:
 
 ```bash
-# Install
+# Установка
 cargo install cargo-hack
 
-# Check that every feature compiles individually
+# Проверяем, что каждая возможность компилируется отдельно
 cargo hack check --each-feature --workspace
 
-# The nuclear option: test ALL feature combinations (exponential!)
-# Only practical for crates with <8 features.
+# Крайний вариант: все комбинации возможностей.
+# Число комбинаций растёт экспоненциально, практично при менее чем 8 возможностях.
 cargo hack check --feature-powerset --workspace
 
-# Practical compromise: test each feature alone + all features + no features
+# Практичный компромисс: каждая возможность отдельно,
+# затем все возможности и ни одной
 cargo hack check --each-feature --workspace --no-dev-deps
 cargo check --workspace --all-features
 cargo check --workspace --no-default-features
 ```
 
-**Why this matters for the project:**
+**Почему это важно для проекта.**
 
-If you add platform features (`linux`, `windows`, `direct-ipmi`, `direct-accel-api`),
-`cargo-hack` catches combinations that break:
+Если добавить платформенные возможности (`linux`, `windows`, `direct-ipmi`, `direct-accel-api`), `cargo-hack` найдёт комбинации, которые ломают сборку:
 
 ```toml
-# Example: features that gate platform code
+# Пример: возможности, которые включают платформенный код
 [features]
 default = ["linux"]
-linux = []                          # Linux-specific hardware access
-windows = ["dep:windows-sys"]       # Windows-specific APIs
-direct-ipmi = []                    # unsafe IPMI ioctl (ch05)
-direct-accel-api = []                    # unsafe accel-mgmt FFI (ch05)
+linux = []                          # Доступ к оборудованию Linux
+windows = ["dep:windows-sys"]       # API Windows
+direct-ipmi = []                    # Небезопасный ioctl IPMI, глава 5
+direct-accel-api = []                    # Небезопасный FFI accel-mgmt, глава 5
 ```
 
 ```bash
-# Verify all features compile in isolation AND together
+# Проверяем, что все возможности компилируются отдельно и вместе
 cargo hack check --each-feature -p diag_tool
-# Catches: "feature 'windows' doesn't compile without 'direct-ipmi'"
-# Catches: "#[cfg(feature = \"linux\")] has a typo — it's 'lnux'"
+# Находит: «возможность windows не компилируется без direct-ipmi»
+# Находит: «в #[cfg(feature = "linux")] опечатка: написано lnux»
 ```
 
-**CI integration:**
+**Интеграция в CI:**
 
 ```yaml
-# Add to CI pipeline (fast — just compilation checks)
+# Добавить в конвейер CI: быстро, только проверка компиляции
 - name: Feature matrix check
   run: cargo hack check --each-feature --workspace --no-dev-deps
 ```
 
-> **Rule of thumb**: Run `cargo hack check --each-feature` in CI for any crate
-> with 2+ features. Run `--feature-powerset` only for core library crates with
-> <8 features — it's exponential ($2^n$ combinations).
+> **Правило:** запускайте `cargo hack check --each-feature` в CI для любого крейта с двумя и более возможностями. `--feature-powerset` применяйте только для основных крейтов-библиотек с менее чем 8 возможностями: число комбинаций равно $2^n$.
 
-### `no_std` — When and Why
+### `no_std`: когда и зачем
 
-`#![no_std]` tells the compiler: "don't link the standard library." Your
-crate can only use `core` (and optionally `alloc`). Why would you want this?
+Атрибут `#![no_std]` говорит компилятору: «не подключай стандартную библиотеку». Крейт может применять только `core` и, при желании, `alloc`. Зачем это нужно?
 
-| Scenario | Why `no_std` |
+| Сценарий | Зачем `no_std` |
 |----------|-------------|
-| Embedded firmware (ARM Cortex-M, RISC-V) | No OS, no heap, no file system |
-| UEFI diagnostics tool | Pre-boot environment, no OS APIs |
-| Kernel modules | Kernel space can't use userspace `std` |
-| WebAssembly (WASM) | Minimize binary size, no OS dependencies |
-| Bootloaders | Run before any OS exists |
-| Shared library with C interface | Avoid Rust runtime in callers |
+| Встроенное программное обеспечение (ARM Cortex-M, RISC-V) | Нет ОС, кучи и файловой системы |
+| Инструмент диагностики UEFI | Среда до загрузки ОС, API ОС нет |
+| Модули ядра | Пространство ядра не может применять `std` пространства пользователя |
+| WebAssembly (WASM) | Меньше размер файла, нет зависимостей от ОС |
+| Загрузчики | Работают до появления ОС |
+| Библиотека с интерфейсом C | В вызывающем коде нет среды Rust |
 
-**For hardware diagnostics**, `no_std` becomes relevant when building:
-- UEFI-based pre-boot diagnostic tools (before the OS loads)
-- BMC firmware diagnostics (resource-constrained ARM SoCs)
-- Kernel-level PCIe diagnostics (kernel module or eBPF probe)
+**Для диагностики оборудования** `no_std` нужен при сборке:
 
-### `core` vs `alloc` vs `std` — The Three Layers
+- Инструментов диагностики UEFI до загрузки ОС
+- Диагностики встроенного программного обеспечения BMC на ARM с малыми ресурсами
+- Диагностики PCIe на уровне ядра: модуль ядра или проба eBPF
+
+### `core`, `alloc` и `std`: три слоя
 
 ```text
 ┌─────────────────────────────────────────────────────────────┐
 │ std                                                         │
-│  Everything in core + alloc, PLUS:                          │
-│  • File I/O (std::fs, std::io)                              │
-│  • Networking (std::net)                                    │
-│  • Threads (std::thread)                                    │
-│  • Time (std::time)                                         │
-│  • Environment (std::env)                                   │
-│  • Process (std::process)                                   │
-│  • OS-specific (std::os::unix, std::os::windows)            │
+│  Всё из core и alloc, ПЛЮС:                                 │
+│  • Файловый ввод-вывод (std::fs, std::io)                   │
+│  • Сеть (std::net)                                          │
+│  • Потоки (std::thread)                                     │
+│  • Время (std::time)                                        │
+│  • Окружение (std::env)                                     │
+│  • Процессы (std::process)                                  │
+│  • Особенности ОС (std::os::unix, std::os::windows)         │
 ├─────────────────────────────────────────────────────────────┤
-│ alloc          (available with #![no_std] + extern crate    │
-│                 alloc, if you have a global allocator)       │
+│ alloc          (доступен при #![no_std] и extern crate      │
+│                 alloc, если есть глобальный аллокатор)      │
 │  • String, Vec, Box, Rc, Arc                                │
 │  • BTreeMap, BTreeSet                                       │
-│  • format!() macro                                          │
-│  • Collections and smart pointers that need heap            │
+│  • Макрос format!()                                         │
+│  • Коллекции и умные указатели, которым нужна куча          │
 ├─────────────────────────────────────────────────────────────┤
-│ core           (always available, even in #![no_std])        │
-│  • Primitive types (u8, bool, char, etc.)                    │
+│ core           (доступен всегда, в том числе при #![no_std]) │
+│  • Примитивные типы (u8, bool, char и другие)               │
 │  • Option, Result                                           │
-│  • Iterator, slice, array, str (slices, not String)         │
-│  • Traits: Clone, Copy, Debug, Display, From, Into          │
-│  • Atomics (core::sync::atomic)                             │
-│  • Cell, RefCell (core::cell)  — Pin (core::pin)            │
-│  • core::fmt (formatting without allocation)                │
-│  • core::mem, core::ptr (low-level memory operations)       │
-│  • Math: core::num, basic arithmetic                        │
+│  • Iterator, срез, массив, str (срезы, не String)           │
+│  • Трейты: Clone, Copy, Debug, Display, From, Into          │
+│  • Атомарные типы (core::sync::atomic)                      │
+│  • Cell, RefCell (core::cell), Pin (core::pin)              │
+│  • core::fmt: форматирование без выделения памяти           │
+│  • core::mem, core::ptr: низкоуровневая работа с памятью    │
+│  • Математика: core::num, базовая арифметика                │
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**What you lose without `std`:**
-- No `HashMap` (requires a hasher — use `BTreeMap` from `alloc`, or `hashbrown`)
-- No `println!()` (requires stdout — use `core::fmt::Write` to a buffer)
-- No `std::error::Error` (stabilized in `core` since Rust 1.81, but many
-  ecosystems haven't migrated)
-- No file I/O, no networking, no threads (unless provided by a platform HAL)
-- No `Mutex` (use `spin::Mutex` or platform-specific locks)
+**Что теряется без `std`:**
 
-### Building a `no_std` Crate
+- Нет `HashMap`: нужен хешер. Применяйте `BTreeMap` из `alloc` или `hashbrown`
+- Нет `println!()`: нужен стандартный вывод. Применяйте `core::fmt::Write` в буфер
+- Нет `std::error::Error`: трейт стабилизирован в `core` с Rust 1.81, но многие экосистемы ещё не перешли
+- Нет файлового ввода-вывода, сети и потоков, если их не даёт платформенный HAL
+- Нет `Mutex`: применяйте `spin::Mutex` или блокировки платформы
+
+### Сборка крейта `no_std`
 
 ```rust
-// src/lib.rs — a no_std library crate
+// src/lib.rs: крейт-библиотека no_std
 #![no_std]
 
-// Optionally use heap allocation
+// При необходимости применяем выделение памяти в куче
 extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 use core::fmt;
 
-/// Temperature reading from a thermal sensor.
-/// This struct works in any environment — bare metal to Linux.
+/// Показание температуры теплового датчика.
+/// Структура работает в любой среде: от голого железа до Linux.
 #[derive(Clone, Copy, Debug)]
 pub struct Temperature {
-    /// Raw sensor value (0.0625°C per LSB for typical I2C sensors)
+    /// Сырое значение датчика: обычно 0,0625 °C на младший разряд
     raw: u16,
 }
 
@@ -154,9 +149,10 @@ impl Temperature {
         Self { raw }
     }
 
-    /// Convert to degrees Celsius (fixed-point, no FPU required)
+    /// Переводит значение в тысячные доли градуса Цельсия.
+    /// Арифметика с фиксированной точкой: FPU не нужен.
     pub const fn millidegrees_c(&self) -> i32 {
-        (self.raw as i32) * 625 / 10 // 0.0625°C resolution
+        (self.raw as i32) * 625 / 10 // Разрешение 0,0625 °C
     }
 
     pub fn degrees_c(&self) -> f32 {
@@ -167,8 +163,8 @@ impl Temperature {
 impl fmt::Display for Temperature {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let md = self.millidegrees_c();
-        // Handle sign correctly for values between -0.999°C and -0.001°C
-        // where md / 1000 == 0 but the value is negative.
+        // Правильно обрабатываем знак для значений от -0,999 °C до -0,001 °C:
+        // здесь md / 1000 равно 0, но значение отрицательное.
         if md < 0 && md > -1000 {
             write!(f, "-0.{:03}°C", (-md) % 1000)
         } else {
@@ -177,8 +173,8 @@ impl fmt::Display for Temperature {
     }
 }
 
-/// Parse space-separated temperature values.
-/// Uses alloc — requires a global allocator.
+/// Разбирает значения температуры, разделённые пробелами.
+/// Применяет alloc: нужен глобальный аллокатор.
 pub fn parse_temperatures(input: &str) -> Vec<Temperature> {
     input
         .split_whitespace()
@@ -187,8 +183,8 @@ pub fn parse_temperatures(input: &str) -> Vec<Temperature> {
         .collect()
 }
 
-/// Format without allocation — writes directly to a buffer.
-/// Works in `core`-only environments (no alloc, no heap).
+/// Форматирует без выделения памяти: пишет прямо в буфер.
+/// Работает в средах только с core: без alloc и кучи.
 pub fn format_temp_into(temp: &Temperature, buf: &mut [u8]) -> usize {
     use core::fmt::Write;
     struct SliceWriter<'a> {
@@ -200,8 +196,8 @@ pub fn format_temp_into(temp: &Temperature, buf: &mut [u8]) -> usize {
             let bytes = s.as_bytes();
             let remaining = self.buf.len() - self.pos;
             if bytes.len() > remaining {
-                // Buffer full — signal the error instead of silently truncating.
-                // Callers can check the returned pos for partial writes.
+                // Буфер полон. Сообщаем об ошибке, а не обрезаем молча.
+                // Вызывающий код может проверить pos и увидеть частичную запись.
                 return Err(fmt::Error);
             }
             self.buf[self.pos..self.pos + bytes.len()].copy_from_slice(bytes);
@@ -216,7 +212,7 @@ pub fn format_temp_into(temp: &Temperature, buf: &mut [u8]) -> usize {
 ```
 
 ```toml
-# Cargo.toml for a no_std crate
+# Cargo.toml крейта no_std
 [package]
 name = "thermal-sensor"
 version = "0.1.0"
@@ -224,28 +220,23 @@ edition = "2021"
 
 [features]
 default = ["alloc"]
-alloc = []    # Enable Vec, String, etc.
-std = []      # Enable full std (implies alloc)
+alloc = []    # Включает Vec, String и другие
+std = []      # Включает полный std, подразумевает alloc
 
 [dependencies]
-# Use no_std-compatible crates
+# Применяем крейты, совместимые с no_std
 serde = { version = "1.0", default-features = false, features = ["derive"] }
-# ↑ default-features = false drops std dependency!
+# ↑ default-features = false убирает зависимость от std
 ```
 
-> **Key crate pattern**: Many popular crates (serde, log, rand, embedded-hal)
-> support `no_std` via `default-features = false`. Always check whether a
-> dependency requires `std` before using it in a `no_std` context. Note that
-> some crates (e.g., `regex`) require at least `alloc` and don't work in
-> `core`-only environments.
+> **Важный приём с крейтами:** многие популярные крейты (serde, log, rand, embedded-hal) поддерживают `no_std` через `default-features = false`. Всегда проверяйте, требует ли зависимость `std`, прежде чем применять её в контексте `no_std`. Некоторые крейты, например `regex`, требуют хотя бы `alloc` и не работают в средах только с `core`.
 
-### Custom Panic Handlers and Allocators
+### Свои обработчики паники и аллокаторы
 
-In `#![no_std]` binaries (not libraries), you must provide a panic handler
-and optionally a global allocator:
+В двоичных файлах `#![no_std]`, а не в библиотеках, нужен обработчик паники, а при выделении памяти ещё и глобальный аллокатор:
 
 ```rust
-// src/main.rs — a no_std binary (e.g., UEFI diagnostic)
+// src/main.rs: двоичный файл no_std, например диагностика UEFI
 #![no_std]
 #![no_main]
 
@@ -253,71 +244,71 @@ extern crate alloc;
 
 use core::panic::PanicInfo;
 
-// Required: what to do on panic (no stack unwinding available)
+// Обязательно: что делать при панике. Разматывания стека нет.
 #[panic_handler]
 fn panic(info: &PanicInfo) -> ! {
-    // In embedded: blink an LED, write to UART, hang
-    // In UEFI: write to console, halt
-    // Minimal: just loop forever
+    // Во встраиваемой системе: мигаем светодиодом, пишем в UART, зависаем.
+    // В UEFI: пишем в консоль, останавливаемся.
+    // Минимальный вариант: бесконечный цикл.
     loop {
         core::hint::spin_loop();
     }
 }
 
-// Required if using alloc: provide a global allocator
+// Обязательно при применении alloc: нужен глобальный аллокатор
 use alloc::alloc::{GlobalAlloc, Layout};
 
 struct BumpAllocator {
-    // Simple bump allocator for embedded/UEFI
-    // In practice, use a crate like `linked_list_allocator` or `embedded-alloc`
+    // Простой аллокатор для встраиваемых систем и UEFI.
+    // На практике применяйте крейт linked_list_allocator или embedded-alloc.
 }
 
-// WARNING: This is a non-functional placeholder! Calling alloc() will return
-// null, causing immediate UB (the global allocator contract requires non-null
-// returns for non-zero-sized allocations). In real code, use an established
-// allocator crate:
-//   - embedded-alloc (embedded targets)
-//   - linked_list_allocator (UEFI / OS kernels)
-//   - talc (general-purpose no_std)
+// ВНИМАНИЕ: это нерабочая заготовка. Вызов alloc() вернёт null,
+// что сразу даёт неопределённое поведение: контракт глобального
+// аллокатора требует ненулевой указатель для выделений ненулевого
+// размера. В рабочем коде применяйте готовый аллокатор:
+//   - embedded-alloc для встраиваемых целей
+//   - linked_list_allocator для UEFI и ядер ОС
+//   - talc для общих задач no_std
 unsafe impl GlobalAlloc for BumpAllocator {
-    /// # Safety
-    /// Layout must have non-zero size. Returns null (placeholder — will crash).
+    /// # Безопасность
+    /// Размер в Layout должен быть ненулевым.
+    /// Возвращает null: заготовка, программа упадёт.
     unsafe fn alloc(&self, _layout: Layout) -> *mut u8 {
-        // PLACEHOLDER — will crash! Replace with real allocation logic.
+        // ЗАГОТОВКА: программа упадёт. Замените настоящим выделением.
         core::ptr::null_mut()
     }
-    /// # Safety
-    /// `_ptr` must have been returned by `alloc` with a compatible layout.
+    /// # Безопасность
+    /// `_ptr` должен быть получен из `alloc` с совместимым Layout.
     unsafe fn dealloc(&self, _ptr: *mut u8, _layout: Layout) {
-        // No-op for bump allocator
+        // Для bump-аллокатора ничего не делаем
     }
 }
 
 #[global_allocator]
 static ALLOCATOR: BumpAllocator = BumpAllocator {};
 
-// Entry point (platform-specific, not fn main)
-// For UEFI: #[entry] or efi_main
-// For embedded: #[cortex_m_rt::entry]
+// Точка входа зависит от платформы, это не fn main.
+// Для UEFI: #[entry] или efi_main.
+// Для встраиваемых систем: #[cortex_m_rt::entry].
 ```
 
-### Testing `no_std` Code
+### Тестирование кода `no_std`
 
-Tests run on the host machine, which has `std`. The trick: your library is
-`no_std`, but your test harness uses `std`:
+Тесты идут на хост-машине, где есть `std`. Приём простой: библиотека написана как `no_std`, а средства запуска тестов применяют `std`:
 
 ```rust
-// Your crate: #![no_std] in src/lib.rs
-// But tests run under std automatically:
+// В src/lib.rs крейта указано #![no_std].
+// Тесты при этом идут под std автоматически.
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    // std is available here — println!, assert!, Vec all work
+    // Здесь доступен std: println!, assert! и Vec работают
 
     #[test]
     fn test_temperature_conversion() {
-        let temp = Temperature::from_raw(800); // 50.0°C
+        let temp = Temperature::from_raw(800); // 50,0 °C
         assert_eq!(temp.millidegrees_c(), 50000);
         assert!((temp.degrees_c() - 50.0).abs() < 0.01);
     }
@@ -333,75 +324,75 @@ mod tests {
 }
 ```
 
-**Testing on the actual target** (when `std` isn't available at all):
+**Тестирование на целевой платформе**, когда `std` недоступен совсем:
 
 ```bash
-# Use defmt-test for on-device testing (embedded ARM)
-# Use uefi-test-runner for UEFI targets
-# Use QEMU for cross-architecture tests without hardware
+# Для тестов на устройстве применяйте defmt-test: встраиваемые системы ARM.
+# Для целей UEFI применяйте uefi-test-runner.
+# Для тестов других архитектур без оборудования применяйте QEMU.
 
-# Run no_std library tests on host (always works):
+# Тесты библиотеки no_std на хост-машине: работают всегда
 cargo test --lib
 
-# Verify no_std compilation against a no_std target:
+# Проверяем компиляцию no_std для цели без ОС
 cargo check --target thumbv7em-none-eabihf  # ARM Cortex-M
 cargo check --target riscv32imac-unknown-none-elf  # RISC-V
 ```
 
-### `no_std` Decision Tree
+### Схема выбора `no_std`
 
 ```mermaid
 flowchart TD
-    START["Does your code need<br/>the standard library?"] --> NEED_FS{"File system,<br/>network, threads?"}
-    NEED_FS -->|"Yes"| USE_STD["Use std<br/>Normal application"]
-    NEED_FS -->|"No"| NEED_HEAP{"Need heap allocation?<br/>Vec, String, Box"}
-    NEED_HEAP -->|"Yes"| USE_ALLOC["#![no_std]<br/>extern crate alloc"]
-    NEED_HEAP -->|"No"| USE_CORE["#![no_std]<br/>core only"]
-    
+    START["Нужна ли коду<br/>стандартная библиотека?"] --> NEED_FS{"Нужны файлы,<br/>сеть, потоки?"}
+    NEED_FS -->|"Да"| USE_STD["Применяйте std:<br/>обычное приложение"]
+    NEED_FS -->|"Нет"| NEED_HEAP{"Нужна память в куче?<br/>Vec, String, Box"}
+    NEED_HEAP -->|"Да"| USE_ALLOC["#![no_std]<br/>extern crate alloc"]
+    NEED_HEAP -->|"Нет"| USE_CORE["#![no_std]<br/>только core"]
+
     USE_ALLOC --> VERIFY["cargo-hack<br/>--each-feature"]
     USE_CORE --> VERIFY
     USE_STD --> VERIFY
-    VERIFY --> TARGET{"Target has OS?"}
-    TARGET -->|"Yes"| HOST_TEST["cargo test --lib<br/>Standard testing"]
-    TARGET -->|"No"| CROSS_TEST["QEMU / defmt-test<br/>On-device testing"]
-    
+    VERIFY --> TARGET{"У цели есть ОС?"}
+    TARGET -->|"Да"| HOST_TEST["cargo test --lib<br/>обычное тестирование"]
+    TARGET -->|"Нет"| CROSS_TEST["QEMU или defmt-test<br/>тесты на устройстве"]
+
     style USE_STD fill:#91e5a3,color:#000
     style USE_ALLOC fill:#ffd43b,color:#000
     style USE_CORE fill:#ff6b6b,color:#000
 ```
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟡 Exercise 1: Feature Combination Verification
+#### 🟡 Упражнение 1: проверка комбинаций возможностей
 
-Install `cargo-hack` and run `cargo hack check --each-feature --workspace` on a project with multiple features. Does it find any broken combinations?
+Установите `cargo-hack` и запустите `cargo hack check --each-feature --workspace` на проекте с несколькими возможностями. Найдёт ли он сломанные комбинации?
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
 cargo install cargo-hack
 
-# Check each feature individually
+# Проверяем каждую возможность отдельно
 cargo hack check --each-feature --workspace --no-dev-deps
 
-# If a feature combination fails:
+# Если комбинация не проходит:
 # error[E0433]: failed to resolve: use of undeclared crate or module `std`
-# → This means a feature gate is missing a #[cfg] guard
+# Значит, у включения возможности нет защиты #[cfg]
 
-# Check all features + no features + each individually:
+# Проверяем все возможности, ни одной и каждую отдельно
 cargo hack check --each-feature --workspace
 cargo check --workspace --all-features
 cargo check --workspace --no-default-features
 ```
 </details>
 
-#### 🔴 Exercise 2: Build a `no_std` Library
+#### 🔴 Упражнение 2: постройте библиотеку `no_std`
 
-Create a library crate that compiles with `#![no_std]`. Implement a simple stack-allocated ring buffer. Verify it compiles for `thumbv7em-none-eabihf` (ARM Cortex-M).
+Создайте крейт-библиотеку, которая компилируется с `#![no_std]`. Реализуйте простой кольцевой буфер в стеке. Проверьте компиляцию для цели `thumbv7em-none-eabihf` (ARM Cortex-M).
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust
 // lib.rs
@@ -454,16 +445,16 @@ mod tests {
 ```bash
 rustup target add thumbv7em-none-eabihf
 cargo check --target thumbv7em-none-eabihf
-# ✅ Compiles for bare-metal ARM
+# ✅ Компилируется для ARM без ОС
 ```
 </details>
 
-### Key Takeaways
+### Главное
 
-- `cargo-hack --each-feature` is essential for any crate with conditional compilation — run it in CI
-- `core` → `alloc` → `std` are layered: each adds capabilities but requires more runtime support
-- Custom panic handlers and allocators are required for bare-metal `no_std` binaries
-- Test `no_std` libraries on the host with `cargo test --lib` — no hardware needed
-- Run `--feature-powerset` only for core libraries with <8 features — it's $2^n$ combinations
+- `cargo-hack --each-feature` нужен любому крейту с условной компиляцией. Запускайте его в CI
+- Слои `core`, `alloc` и `std` добавляют возможности ценой требований к среде
+- Двоичным файлам `no_std` нужны свои обработчик паники и аллокатор
+- Тестируйте библиотеки `no_std` на хост-машине через `cargo test --lib`: оборудование не нужно
+- `--feature-powerset` применяйте только для основных библиотек с менее чем 8 возможностями: число комбинаций равно $2^n$
 
 ---

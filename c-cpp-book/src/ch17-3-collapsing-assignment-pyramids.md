@@ -1,12 +1,12 @@
-## Collapsing assignment pyramids with closures
+## Как разбирать пирамиды проверок через замыкания
 
-> **What you'll learn:** How Rust's expression-based syntax and closures flatten deeply-nested C++ `if/else` validation chains into clean, linear code.
+> **Что вы изучите:** как синтаксис выражений и замыкания Rust превращают глубоко вложенные цепочки проверок `if` и `else` из C++ в простой линейный код.
 
-- C++ often requires multi-block `if/else` chains to assign variables, especially when validation or fallback logic is involved. Rust's expression-based syntax and closures collapse these into flat, linear code.
+- В C++ присваивание переменных часто требует многострочных цепочек `if` и `else`, особенно при проверке данных и значениях по умолчанию. Синтаксис выражений и замыкания Rust сводят такие цепочки к плоскому линейному коду.
 
-### Pattern 1: Tuple assignment with `if` expression
+### Приём 1. Присваивание кортежа через выражение `if`
 ```cpp
-// C++ — three variables set across a multi-block if/else chain
+// C++: три переменные задаются в цепочке if и else из нескольких блоков
 uint32_t fault_code;
 const char* der_marker;
 const char* action;
@@ -20,8 +20,8 @@ if (is_c44ad) {
 ```
 
 ```rust
-// Rust equivalent:accel_fieldiag.rs
-// Single expression assigns all three at once:
+// Аналог в Rust, accel_fieldiag.rs
+// Одно выражение задаёт все три значения сразу:
 let (fault_code, der_marker, recommended_action) = if is_c44ad {
     (32709u32, "CSI_WARN", "No action")
 } else if error.is_hardware_error() {
@@ -31,9 +31,9 @@ let (fault_code, der_marker, recommended_action) = if is_c44ad {
 };
 ```
 
-### Pattern 2: IIFE (Immediately Invoked Function Expression) for fallible chains
+### Приём 2. Немедленно вызываемое замыкание для цепочек с отказом
 ```cpp
-// C++ — pyramid of doom for JSON navigation
+// C++: пирамида при обходе JSON
 std::string get_part_number(const nlohmann::json& root) {
     if (root.contains("SystemInfo")) {
         auto& sys = root["SystemInfo"];
@@ -49,8 +49,8 @@ std::string get_part_number(const nlohmann::json& root) {
 ```
 
 ```rust
-// Rust equivalent:framework.rs
-// Closure + ? operator collapses the pyramid into linear code:
+// Аналог в Rust, framework.rs
+// Замыкание и оператор ? сводят пирамиду к линейному коду:
 let part_number = (|| -> Option<String> {
     let path = self.args.sysinfo.as_ref()?;
     let content = std::fs::read_to_string(path).ok()?;
@@ -64,15 +64,15 @@ let part_number = (|| -> Option<String> {
 })()
 .unwrap_or_else(|| "UNKNOWN".to_string());
 ```
-The closure creates an `Option<String>` scope where `?` bails early at any step. The `.unwrap_or_else()` provides the fallback once, at the end.
+Замыкание создаёт область типа `Option<String>`, где `?` выходит рано на любом шаге. `.unwrap_or_else()` даёт значение по умолчанию один раз, в конце.
 
-### Pattern 3: Iterator chain replacing manual loop + push_back
+### Приём 3. Цепочка итераторов вместо ручного цикла с push_back
 ```cpp
-// C++ — manual loop with intermediate variables
+// C++: ручной цикл с промежуточными переменными
 std::vector<std::tuple<std::vector<std::string>, std::string, std::string>> gpu_info;
 for (const auto& [key, info] : gpu_pcie_map) {
     std::vector<std::string> bdfs;
-    // ... parse bdf_path into bdfs
+    // ... разбираем bdf_path в bdfs
     std::string serial = info.serial_number.value_or("UNKNOWN");
     std::string model = info.model_number.value_or(model_name);
     gpu_info.push_back({bdfs, serial, model});
@@ -80,8 +80,8 @@ for (const auto& [key, info] : gpu_pcie_map) {
 ```
 
 ```rust
-// Rust equivalent:peripherals.rs
-// Single chain: values() → map → collect
+// Аналог в Rust, peripherals.rs
+// Одна цепочка: values(), map, collect
 let gpu_info: Vec<(Vec<String>, String, String, String)> = self
     .gpu_pcie_map
     .values()
@@ -102,7 +102,7 @@ let gpu_info: Vec<(Vec<String>, String, String, String)> = self
     .collect();
 ```
 
-### Pattern 4: `.filter().collect()` replacing loop + `if (condition) continue`
+### Приём 4. `.filter().collect()` вместо цикла с `if (condition) continue`
 ```cpp
 // C++
 std::vector<TestResult*> failures;
@@ -114,37 +114,39 @@ for (auto& t : test_results) {
 ```
 
 ```rust
-// Rust — from accel_diag/src/healthcheck.rs
+// Rust, из accel_diag/src/healthcheck.rs
 pub fn failed_tests(&self) -> Vec<&TestResult> {
     self.test_results.iter().filter(|t| !t.is_pass()).collect()
 }
 ```
 
-### Summary: When to use each pattern
-| **C++ Pattern** | **Rust Replacement** | **Key Benefit** |
+### Итог: что когда применять
+| **Приём C++** | **Замена в Rust** | **Что даёт** |
 |----------------|---------------------|-----------------|
-| Multi-block variable assignment | `let (a, b) = if ... { } else { };` | All variables bound atomically |
-| Nested `if (contains)` pyramid | IIFE closure with `?` operator | Linear, flat, early-exit |
-| `for` loop + `push_back` | `.iter().map(\|\|).collect()` | No intermediate mut Vec |
-| `for` + `if (cond) continue` | `.iter().filter(\|\|).collect()` | Declarative intent |
-| `for` + `if + break` (find first) | `.iter().find_map(\|\|)` | Search + transform in one pass |
+| Присваивание в нескольких блоках | `let (a, b) = if ... { } else { };` | Все переменные задаются сразу |
+| Вложенная пирамида `if (contains)` | Замыкание с оператором `?` | Линейно, плоско, ранний выход |
+| Цикл `for` с `push_back` | `.iter().map(\|\|).collect()` | Промежуточный изменяемый `Vec` не нужен |
+| `for` с `if (cond) continue` | `.iter().filter(\|\|).collect()` | Намерение выражено декларативно |
+| `for` с `if` и `break`, поиск первого | `.iter().find_map(\|\|)` | Поиск и преобразование за один проход |
 
 ----
 
-# Capstone Exercise: Diagnostic Event Pipeline
+# Итоговое упражнение: конвейер диагностических событий
 
-🔴 **Challenge** — integrative exercise combining enums, traits, iterators, error handling, and generics
+🔴 **Сложный уровень**: сводит перечисления, трейты, итераторы, обработку ошибок и обобщения
 
-This integrative exercise brings together enums, traits, iterators, error handling, and generics. You'll build a simplified diagnostic event processing pipeline similar to patterns used in production Rust code.
+Это упражнение сводит вместе перечисления, трейты, итераторы, обработку ошибок и обобщения.
+Вы соберёте упрощённый конвейер обработки диагностических событий, похожий на приёмы
+рабочего кода на Rust.
 
-**Requirements:**
-1. Define an `enum Severity { Info, Warning, Critical }` with `Display`, and a `struct DiagEvent` containing `source: String`, `severity: Severity`, `message: String`, and `fault_code: u32`
-2. Define a `trait EventFilter` with a method `fn should_include(&self, event: &DiagEvent) -> bool`
-3. Implement two filters: `SeverityFilter` (only events >= a given severity) and `SourceFilter` (only events from a specific source string)
-4. Write a function `fn process_events(events: &[DiagEvent], filters: &[&dyn EventFilter]) -> Vec<String>` that returns formatted report lines for events that pass **all** filters
-5. Write a `fn parse_event(line: &str) -> Result<DiagEvent, String>` that parses lines of the form `"source:severity:fault_code:message"` (return `Err` for bad input)
+**Требования:**
+1. Объявите `enum Severity { Info, Warning, Critical }` с реализацией `Display` и `struct DiagEvent` с полями `source: String`, `severity: Severity`, `message: String`, `fault_code: u32`
+2. Объявите `trait EventFilter` с методом `fn should_include(&self, event: &DiagEvent) -> bool`
+3. Реализуйте два фильтра: `SeverityFilter`, пропускающий события не ниже заданной важности, и `SourceFilter`, пропускающий события только из указанного источника
+4. Напишите функцию `fn process_events(events: &[DiagEvent], filters: &[&dyn EventFilter]) -> Vec<String>`, которая возвращает строки отчёта для событий, прошедших **все** фильтры
+5. Напишите `fn parse_event(line: &str) -> Result<DiagEvent, String>`, которая разбирает строки вида `"source:severity:fault_code:message"` и возвращает `Err` при неверном вводе
 
-**Starter code:**
+**Начальный код:**
 ```rust
 use std::fmt;
 
@@ -176,22 +178,22 @@ trait EventFilter {
 struct SeverityFilter {
     min_severity: Severity,
 }
-// TODO: impl EventFilter for SeverityFilter
+// СДЕЛАТЬ: impl EventFilter for SeverityFilter
 
 struct SourceFilter {
     source: String,
 }
-// TODO: impl EventFilter for SourceFilter
+// СДЕЛАТЬ: impl EventFilter for SourceFilter
 
 fn process_events(events: &[DiagEvent], filters: &[&dyn EventFilter]) -> Vec<String> {
-    // TODO: Filter events that pass ALL filters, format as
+    // СДЕЛАТЬ: отберите события, прошедшие ВСЕ фильтры, и отформатируйте как
     // "[SEVERITY] source (FC:fault_code): message"
     todo!()
 }
 
 fn parse_event(line: &str) -> Result<DiagEvent, String> {
-    // Parse "source:severity:fault_code:message"
-    // Return Err for invalid input
+    // Разберите "source:severity:fault_code:message"
+    // При неверном вводе верните Err
     todo!()
 }
 
@@ -204,7 +206,7 @@ fn main() {
         "accel_diag:Warning:32710:PCIe link width reduced",
     ];
 
-    // Parse all lines, collect successes and report errors
+    // Разбираем все строки, собираем успешные и сообщаем об ошибках
     let events: Vec<DiagEvent> = raw_lines.iter()
         .filter_map(|line| match parse_event(line) {
             Ok(e) => Some(e),
@@ -212,7 +214,7 @@ fn main() {
         })
         .collect();
 
-    // Apply filters: only Critical+Warning events from accel_diag
+    // Применяем фильтры: только Critical и Warning из accel_diag
     let sev_filter = SeverityFilter { min_severity: Severity::Warning };
     let src_filter = SourceFilter { source: "accel_diag".to_string() };
     let filters: Vec<&dyn EventFilter> = vec![&sev_filter, &src_filter];
@@ -225,7 +227,7 @@ fn main() {
 }
 ```
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 use std::fmt;
@@ -338,7 +340,7 @@ fn main() {
     }
     println!("--- {} event(s) matched ---", report.len());
 }
-// Output:
+// Вывод:
 // [CRITICAL] accel_diag (FC:67956): ECC uncorrectable error detected
 // [WARNING] accel_diag (FC:32710): PCIe link width reduced
 // --- 2 event(s) matched ---
@@ -347,4 +349,3 @@ fn main() {
 </details>
 
 ----
-

@@ -1,145 +1,138 @@
-# Release Profiles and Binary Size 🟡
+# Профили выпуска и размер двоичного файла 🟡
 
-> **What you'll learn:**
-> - Release profile anatomy: LTO, codegen-units, panic strategy, strip, opt-level
-> - Thin vs Fat vs Cross-Language LTO trade-offs
-> - Binary size analysis with `cargo-bloat`
-> - Dependency trimming with `cargo-udeps`, `cargo-machete` and `cargo-shear`
+> **Что вы изучите:**
+> - Устройство профиля выпуска: LTO, `codegen-units`, стратегия паники, `strip`, `opt-level`
+> - Различия Fat, Thin и межъязыкового LTO
+> - Анализ размера файла через `cargo-bloat`
+> - Удаление лишних зависимостей через `cargo-udeps`, `cargo-machete` и `cargo-shear`
 >
-> **Cross-references:** [Compile-Time Tools](ch08-compile-time-and-developer-tools.md) — the other half of optimization · [Benchmarking](ch03-benchmarking-measuring-what-matters.md) — measure runtime before you optimize · [Dependencies](ch06-dependency-management-and-supply-chain-s.md) — trimming deps reduces both size and compile time
+> **Связанные главы:** [инструменты времени компиляции](ch08-compile-time-and-developer-tools.md) — вторая половина оптимизации · [измерение быстродействия](ch03-benchmarking-measuring-what-matters.md) — измеряйте работу до оптимизации · [зависимости](ch06-dependency-management-and-supply-chain-s.md) — удаление зависимостей уменьшает и размер, и время сборки
 
-The default `cargo build --release` is already good. But for production
-deployment — especially single-binary tools deployed to thousands of servers —
-there's a significant gap between "good" and "optimized." This chapter covers
-the profile knobs and the tools to measure binary size.
+Стандартная команда `cargo build --release` уже даёт неплохой результат. Но для развёртывания в промышленной среде между «неплохо» и «оптимально» есть заметная разница. Особенно это видно для инструментов в одном файле на тысячах серверов. Глава описывает настройки профиля и инструменты измерения размера файла.
 
-### Release Profile Anatomy
+### Устройство профиля выпуска
 
-Cargo profiles control how `rustc` compiles your code. The defaults are
-conservative — designed for broad compatibility, not maximum performance:
+Профили Cargo управляют компиляцией кода в `rustc`. Значения по умолчанию рассчитаны на широкую совместимость, а не на максимальное быстродействие:
 
 ```toml
-# Cargo.toml — Cargo's built-in defaults (what you get if you specify nothing)
+# Cargo.toml: встроенные значения Cargo по умолчанию
 
 [profile.release]
-opt-level = 3        # Optimization level (0=none, 1=basic, 2=good, 3=aggressive)
-lto = false          # Link-time optimization OFF
-codegen-units = 16   # Parallel compilation units (faster compile, less optimization)
-panic = "unwind"     # Stack unwinding on panic (larger binary, catch_unwind works)
-strip = "none"       # Keep all symbols and debug info
-overflow-checks = false  # No integer overflow checks in release
-debug = false        # No debug info in release
+opt-level = 3        # Уровень оптимизации: 0 — нет, 1 — базовая, 2 — хорошая, 3 — агрессивная
+lto = false          # Оптимизация при линковке выключена
+codegen-units = 16   # Единицы компиляции параллельно: быстрее сборка, меньше оптимизаций
+panic = "unwind"     # Разматывание стека при панике: файл больше, catch_unwind работает
+strip = "none"       # Оставляем символы и отладочную информацию
+overflow-checks = false  # Проверки переполнения целых чисел выключены
+debug = false        # Отладочной информации нет
 ```
 
-**Production-optimized profile** (what the project already uses):
+**Профиль для промышленной эксплуатации** (его уже применяет проект):
 
 ```toml
 [profile.release]
-lto = true           # Full cross-crate optimization
-codegen-units = 1    # Single codegen unit — maximum optimization opportunity
-panic = "abort"      # No unwinding overhead — smaller, faster
-strip = true         # Remove all symbols — smaller binary
+lto = true           # Полная оптимизация между крейтами
+codegen-units = 1    # Одна единица компиляции: максимум возможностей оптимизации
+panic = "abort"      # Без разматывания стека: меньше и быстрее
+strip = true         # Удаляем символы: файл меньше
 ```
 
-**The impact of each setting:**
+**Влияние каждой настройки:**
 
-| Setting | Default → Optimized | Binary Size | Runtime Speed | Compile Time |
+| Настройка | По умолчанию → оптимизировано | Размер файла | Быстродействие | Время сборки |
 |---------|---------------------|-------------|---------------|--------------|
-| `lto = false → true` | — | -10 to -20% | +5 to +20% | 2-5× slower |
-| `codegen-units = 16 → 1` | — | -5 to -10% | +5 to +10% | 1.5-2× slower |
-| `panic = "unwind" → "abort"` | — | -5 to -10% | Negligible | Negligible |
-| `strip = "none" → true` | — | -50 to -70% | None | None |
-| `opt-level = 3 → "s"` | — | -10 to -30% | -5 to -10% | Similar |
-| `opt-level = 3 → "z"` | — | -15 to -40% | -10 to -20% | Similar |
+| `lto = false → true` | — | −10…−20 % | +5…+20 % | в 2–5 раза дольше |
+| `codegen-units = 16 → 1` | — | −5…−10 % | +5…+10 % | в 1,5–2 раза дольше |
+| `panic = "unwind" → "abort"` | — | −5…−10 % | незаметно | незаметно |
+| `strip = "none" → true` | — | −50…−70 % | нет | нет |
+| `opt-level = 3 → "s"` | — | −10…−30 % | −5…−10 % | примерно столько же |
+| `opt-level = 3 → "z"` | — | −15…−40 % | −10…−20 % | примерно столько же |
 
-**Additional profile tweaks:**
+**Дополнительные настройки профиля:**
 
 ```toml
 [profile.release]
-# All of the above, plus:
-overflow-checks = true    # Keep overflow checks even in release (safety > speed)
-debug = "line-tables-only" # Minimal debug info for backtraces without full DWARF
-rpath = false             # Don't embed runtime library paths
-incremental = false       # Disable incremental compilation (cleaner builds)
+# Всё перечисленное выше и дополнительно:
+overflow-checks = true    # Проверки переполнения остаются: безопасность важнее скорости
+debug = "line-tables-only" # Минимум отладочной информации для трассировок без полного DWARF
+rpath = false             # Не встраиваем пути к библиотекам времени выполнения
+incremental = false       # Отключаем добавочную компиляцию: сборки чище
 
-# For size-optimized builds (embedded, WASM):
-# opt-level = "z"         # Optimize for size aggressively
-# strip = "symbols"       # Strip symbols but keep debug sections
+# Для сборок с приоритетом размера: встраиваемые системы, WASM:
+# opt-level = "z"         # Агрессивная оптимизация размера
+# strip = "symbols"       # Удаляем символы, но сохраняем отладочные разделы
 ```
 
-**Per-crate profile overrides** — optimize hot crates, leave others alone:
+**Переопределения профиля для отдельных крейтов.** Оптимизируйте горячие крейты, остальные не трогайте:
 
 ```toml
-# Dev builds: optimize dependencies but not your code (fast recompile)
+# Сборка разработки: оптимизируем зависимости, но не ваш код: быстрая пересборка
 [profile.dev.package."*"]
-opt-level = 2          # Optimize all dependencies in dev mode
+opt-level = 2          # Оптимизируем все зависимости в режиме разработки
 
-# Release builds: override specific crate optimization
+# Сборка выпуска: переопределяем оптимизацию отдельного крейта
 [profile.release.package.serde_json]
-opt-level = 3          # Maximum optimization for JSON parsing
+opt-level = 3          # Максимум оптимизации для разбора JSON
 codegen-units = 1
 
-# Test profile: match release behavior for accurate integration tests
+# Профиль тестов: поведение как в выпуске для точных интеграционных тестов
 [profile.test]
-opt-level = 1          # Some optimization to avoid timeout in slow tests
+opt-level = 1          # Небольшая оптимизация, чтобы медленные тесты не выходили по таймауту
 ```
 
-### LTO in Depth — Thin vs Fat vs Cross-Language
+### LTO подробно: Fat, Thin и между языками
 
-Link-Time Optimization lets LLVM optimize across crate boundaries — inlining
-functions from `serde_json` into your parsing code, removing dead code from
-`regex`, etc. Without LTO, each crate is a separate optimization island.
+Оптимизация при линковке позволяет LLVM оптимизировать код между границами крейтов: встраивать функции из `serde_json` в ваш код разбора, удалять неиспользуемый код из `regex`. Без LTO каждый крейт оптимизируется отдельно.
 
 ```toml
 [profile.release]
-# Option 1: Fat LTO (default when lto = true)
+# Вариант 1. Fat LTO: значение по умолчанию при lto = true
 lto = true
-# All code merged into one LLVM module → maximum optimization
-# Slowest compile, smallest/fastest binary
+# Весь код объединяется в один модуль LLVM: максимум оптимизации
+# Самая долгая сборка, самый маленький и быстрый файл
 
-# Option 2: Thin LTO
+# Вариант 2. Thin LTO
 lto = "thin"
-# Each crate stays separate but LLVM does cross-module optimization
-# Faster compile than fat LTO, nearly as good optimization
-# Best trade-off for most projects
+# Каждый крейт остаётся отдельным, но LLVM оптимизирует между модулями
+# Сборка быстрее, чем при Fat LTO, качество оптимизации почти такое же
+# Лучший компромисс для большинства проектов
 
-# Option 3: No LTO
+# Вариант 3. Без LTO
 lto = false
-# Only intra-crate optimization
-# Fastest compile, larger binary
+# Оптимизация только внутри крейта
+# Самая быстрая сборка, файл больше
 
-# Option 4: Off (explicit)
+# Вариант 4. Явное отключение
 lto = "off"
-# Same as false
+# То же, что false
 ```
 
-**Fat LTO vs Thin LTO:**
+**Fat LTO и Thin LTO:**
 
-| Aspect | Fat LTO (`true`) | Thin LTO (`"thin"`) |
+| Свойство | Fat LTO (`true`) | Thin LTO (`"thin"`) |
 |--------|-------------------|----------------------|
-| Optimization quality | Best | ~95% of fat |
-| Compile time | Slow (all code in one module) | Moderate (parallel modules) |
-| Memory usage | High (all LLVM IR in memory) | Lower (streaming) |
-| Parallelism | None (single module) | Good (per-module) |
-| Recommended for | Final release builds | CI builds, development |
+| Качество оптимизации | Лучшее | Около 95 % от Fat |
+| Время сборки | Долго: весь код в одном модуле | Умеренно: модули параллельно |
+| Память | Много: весь LLVM IR в памяти | Меньше: потоковая обработка |
+| Параллелизм | Нет: один модуль | Хороший: по модулям |
+| Рекомендуется для | Итоговых сборок выпуска | Сборок CI, разработки |
 
-**Cross-language LTO** — optimize across Rust and C boundaries:
+**LTO между языками** оптимизирует границу Rust и C:
 
 ```toml
 [profile.release]
 lto = true
 
-# Cargo.toml — for crates using the cc crate
+# Cargo.toml: для крейтов, которые применяют cc
 [build-dependencies]
 cc = "1.0"
 ```
 
 ```rust
-// build.rs — enable cross-language (linker-plugin) LTO
+// build.rs: включаем LTO между языками через подключаемый модуль линковщика
 fn main() {
-    // The cc crate respects CFLAGS from the environment.
-    // For cross-language LTO, compile C code with:
-    //   -flto=thin -O2
+    // Крейт cc учитывает CFLAGS из окружения.
+    // Для LTO между языками собирайте код C с флагами -flto=thin -O2.
     cc::Build::new()
         .file("csrc/fast_parser.c")
         .flag("-flto=thin")
@@ -149,36 +142,33 @@ fn main() {
 ```
 
 ```bash
-# Enable linker-plugin LTO (requires compatible LLD or gold linker)
+# Включаем LTO подключаемого модуля линковщика: нужен совместимый LLD или gold
 RUSTFLAGS="-Clinker-plugin-lto -Clinker=clang -Clink-arg=-fuse-ld=lld" \
     cargo build --release
 ```
 
-Cross-language LTO allows LLVM to inline C functions into Rust callers
-and vice versa. This is most impactful for FFI-heavy code where small C
-functions are called frequently (e.g., IPMI ioctl wrappers).
+LTO между языками позволяет LLVM встраивать функции C в код Rust и наоборот. Наибольший эффект это даёт в коде с интенсивным FFI, где небольшие функции C вызываются часто: например, обёртки ioctl для IPMI.
 
-### Binary Size Analysis with cargo-bloat
+### Анализ размера файла через cargo-bloat
 
-[`cargo-bloat`](https://github.com/RazrFalcon/cargo-bloat) answers:
-"What functions and crates are taking up the most space in my binary?"
+[`cargo-bloat`](https://github.com/RazrFalcon/cargo-bloat) отвечает на вопрос: какие функции и крейты занимают больше всего места в файле?
 
 ```bash
-# Install
+# Установка
 cargo install cargo-bloat
 
-# Show largest functions
+# Самые большие функции
 cargo bloat --release -n 20
-# Output:
+# Вывод:
 #  File  .text     Size          Crate    Name
 #  2.8%   5.1%  78.5KiB  serde_json       serde_json::de::Deserializer::parse_...
 #  2.1%   3.8%  58.2KiB  regex_syntax     regex_syntax::ast::parse::ParserI::p...
 #  1.5%   2.7%  42.1KiB  accel_diag         accel_diag::vendor::parse_smi_output
 #  ...
 
-# Show by crate (which dependencies are biggest)
+# По крейтам: какие зависимости самые большие
 cargo bloat --release --crates
-# Output:
+# Вывод:
 #  File  .text     Size Crate
 # 12.3%  22.1%  340KiB serde_json
 #  8.7%  15.6%  240KiB regex
@@ -186,81 +176,81 @@ cargo bloat --release --crates
 #  5.1%   9.2%  141KiB accel_diag
 #  ...
 
-# Compare two builds (before/after optimization)
+# Сравниваем две сборки: до и после оптимизации
 cargo bloat --release --crates > before.txt
-# ... make changes ...
+# ... вносим изменения ...
 cargo bloat --release --crates > after.txt
 diff before.txt after.txt
 ```
 
-**Common bloat sources and fixes:**
+**Частые источники лишнего объёма и исправления:**
 
-| Bloat Source | Typical Size | Fix |
+| Источник | Обычный размер | Исправление |
 |-------------|-------------|-----|
-| `regex` (full engine) | 200-400 KB | Use `regex-lite` if you don't need Unicode |
-| `serde_json` (full) | 200-350 KB | Consider `simd-json` or `sonic-rs` if perf matters |
-| Generics monomorphization | Varies | Use `dyn Trait` at API boundaries |
-| Formatting machinery (`Display`, `Debug`) | 50-150 KB | `#[derive(Debug)]` on large enums adds up |
-| Panic message strings | 20-80 KB | `panic = "abort"` removes unwinding, `strip` removes strings |
-| Unused features | Varies | Disable default features: `serde = { version = "1", default-features = false }` |
+| `regex`, полный движок | 200–400 КБ | Примените `regex-lite`, если Unicode не нужен |
+| `serde_json`, полная версия | 200–350 КБ | Если быстродействие важно, рассмотрите `simd-json` или `sonic-rs` |
+| Мономорфизация обобщений | Зависит от кода | На границах API применяйте `dyn Trait` |
+| Машинерия форматирования (`Display`, `Debug`) | 50–150 КБ | `#[derive(Debug)]` на больших перечислениях даёт заметный объём |
+| Строки сообщений о панике | 20–80 КБ | `panic = "abort"` убирает разматывание, `strip` убирает строки |
+| Неиспользуемые возможности | Зависит от кода | Отключите возможности по умолчанию: `serde = { version = "1", default-features = false }` |
 
-### Trimming Dependencies with cargo-udeps
+### Удаление лишних зависимостей через cargo-udeps
 
-[`cargo-udeps`](https://github.com/est31/cargo-udeps) finds dependencies
-declared in `Cargo.toml` that your code doesn't actually use:
+[`cargo-udeps`](https://github.com/est31/cargo-udeps) находит зависимости, объявленные в `Cargo.toml`, которые код не использует:
 
 ```bash
-# Install (requires nightly)
+# Установка: нужен nightly
 cargo install cargo-udeps
 
-# Find unused dependencies
+# Неиспользуемые зависимости
 cargo +nightly udeps --workspace
-# Output:
+# Вывод:
 # unused dependencies:
 # `diag_tool v0.1.0`
 # └── "tempfile" (dev-dependency)
 #
 # `accel_diag v0.1.0`
-# └── "once_cell"    ← was needed before LazyLock, now dead
+# └── "once_cell"    ← был нужен до LazyLock, теперь не используется
 ```
 
-Every unused dependency:
-- Increases compile time
-- Increases binary size
-- Adds supply chain risk
-- Adds potential license complications
+Каждая неиспользуемая зависимость:
 
-**Alternative: `cargo-machete`** — faster, heuristic-based approach:
+- Увеличивает время компиляции
+- Увеличивает размер файла
+- Добавляет риск в цепочке поставок
+- Добавляет возможные сложности с лицензиями
+
+**Альтернатива `cargo-machete`**: быстрее, на эвристиках:
 
 ```bash
 cargo install cargo-machete
 cargo machete
-# Faster but may have false positives (heuristic, not compilation-based)
+# Быстрее, но возможны ложные срабатывания: эвристика, а не анализ компиляции
 ```
 
-**Alternative: `cargo-shear`** — sweet spot between `cargo-udeps` and `cargo-machete`:
+**Альтернатива `cargo-shear`**: компромисс между `cargo-udeps` и `cargo-machete`:
 
 ```bash
 cargo install cargo-shear
 cargo shear --fix
-# Slower than cargo-machete but much faster than cargo-udeps
-# Much less false positives than cargo-machete
+# Медленнее cargo-machete, но заметно быстрее cargo-udeps
+# Заметно меньше ложных срабатываний, чем у cargo-machete
 ```
 
-### Size Optimization Decision Tree
+### Схема выбора оптимизации размера
 
 ```mermaid
 flowchart TD
-    START["Binary too large?"] --> STRIP{"strip = true?"}
-    STRIP -->|"No"| DO_STRIP["Add strip = true<br/>-50 to -70% size"]
-    STRIP -->|"Yes"| LTO{"LTO enabled?"}
-    LTO -->|"No"| DO_LTO["Add lto = true<br/>codegen-units = 1"]
-    LTO -->|"Yes"| BLOAT["Run cargo-bloat<br/>--crates"]
-    BLOAT --> BIG_DEP{"Large dependency?"}
-    BIG_DEP -->|"Yes"| REPLACE["Replace with lighter<br/>alternative or disable<br/>default features"]
-    BIG_DEP -->|"No"| UDEPS["cargo-udeps<br/>Remove unused deps"]
-    UDEPS --> OPT_LEVEL{"Need smaller?"}
-    OPT_LEVEL -->|"Yes"| SIZE_OPT["opt-level = 's' or 'z'"]
+    START["Файл слишком большой?"] --> STRIP{"Есть strip = true?"}
+    STRIP -->|"Нет"| DO_STRIP["Добавьте strip = true<br/>размер меньше на 50–70 %"]
+    STRIP -->|"Да"| LTO{"LTO включён?"}
+    LTO -->|"Нет"| DO_LTO["Добавьте lto = true<br/>codegen-units = 1"]
+    LTO -->|"Да"| BLOAT["Запустите cargo-bloat<br/>--crates"]
+    BLOAT --> BIG_DEP{"Большая зависимость?"}
+    BIG_DEP -->|"Да"| REPLACE["Замените более лёгкой<br/>или отключите<br/>возможности по умолчанию"]
+    BIG_DEP -->|"Нет"| UDEPS["cargo-udeps<br/>удалите неиспользуемые"]
+    UDEPS --> OPT_LEVEL{"Нужно ещё меньше?"}
+    OPT_LEVEL -->|"Да"| SIZE_OPT["opt-level = 's' или 'z'"]
 
     style DO_STRIP fill:#91e5a3,color:#000
     style DO_LTO fill:#e3f2fd,color:#000
@@ -268,22 +258,22 @@ flowchart TD
     style SIZE_OPT fill:#ff6b6b,color:#000
 ```
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟢 Exercise 1: Measure LTO Impact
+#### 🟢 Упражнение 1: измерьте влияние LTO
 
-Build a project with default release settings, then with `lto = true` + `codegen-units = 1` + `strip = true`. Compare binary size and compile time.
+Соберите проект с настройками выпуска по умолчанию, затем с `lto = true`, `codegen-units = 1` и `strip = true`. Сравните размер файла и время сборки.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
-# Default release
+# Выпуск по умолчанию
 cargo build --release
 ls -lh target/release/my-binary
-time cargo build --release  # Note time
+time cargo build --release  # Запомните время
 
-# Optimized release — add to Cargo.toml:
+# Оптимизированный выпуск. Добавьте в Cargo.toml:
 # [profile.release]
 # lto = true
 # codegen-units = 1
@@ -292,42 +282,42 @@ time cargo build --release  # Note time
 
 cargo clean
 cargo build --release
-ls -lh target/release/my-binary  # Typically 30-50% smaller
-time cargo build --release       # Typically 2-3× slower to compile
+ls -lh target/release/my-binary  # Обычно меньше на 30–50 %
+time cargo build --release       # Обычно сборка дольше в 2–3 раза
 ```
 </details>
 
-#### 🟡 Exercise 2: Find Your Biggest Crate
+#### 🟡 Упражнение 2: найдите самый большой крейт
 
-Run `cargo bloat --release --crates` on a project. Identify the largest dependency. Can you reduce it by disabling default features or switching to a lighter alternative?
+Запустите `cargo bloat --release --crates` на проекте. Найдите самую большую зависимость. Можно ли её уменьшить, отключив возможности по умолчанию или заменив более лёгкой?
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
 cargo install cargo-bloat
 cargo bloat --release --crates
-# Output:
+# Вывод:
 #  File  .text     Size Crate
 # 12.3%  22.1%  340KiB serde_json
 #  8.7%  15.6%  240KiB regex
 
-# For regex — try regex-lite if you don't need Unicode:
-# regex-lite = "0.1"  # ~10× smaller than full regex
+# Для regex попробуйте regex-lite, если Unicode не нужен:
+# regex-lite = "0.1"  # примерно в 10 раз меньше полного regex
 
-# For serde — disable default features if you don't need std:
+# Для serde отключите возможности по умолчанию, если std не нужен:
 # serde = { version = "1", default-features = false, features = ["derive"] }
 
-cargo bloat --release --crates  # Compare after changes
+cargo bloat --release --crates  # Сравните после изменений
 ```
 </details>
 
-### Key Takeaways
+### Главное
 
-- `lto = true` + `codegen-units = 1` + `strip = true` + `panic = "abort"` is the production release profile
-- Thin LTO (`lto = "thin"`) gives 80% of Fat LTO's benefit at a fraction of the compile cost
-- `cargo-bloat --crates` tells you exactly which dependencies are eating binary space
-- `cargo-udeps`, `cargo-machete` and `cargo-shear` find dead dependencies that waste compile time and binary size
-- Per-crate profile overrides let you optimize hot crates without slowing the whole build
+- `lto = true`, `codegen-units = 1`, `strip = true` и `panic = "abort"` — профиль выпуска для промышленной эксплуатации
+- Thin LTO (`lto = "thin"`) даёт около 80 % выигрыша Fat LTO при заметно меньшей стоимости сборки
+- `cargo-bloat --crates` показывает, какие зависимости занимают место в файле
+- `cargo-udeps`, `cargo-machete` и `cargo-shear` находят мёртвые зависимости: они тратят время сборки и место в файле
+- Переопределения профиля для отдельных крейтов позволяют оптимизировать горячие крейты, не замедляя всю сборку
 
 ---

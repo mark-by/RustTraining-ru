@@ -1,50 +1,50 @@
-# 12. Unsafe Rust — Controlled Danger 🔴
+# 12. Небезопасный Rust — управляемый риск 🔴
 
-> **What you'll learn:**
-> - The five unsafe superpowers and when each is needed
-> - Writing sound abstractions: safe API, unsafe internals
-> - FFI patterns for calling C from Rust (and back)
-> - Common UB pitfalls and arena/slab allocator patterns
+> **Что вы изучите:**
+> - Пять супервозможностей `unsafe` и когда каждая нужна
+> - Корректные абстракции: безопасный API, небезопасная внутренняя часть
+> - Приёмы FFI для вызова C из Rust и обратно
+> - Частые ловушки неопределённого поведения и приёмы аренных и слэб-аллокаторов
 
-## The Five Unsafe Superpowers
+## Пять супервозможностей unsafe
 
-`unsafe` unlocks five operations that the compiler can't verify:
+`unsafe` открывает пять операций, которые компилятор проверить не может:
 
 ```rust
-// SAFETY: each operation is explained inline below.
+// БЕЗОПАСНОСТЬ: каждая операция объяснена ниже.
 unsafe {
-    // 1. Dereference a raw pointer
+    // 1. Разыменование сырого указателя
     let ptr: *const i32 = &42;
-    let value = *ptr; // Could be a dangling/null pointer
+    let value = *ptr; // Указатель может быть висячим или нулевым
 
-    // 2. Call an unsafe function
+    // 2. Вызов небезопасной функции
     let layout = std::alloc::Layout::new::<u64>();
     let mem = std::alloc::alloc(layout);
 
-    // 3. Access a mutable static variable
+    // 3. Доступ к изменяемой статической переменной
     static mut COUNTER: u32 = 0;
-    COUNTER += 1; // Data race if multiple threads access
+    COUNTER += 1; // Гонка данных при доступе из нескольких потоков
 
-    // 4. Implement an unsafe trait
+    // 4. Реализация небезопасного трейта
     // unsafe impl Send for MyType {}
 
-    // 5. Access fields of a union
+    // 5. Доступ к полям объединения
     // union IntOrFloat { i: i32, f: f32 }
     // let u = IntOrFloat { i: 42 };
-    // let f = u.f; // Reinterpret bits — could be garbage
+    // let f = u.f; // Переинтерпретация битов: может дать мусор
 }
 ```
 
-> **Key principle**: `unsafe` doesn't turn off the borrow checker or type system.
-> It only unlocks these five specific capabilities. All other Rust rules still apply.
+> **Главный принцип**: `unsafe` не отключает проверку заимствований и систему типов.
+> Он открывает только эти пять возможностей. Все остальные правила Rust действуют.
 
-### Writing Sound Abstractions
+### Корректные абстракции
 
-The purpose of `unsafe` is to build **safe abstractions** around unsafe operations:
+Смысл `unsafe` — строить **безопасные абстракции** вокруг небезопасных операций:
 
 ```rust
-/// A fixed-capacity stack-allocated buffer.
-/// All public methods are safe — the unsafe is encapsulated.
+/// Буфер фиксированной ёмкости в стеке.
+/// Все открытые методы безопасны: unsafe инкапсулирован.
 pub struct StackBuf<T, const N: usize> {
     data: [std::mem::MaybeUninit<T>; N],
     len: usize,
@@ -53,9 +53,9 @@ pub struct StackBuf<T, const N: usize> {
 impl<T, const N: usize> StackBuf<T, N> {
     pub fn new() -> Self {
         StackBuf {
-            // Each element is individually MaybeUninit — no unsafe needed.
-            // `const { ... }` blocks (Rust 1.79+) let us repeat a non-Copy
-            // const expression N times.
+            // Каждый элемент — отдельный MaybeUninit, unsafe не нужен.
+            // Блоки `const { ... }` с Rust 1.79 повторяют const-выражение
+            // N раз, даже если T не реализует Copy.
             data: [const { std::mem::MaybeUninit::uninit() }; N],
             len: 0,
         }
@@ -63,10 +63,10 @@ impl<T, const N: usize> StackBuf<T, N> {
 
     pub fn push(&mut self, value: T) -> Result<(), T> {
         if self.len >= N {
-            return Err(value); // Buffer full — return value to caller
+            return Err(value); // Буфер полон: возвращаем значение вызывающему
         }
-        // SAFETY: len < N, so data[len] is within bounds.
-        // We write a valid T into the MaybeUninit slot.
+        // БЕЗОПАСНОСТЬ: len < N, поэтому data[len] в границах.
+        // В слот MaybeUninit записывается корректное значение T.
         self.data[self.len] = std::mem::MaybeUninit::new(value);
         self.len += 1;
         Ok(())
@@ -74,7 +74,7 @@ impl<T, const N: usize> StackBuf<T, N> {
 
     pub fn get(&self, index: usize) -> Option<&T> {
         if index < self.len {
-            // SAFETY: index < len, and data[0..len] are all initialized.
+            // БЕЗОПАСНОСТЬ: index < len, а все data[0..len] инициализированы.
             Some(unsafe { self.data[index].assume_init_ref() })
         } else {
             None
@@ -84,7 +84,7 @@ impl<T, const N: usize> StackBuf<T, N> {
 
 impl<T, const N: usize> Drop for StackBuf<T, N> {
     fn drop(&mut self) {
-        // SAFETY: data[0..len] are initialized — drop them properly.
+        // БЕЗОПАСНОСТЬ: data[0..len] инициализированы, уничтожаем их корректно.
         for i in 0..self.len {
             unsafe { self.data[i].assume_init_drop(); }
         }
@@ -92,84 +92,84 @@ impl<T, const N: usize> Drop for StackBuf<T, N> {
 }
 ```
 
-**The three rules of sound unsafe code**:
-1. **Document invariants** — every `// SAFETY:` comment explains why the operation is valid
-2. **Encapsulate** — the unsafe is inside a safe API; users can't trigger UB
-3. **Minimize** — only the smallest possible block is `unsafe`
+**Три правила корректного небезопасного кода**:
 
-### FFI Patterns: Calling C from Rust
+1. **Описывайте инварианты**: каждый комментарий `// SAFETY:` объясняет, почему операция допустима
+2. **Инкапсулируйте**: `unsafe` находится внутри безопасного API, пользователь не может вызвать неопределённое поведение
+3. **Минимизируйте**: `unsafe` занимает как можно меньший блок
+
+### Приёмы FFI: вызов C из Rust
 
 ```rust
-// Declare the C function signature:
+// Объявляем сигнатуру функции C:
 extern "C" {
     fn strlen(s: *const std::ffi::c_char) -> usize;
     fn printf(format: *const std::ffi::c_char, ...) -> std::ffi::c_int;
 }
 
-// Safe wrapper:
+// Безопасная обёртка:
 fn safe_strlen(s: &str) -> usize {
     let c_string = std::ffi::CString::new(s).expect("string contains null byte");
-    // SAFETY: c_string is a valid null-terminated string, alive for the call.
+    // БЕЗОПАСНОСТЬ: c_string — корректная строка с нулём в конце, живёт на время вызова.
     unsafe { strlen(c_string.as_ptr()) }
 }
 
-// Calling Rust from C (export a function):
+// Вызов Rust из C: экспортируем функцию
 #[no_mangle]
 pub extern "C" fn rust_add(a: i32, b: i32) -> i32 {
     a + b
 }
 ```
 
-**Common FFI types**:
+**Частые типы FFI**:
 
-| Rust | C | Notes |
+| Rust | C | Примечание |
 |------|---|-------|
-| `i32` / `u32` | `int32_t` / `uint32_t` | Fixed-width, safe |
-| `*const T` / `*mut T` | `const T*` / `T*` | Raw pointers |
-| `std::ffi::CStr` | `const char*` (borrowed) | Null-terminated, borrowed |
-| `std::ffi::CString` | `char*` (owned) | Null-terminated, owned |
-| `std::ffi::c_void` | `void` | Opaque pointer target |
-| `Option<fn(...)>` | Nullable function pointer | `None` = NULL |
+| `i32` и `u32` | `int32_t` и `uint32_t` | Фиксированная ширина, безопасно |
+| `*const T` и `*mut T` | `const T*` и `T*` | Сырые указатели |
+| `std::ffi::CStr` | `const char*`, заимствовано | Строка с нулём в конце, заимствованная |
+| `std::ffi::CString` | `char*`, во владении | Строка с нулём в конце, собственная |
+| `std::ffi::c_void` | `void` | Цель непрозрачного указателя |
+| `Option<fn(...)>` | Указатель на функцию или NULL | `None` соответствует NULL |
 
-### Common UB Pitfalls
+### Частые ловушки неопределённого поведения
 
-| Pitfall | Example | Why It's UB |
+| Ловушка | Пример | Почему это неопределённое поведение |
 |---------|---------|------------|
-| Null dereference | `*std::ptr::null::<i32>()` | Dereferencing null is always UB |
-| Dangling pointer | Dereference after `drop()` | Memory may be reused |
-| Data race | Two threads write to `static mut` | Unsynchronized concurrent writes |
-| Wrong `assume_init` | `MaybeUninit::<String>::uninit().assume_init()` | Reading uninitialized memory. **Note**: `[const { MaybeUninit::uninit() }; N]` (Rust 1.79+) is the safe way to create an array of `MaybeUninit` — no `unsafe` or `assume_init` needed (see `StackBuf::new()` above). |
-| Aliasing violation | Creating two `&mut` to same data | Violates Rust's aliasing model |
-| Invalid enum value | `std::mem::transmute::<u8, bool>(2)` | `bool` can only be 0 or 1 |
+| Разыменование null | `*std::ptr::null::<i32>()` | Разыменование null всегда неопределённое поведение |
+| Висячий указатель | Разыменование после `drop()` | Память может быть переиспользована |
+| Гонка данных | Два потока пишут в `static mut` | Несинхронизированные одновременные записи |
+| Неверный `assume_init` | `MaybeUninit::<String>::uninit().assume_init()` | Чтение неинициализированной памяти. **Примечание**: `[const { MaybeUninit::uninit() }; N]` с Rust 1.79 — безопасный способ создать массив `MaybeUninit`, без `unsafe` и `assume_init`, см. `StackBuf::new()` выше. |
+| Нарушение алиасинга | Две ссылки `&mut` на одни данные | Нарушает модель алиасинга Rust |
+| Недопустимое значение перечисления | `std::mem::transmute::<u8, bool>(2)` | `bool` принимает только 0 и 1 |
 
-> **When to use `unsafe` in production**:
-> - FFI boundaries (calling C/C++ code)
-> - Performance-critical inner loops (avoid bounds checks)
-> - Building primitives (`Vec`, `HashMap` — these use unsafe internally)
-> - Never in application logic if you can avoid it
+> **Когда `unsafe` нужен в рабочем коде**:
+> - На границах FFI: вызов кода C и C++
+> - Во внутренних циклах, критичных по быстродействию: убрать проверки границ
+> - В построении примитивов: `Vec` и `HashMap` применяют `unsafe` внутри
+> - В прикладной логике `unsafe` не нужен, если его можно избежать
 
-### Custom Allocators — Arena and Slab Patterns
+### Свои аллокаторы: арены и слэбы
 
-In C, you'd write custom `malloc()` replacements for specific allocation patterns —
-arena allocators that free everything at once, slab allocators for fixed-size objects,
-or pool allocators for high-throughput systems. Rust provides the same power through
-the `GlobalAlloc` trait and allocator crates, with the added benefit of lifetime-scoped
-arenas that **prevent use-after-free at compile time**.
+В C для особых схем выделения пишут свои замены `malloc()`: аренные аллокаторы,
+освобождающие всё сразу, слэб-аллокаторы для объектов фиксированного размера,
+пуловые аллокаторы для систем с высокой нагрузкой. Rust даёт ту же возможность через
+трейт `GlobalAlloc` и крейты аллокаторов. Дополнительно арены с временем жизни
+**предотвращают использование после освобождения при компиляции**.
 
-#### Arena Allocators — Bulk Allocation, Bulk Free
+#### Аренные аллокаторы: выделение пакетом, освобождение пакетом
 
-An arena allocates by bumping a pointer forward. Individual items can't be freed —
-the entire arena is freed at once. This is perfect for request-scoped or
-frame-scoped allocations:
+Арена выделяет память сдвигом указателя вперёд. Отдельный элемент освободить нельзя:
+освобождается вся арена сразу. Это удобно для выделений на время запроса или кадра:
 
 ```rust
 use bumpalo::Bump;
 
 fn process_sensor_frame(raw_data: &[u8]) {
-    // Create an arena for this frame's allocations
+    // Создаём арену для выделений этого кадра
     let arena = Bump::new();
 
-    // Allocate objects in the arena — ~2ns each (just a pointer bump)
+    // Выделяем объекты в арене: около 2 нс на объект, только сдвиг указателя
     let header = arena.alloc(parse_header(raw_data));
     let readings: &mut [f32] = arena.alloc_slice_fill_default(header.sensor_count);
 
@@ -179,31 +179,31 @@ fn process_sensor_frame(raw_data: &[u8]) {
         }
     }
 
-    // Use readings...
+    // Работаем с readings...
     let avg = readings.iter().sum::<f32>() / readings.len() as f32;
     println!("Frame avg: {avg:.2}");
 
-    // `arena` drops here — ALL allocations freed at once in O(1)
-    // No per-object destructor overhead, no fragmentation
+    // Здесь arena уничтожается: ВСЕ выделения освобождаются сразу за O(1).
+    // Деструктор каждого объекта не вызывается, фрагментации нет.
 }
 # fn parse_header(_: &[u8]) -> Header { Header { sensor_count: 4, payload_offset: 8 } }
 # struct Header { sensor_count: usize, payload_offset: usize }
 ```
 
-**Arena vs standard allocator**:
+**Арена и стандартный аллокатор**:
 
-| Aspect | `Vec::new()` / `Box::new()` | `Bump` arena |
+| Свойство | `Vec::new()` и `Box::new()` | Арена `Bump` |
 |--------|---------------------------|--------------|
-| Alloc speed | ~25ns (malloc) | ~2ns (pointer bump) |
-| Free speed | Per-object destructor | O(1) bulk free |
-| Fragmentation | Yes (long-lived processes) | None within arena |
-| Lifetime safety | Heap — freed on `Drop` | Arena reference — compile-time scoped |
-| Use case | General purpose | Request/frame/batch processing |
+| Скорость выделения | Около 25 нс, `malloc` | Около 2 нс, сдвиг указателя |
+| Скорость освобождения | Деструктор каждого объекта | Пакетное освобождение за O(1) |
+| Фрагментация | Есть при долгой работе | Внутри арены нет |
+| Безопасность времени жизни | Куча, освобождение при `Drop` | Ссылка на арену, область видимости проверяет компилятор |
+| Случай применения | Общего назначения | Обработка запроса, кадра, пакета |
 
-#### `typed-arena` — Type-Safe Arena
+#### `typed-arena`: типобезопасная арена
 
-When all arena objects are the same type, `typed-arena` provides a simpler API
-that returns references with the arena's lifetime:
+Когда все объекты арены одного типа, `typed-arena` даёт простой API и возвращает
+ссылки со временем жизни арены:
 
 ```rust
 use typed_arena::Arena;
@@ -216,25 +216,25 @@ struct AstNode<'a> {
 fn build_tree() {
     let arena: Arena<AstNode<'_>> = Arena::new();
 
-    // Allocate nodes — returns &AstNode tied to arena's lifetime
+    // Выделяем узлы: возвращается &AstNode со временем жизни арены
     let root = arena.alloc(AstNode { value: 1, children: vec![] });
     let left = arena.alloc(AstNode { value: 2, children: vec![] });
     let right = arena.alloc(AstNode { value: 3, children: vec![] });
 
-    // Build the tree — all references valid as long as `arena` lives
-    // (Mutable access requires interior mutability for truly mutable trees)
+    // Строим дерево: все ссылки действительны, пока жива arena.
+    // Для действительно изменяемого дерева нужна внутренняя изменяемость.
 
     println!("Root: {}, Left: {}, Right: {}", root.value, left.value, right.value);
 
-    // `arena` drops here — all nodes freed at once
+    // Здесь arena уничтожается: все узлы освобождаются сразу
 }
 ```
 
-#### Slab Allocators — Fixed-Size Object Pools
+#### Слэб-аллокаторы: пулы объектов фиксированного размера
 
-A slab allocator pre-allocates a pool of fixed-size slots. Objects are allocated
-and returned individually, but all slots are the same size — eliminating
-fragmentation and enabling O(1) alloc/free:
+Слэб-аллокатор заранее создаёт пул слотов фиксированного размера. Объекты выделяют
+и возвращают по одному, но все слоты одного размера: фрагментации нет, выделение
+и освобождение идут за O(1):
 
 ```rust
 use slab::Slab;
@@ -246,10 +246,10 @@ struct Connection {
 }
 
 fn connection_pool_example() {
-    // Pre-allocate a slab for connections
+    // Заранее создаём слэб для соединений
     let mut connections: Slab<Connection> = Slab::with_capacity(256);
 
-    // Insert returns a key (usize index) — O(1)
+    // insert возвращает ключ, индекс usize, за O(1)
     let key1 = connections.insert(Connection {
         id: 1001,
         buffer: [0; 1024],
@@ -262,29 +262,29 @@ fn connection_pool_example() {
         active: true,
     });
 
-    // Access by key — O(1)
+    // Доступ по ключу за O(1)
     if let Some(conn) = connections.get_mut(key1) {
         conn.buffer[0..5].copy_from_slice(b"hello");
     }
 
-    // Remove returns the value — O(1), slot is reused for next insert
+    // remove возвращает значение за O(1); слот переиспользуется при следующей вставке
     let removed = connections.remove(key2);
     assert_eq!(removed.id, 1002);
 
-    // Next insert reuses the freed slot — no fragmentation
+    // Следующая вставка занимает освобождённый слот: фрагментации нет
     let key3 = connections.insert(Connection {
         id: 1003,
         buffer: [0; 1024],
         active: true,
     });
-    assert_eq!(key3, key2); // Same slot reused!
+    assert_eq!(key3, key2); // Тот же слот переиспользован
 }
 ```
 
-#### Implementing a Minimal Arena (for `no_std`)
+#### Минимальная арена для `no_std`
 
-For bare-metal environments where you can't pull in `bumpalo`, here's a
-minimal arena built on `unsafe`:
+Для среды без операционной системы, где нельзя подключить `bumpalo`, вот минимальная
+арена на `unsafe`:
 
 ```rust
 #![cfg_attr(not(test), no_std)]
@@ -292,19 +292,19 @@ minimal arena built on `unsafe`:
 use core::alloc::Layout;
 use core::cell::{Cell, UnsafeCell};
 
-/// A simple bump allocator backed by a fixed-size byte array.
-/// Not thread-safe — use per-core or with a lock for multi-threaded contexts.
+/// Простой bump-аллокатор над массивом байт фиксированного размера.
+/// Не потокобезопасен: применяйте на ядро или с блокировкой в многопоточной среде.
 ///
-/// **Important**: Like `bumpalo`, this arena does NOT call destructors on
-/// allocated items when the arena is dropped. Types with `Drop` impls will
-/// leak their resources (file handles, sockets, etc.). Only allocate types
-/// without meaningful `Drop` impls, or manually drop them before the arena.
+/// **Важно**: как и `bumpalo`, эта арена НЕ вызывает деструкторы выделенных
+/// элементов при своём уничтожении. Типы с реализацией `Drop` потеряют свои
+/// ресурсы: дескрипторы файлов, сокеты и другое. Выделяйте только типы без
+/// значимой реализации `Drop` либо уничтожайте их вручную до уничтожения арены.
 pub struct FixedArena<const N: usize> {
-    // UnsafeCell is REQUIRED here: we mutate `buf` through `&self`.
-    // Without UnsafeCell, casting &self.buf to *mut u8 would be UB
-    // (violates Rust's aliasing model — shared ref implies immutable).
+    // UnsafeCell здесь ОБЯЗАТЕЛЕН: мы меняем buf через &self.
+    // Без UnsafeCell приведение &self.buf к *mut u8 было бы неопределённым
+    // поведением: общая ссылка подразумевает неизменяемость.
     buf: UnsafeCell<[u8; N]>,
-    offset: Cell<usize>, // Interior mutability for &self allocation
+    offset: Cell<usize>, // Внутренняя изменяемость для выделения через &self
 }
 
 impl<const N: usize> FixedArena<N> {
@@ -315,27 +315,27 @@ impl<const N: usize> FixedArena<N> {
         }
     }
 
-    /// Allocate a `T` in the arena. Returns `None` if out of space.
+    /// Выделяет T в арене. Возвращает None, если места нет.
     pub fn alloc<T>(&self, value: T) -> Option<&mut T> {
         let layout = Layout::new::<T>();
         let current = self.offset.get();
 
-        // Align up
+        // Выравниваем вверх
         let aligned = (current + layout.align() - 1) & !(layout.align() - 1);
         let new_offset = aligned + layout.size();
 
         if new_offset > N {
-            return None; // Arena full
+            return None; // Арена заполнена
         }
 
         self.offset.set(new_offset);
 
-        // SAFETY:
-        // - `aligned` is within `buf` bounds (checked above)
-        // - Alignment is correct (aligned to T's requirement)
-        // - No aliasing: each alloc returns a unique, non-overlapping region
-        // - UnsafeCell grants permission to mutate through &self
-        // - The arena outlives the returned reference (caller must ensure)
+        // БЕЗОПАСНОСТЬ:
+        // - aligned в границах buf: проверено выше;
+        // - выравнивание верное: по требованию T;
+        // - алиасинга нет: каждое выделение даёт уникальную неперекрывающуюся область;
+        // - UnsafeCell разрешает изменение через &self;
+        // - арена живёт дольше возвращённой ссылки: это обеспечивает вызывающий.
         let ptr = unsafe {
             let base = (self.buf.get() as *mut u8).add(aligned);
             let typed = base as *mut T;
@@ -346,10 +346,10 @@ impl<const N: usize> FixedArena<N> {
         Some(ptr)
     }
 
-    /// Reset the arena — invalidates all previous allocations.
+    /// Сбрасывает арену: все прежние выделения становятся недействительными.
     ///
-    /// # Safety
-    /// Caller must ensure no references to arena-allocated data exist.
+    /// # Безопасность
+    /// Вызывающий должен убедиться, что ссылок на данные арены больше нет.
     pub unsafe fn reset(&self) {
         self.offset.set(0);
     }
@@ -364,26 +364,26 @@ impl<const N: usize> FixedArena<N> {
 }
 ```
 
-#### Choosing an Allocator Strategy
+#### Выбор стратегии аллокатора
 
-> **Note**: The diagram below uses Mermaid syntax. It renders on GitHub and in
-> tools that support Mermaid (mdBook with `mermaid` plugin, VS Code with
-> Mermaid extension). In plain Markdown viewers, you'll see the raw source.
+> **Примечание**: диаграмма ниже написана на Mermaid. Она отображается на GitHub
+> и в инструментах с поддержкой Mermaid: mdBook с расширением `mermaid`, VS Code
+> с расширением Mermaid. В обычных просмотрщиках Markdown виден исходный текст.
 
 ```mermaid
 graph TD
-    A["What's your allocation pattern?"] --> B{All same type?}
-    A --> I{"Environment?"}
-    B -->|Yes| C{Need individual free?}
-    B -->|No| D{Need individual free?}
-    C -->|Yes| E["<b>Slab</b><br/>slab crate<br/>O(1) alloc + free<br/>Index-based access"]
-    C -->|No| F["<b>typed-arena</b><br/>Bulk alloc, bulk free<br/>Lifetime-scoped refs"]
-    D -->|Yes| G["<b>Standard allocator</b><br/>Box, Vec, etc.<br/>General-purpose malloc"]
-    D -->|No| H["<b>Bump arena</b><br/>bumpalo crate<br/>~2ns alloc, O(1) bulk free"]
-    
-    I -->|no_std| J["FixedArena (custom)<br/>or embedded-alloc"]
-    I -->|std| K["bumpalo / typed-arena / slab"]
-    
+    A["Какая у вас схема выделения?"] --> B{"Все объекты одного типа?"}
+    A --> I{"Среда?"}
+    B -->|Да| C{"Нужно освобождать по одному?"}
+    B -->|Нет| D{"Нужно освобождать по одному?"}
+    C -->|Да| E["<b>Слэб</b><br/>крейт slab<br/>выделение и освобождение O(1)<br/>доступ по индексу"]
+    C -->|Нет| F["<b>typed-arena</b><br/>пакетное выделение и освобождение<br/>ссылки со временем жизни"]
+    D -->|Да| G["<b>Стандартный аллокатор</b><br/>Box, Vec и другие<br/>malloc общего назначения"]
+    D -->|Нет| H["<b>Bump-арена</b><br/>крейт bumpalo<br/>около 2 нс на выделение, O(1) на освобождение"]
+
+    I -->|no_std| J["FixedArena своя<br/>или embedded-alloc"]
+    I -->|std| K["bumpalo, typed-arena, slab"]
+
     style E fill:#91e5a3,color:#000
     style F fill:#91e5a3,color:#000
     style G fill:#89CFF0,color:#000
@@ -392,40 +392,40 @@ graph TD
     style K fill:#91e5a3,color:#000
 ```
 
-| C Pattern | Rust Equivalent | Key Advantage |
+| Приём в C | Аналог в Rust | Главное преимущество |
 |-----------|----------------|---------------|
-| Custom `malloc()` pool | `#[global_allocator]` impl | Type-safe, debuggable |
-| `obstack` (GNU) | `bumpalo::Bump` | Lifetime-scoped, no use-after-free |
-| Kernel slab (`kmem_cache`) | `slab::Slab<T>` | Type-safe, index-based |
-| Stack-allocated temp buffer | `FixedArena<N>` (above) | No heap, `const` constructible |
-| `alloca()` | `[T; N]` or `SmallVec` | Compile-time sized, no UB |
+| Свой пул `malloc()` | Реализация `#[global_allocator]` | Типобезопасность, отладка |
+| `obstack` из GNU | `bumpalo::Bump` | Время жизни проверяет компилятор, нет использования после освобождения |
+| Слэб ядра (`kmem_cache`) | `slab::Slab<T>` | Типобезопасность, доступ по индексу |
+| Временный буфер в стеке | `FixedArena<N>` выше | Без кучи, создаётся в `const` |
+| `alloca()` | `[T; N]` или `SmallVec` | Размер при компиляции, без неопределённого поведения |
 
-> **Cross-reference**: For bare-metal allocator setup (`#[global_allocator]` with
-> `embedded-alloc`), see the *Rust Training for C Programmers*, Chapter 15.1
-> "Global Allocator Setup" which covers the embedded-specific bootstrapping.
+> **Ссылка**: о настройке аллокатора для голого железа, то есть `#[global_allocator]`
+> с `embedded-alloc`, см. книгу «Rust для программистов на C», глава 15.1
+> «Настройка глобального аллокатора».
 
-> **Key Takeaways — Unsafe Rust**
-> - Document invariants (`SAFETY:` comments), encapsulate behind safe APIs, minimize unsafe scope
-> - `[const { MaybeUninit::uninit() }; N]` (Rust 1.79+) replaces the old `assume_init` anti-pattern
-> - FFI requires `extern "C"`, `#[repr(C)]`, and careful null/lifetime handling
-> - Arena and slab allocators trade general-purpose flexibility for allocation speed
+> **Главное — небезопасный Rust**
+> - Описывайте инварианты комментариями `SAFETY:`, инкапсулируйте код за безопасным API, сокращайте область `unsafe`
+> - `[const { MaybeUninit::uninit() }; N]` с Rust 1.79 заменяет прежний антипаттерн с `assume_init`
+> - FFI требует `extern "C"`, `#[repr(C)]` и аккуратной работы с null и временами жизни
+> - Аренные и слэб-аллокаторы меняют универсальность на скорость выделения
 
-> **See also:** [Ch 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) for variance and drop-check interactions with unsafe code. [Ch 8 — Smart Pointers](ch09-smart-pointers-and-interior-mutability.md) for Pin and self-referential types.
+> **См. также:** [глава 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) объясняет взаимодействие вариативности и проверки при уничтожении с `unsafe`. [Глава 9 — умные указатели](ch09-smart-pointers-and-interior-mutability.md) разбирает Pin и самоссылающиеся типы.
 
 ---
 
-### Exercise: Safe Wrapper around Unsafe ★★★ (~45 min)
+### Упражнение: безопасная обёртка над unsafe ★★★ (около 45 минут)
 
-Write a `FixedVec<T, const N: usize>` — a fixed-capacity, stack-allocated vector.
-Requirements:
-- `push(&mut self, value: T) -> Result<(), T>` returns `Err(value)` when full
-- `pop(&mut self) -> Option<T>` returns and removes the last element
-- `as_slice(&self) -> &[T]` borrows initialized elements
-- All public methods must be safe; all unsafe must be encapsulated with `SAFETY:` comments
-- `Drop` must clean up initialized elements
+Напишите `FixedVec<T, const N: usize>`: вектор фиксированной ёмкости в стеке.
+Требования:
+- `push(&mut self, value: T) -> Result<(), T>` возвращает `Err(value)` при заполнении
+- `pop(&mut self) -> Option<T>` возвращает и удаляет последний элемент
+- `as_slice(&self) -> &[T]` одалживает инициализированные элементы
+- Все открытые методы безопасны, весь `unsafe` инкапсулирован с комментариями `SAFETY:`
+- `Drop` уничтожает инициализированные элементы
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::mem::MaybeUninit;
@@ -445,7 +445,7 @@ impl<T, const N: usize> FixedVec<T, N> {
 
     pub fn push(&mut self, value: T) -> Result<(), T> {
         if self.len >= N { return Err(value); }
-        // SAFETY: len < N, so data[len] is within bounds.
+        // БЕЗОПАСНОСТЬ: len < N, поэтому data[len] в границах.
         self.data[self.len] = MaybeUninit::new(value);
         self.len += 1;
         Ok(())
@@ -454,13 +454,13 @@ impl<T, const N: usize> FixedVec<T, N> {
     pub fn pop(&mut self) -> Option<T> {
         if self.len == 0 { return None; }
         self.len -= 1;
-        // SAFETY: data[len] was initialized (len was > 0 before decrement).
+        // БЕЗОПАСНОСТЬ: data[len] была инициализирована: до уменьшения len было больше 0.
         Some(unsafe { self.data[self.len].assume_init_read() })
     }
 
     pub fn as_slice(&self) -> &[T] {
-        // SAFETY: data[0..len] are all initialized, and MaybeUninit<T>
-        // has the same layout as T.
+        // БЕЗОПАСНОСТЬ: все data[0..len] инициализированы, а MaybeUninit<T>
+        // имеет ту же раскладку, что T.
         unsafe { std::slice::from_raw_parts(self.data.as_ptr() as *const T, self.len) }
     }
 
@@ -470,7 +470,7 @@ impl<T, const N: usize> FixedVec<T, N> {
 
 impl<T, const N: usize> Drop for FixedVec<T, N> {
     fn drop(&mut self) {
-        // SAFETY: data[0..len] are initialized — drop each one.
+        // БЕЗОПАСНОСТЬ: data[0..len] инициализированы, уничтожаем каждый элемент.
         for i in 0..self.len {
             unsafe { self.data[i].assume_init_drop(); }
         }
@@ -490,4 +490,3 @@ fn main() {
 </details>
 
 ***
-

@@ -1,14 +1,14 @@
-# 1. Generics — The Full Picture 🟢
+# 1. Обобщения — полная картина 🟢
 
-> **What you'll learn:**
-> - How monomorphization gives zero-cost generics — and when it causes code bloat
-> - The decision framework: generics vs enums vs trait objects
-> - Const generics for compile-time array sizes and `const fn` for compile-time evaluation
-> - When to trade static dispatch for dynamic dispatch on cold paths
+> **Что вы изучите:**
+> - Как мономорфизация даёт обобщения без затрат и когда она увеличивает размер кода
+> - Схему выбора: обобщения, перечисления или трейт-объекты
+> - const-обобщения для размеров массивов при компиляции и `const fn` для вычислений при компиляции
+> - Когда на редких путях статическую диспетчеризацию меняют на динамическую
 
-## Monomorphization and Zero Cost
+## Мономорфизация и отсутствие затрат
 
-Generics in Rust are **monomorphized** — the compiler generates a specialized copy of each generic function for every concrete type it's used with. This is the opposite of Java/C# where generics are erased at runtime.
+Обобщения в Rust **мономорфизируются**: компилятор порождает отдельную копию обобщённой функции для каждого конкретного типа. Это противоположность Java и C#, где обобщения стираются во время работы.
 
 ```rust
 fn max_of<T: PartialOrd>(a: T, b: T) -> T {
@@ -16,101 +16,100 @@ fn max_of<T: PartialOrd>(a: T, b: T) -> T {
 }
 
 fn main() {
-    max_of(3_i32, 5_i32);     // Compiler generates max_of_i32
-    max_of(2.0_f64, 7.0_f64); // Compiler generates max_of_f64
-    max_of("a", "z");         // Compiler generates max_of_str
+    max_of(3_i32, 5_i32);     // Компилятор порождает max_of_i32
+    max_of(2.0_f64, 7.0_f64); // Компилятор порождает max_of_f64
+    max_of("a", "z");         // Компилятор порождает max_of_str
 }
 ```
 
-**What the compiler actually produces** (conceptually):
+**Что компилятор порождает на самом деле** (условно):
 
 ```rust
-// Three separate functions — no runtime dispatch, no vtable:
+// Три отдельные функции: без диспетчеризации во время работы и без vtable
 fn max_of_i32(a: i32, b: i32) -> i32 { if a >= b { a } else { b } }
 fn max_of_f64(a: f64, b: f64) -> f64 { if a >= b { a } else { b } }
 fn max_of_str<'a>(a: &'a str, b: &'a str) -> &'a str { if a >= b { a } else { b } }
 ```
 
-> **Why does `max_of_str` need `<'a>` but `max_of_i32` doesn't?**  `i32` and `f64`
-> are `Copy` types — the function returns an owned value. But `&str` is a reference,
-> so the compiler must know the returned reference's lifetime. The `<'a>` annotation
-> says "the returned `&str` lives at least as long as both inputs."
+> **Почему `max_of_str` нужна `<'a>`, а `max_of_i32` нет?** Типы `i32` и `f64` реализуют `Copy`:
+> функция возвращает собственное значение. Но `&str` — ссылка, поэтому компилятор должен знать
+> время жизни возвращаемой ссылки. Аннотация `<'a>` говорит: «возвращённая `&str` живёт
+> не меньше, чем оба входа».
 
-**Advantages**: Zero runtime cost — identical to hand-written specialized code. The optimizer can inline, vectorize, and specialize each copy independently.
+**Преимущества**: затрат во время работы нет. Код совпадает с написанным вручную. Оптимизатор встраивает, векторизует и специализирует каждую копию отдельно.
 
-**Comparison with C++**: Rust generics work like C++ templates but with one crucial difference — **bounds checking happens at definition, not instantiation**. In C++, a template compiles only when used with a specific type, leading to cryptic error messages deep in library code. In Rust, `T: PartialOrd` is checked when you define the function, so errors are caught early and messages are clear.
+**Сравнение с C++**: обобщения Rust работают как шаблоны C++, но с важным отличием. **Ограничения проверяются при объявлении, а не при подстановке.** В C++ шаблон компилируется только при использовании с конкретным типом, поэтому ошибки всплывают глубоко в библиотечном коде. В Rust `T: PartialOrd` проверяется при объявлении функции: ошибка находится рано, сообщение понятно.
 
 ```rust,compile_fail
-// Rust: error at definition site — "T doesn't implement Display"
+// Rust: ошибка при объявлении: T не реализует Display
 fn broken<T>(val: T) {
-    println!("{val}"); // ❌ Error: T doesn't implement Display
+    println!("{val}"); // ❌ Ошибка: T не реализует Display
 }
 ```
 
 ```rust
-// Fix: add the bound
+// Исправление: добавляем ограничение
 fn fixed<T: std::fmt::Display>(val: T) {
     println!("{val}"); // ✅
 }
 ```
 
-### When Generics Hurt: Code Bloat
+### Когда обобщения вредят: рост кода
 
-Monomorphization has a cost — binary size. Each unique instantiation duplicates the function body:
+Мономорфизация имеет цену: размер двоичного файла. Каждая подстановка дублирует тело функции:
 
 ```rust,ignore
-// This innocent function...
+// Эта безобидная функция...
 fn serialize<T: serde::Serialize>(value: &T) -> Vec<u8> {
     serde_json::to_vec(value).unwrap()
 }
 
-// ...used with 50 different types → 50 copies in the binary.
+// ...с 50 разными типами даёт 50 копий в двоичном файле.
 ```
 
-**Mitigation strategies**:
+**Как уменьшить рост:**
 
 ```rust,ignore
-// 1. Extract the non-generic core ("outline" pattern)
+// 1. Выделяем необобщённую основу: приём «вынесения»
 fn serialize<T: serde::Serialize>(value: &T) -> Result<Vec<u8>, serde_json::Error> {
-    // Generic part: only the serialization call
+    // Обобщённая часть: только вызов сериализации
     let json_value = serde_json::to_value(value)?;
-    // Non-generic part: extracted into a separate function
+    // Необобщённая часть: вынесена в отдельную функцию
     serialize_value(json_value)
 }
 
 fn serialize_value(value: serde_json::Value) -> Result<Vec<u8>, serde_json::Error> {
-    // This function exists only ONCE in the binary
+    // Эта функция есть в двоичном файле РОВНО ОДИН раз
     serde_json::to_vec(&value)
 }
 
-// 2. Use trait objects (dynamic dispatch) when inlining isn't critical
+// 2. Применяем трейт-объекты (динамическую диспетчеризацию), когда встраивание не важно
 fn log_item(item: &dyn std::fmt::Display) {
-    // One copy — uses vtable for dispatch
+    // Одна копия: диспетчеризация через vtable
     println!("[LOG] {item}");
 }
 ```
 
-> **Rule of thumb**: Use generics for hot paths where inlining matters.
-> Use `dyn Trait` for cold paths (error handling, logging, configuration)
-> where a vtable call is negligible.
+> **Правило**: обобщения применяйте на горячих путях, где важно встраивание. `dyn Trait` применяйте
+> на редких путях (обработка ошибок, журналирование, конфигурация), где вызов через vtable незаметен.
 
-### Generics vs Enums vs Trait Objects — Decision Guide
+### Обобщения, перечисления и трейт-объекты: как выбрать
 
-Three ways to handle "different types, same interface" in Rust:
+Три способа работать с «разными типами, один интерфейс» в Rust:
 
-| Approach | Dispatch | Known at | Extensible? | Overhead |
+| Подход | Диспетчеризация | Известна при | Расширяемость | Накладные расходы |
 |----------|----------|----------|-------------|----------|
-| **Generics** (`impl Trait` / `<T: Trait>`) | Static (monomorphized) | Compile time | ✅ (open set) | Zero — inlined |
-| **Enum** | Match arm | Compile time | ❌ (closed set) | Zero — no vtable |
-| **Trait object** (`dyn Trait`) | Dynamic (vtable) | Runtime | ✅ (open set) | Vtable pointer + indirect call |
+| **Обобщения** (`impl Trait` и `<T: Trait>`) | Статическая, мономорфизация | Компиляции | ✅ Открытый набор | Нет: встраивание |
+| **Перечисление** | Ветвь `match` | Компиляции | ❌ Закрытый набор | Нет: без vtable |
+| **Трейт-объект** (`dyn Trait`) | Динамическая, vtable | Работы | ✅ Открытый набор | Указатель на vtable и косвенный вызов |
 
 ```rust,ignore
-// --- GENERICS: Open set, zero cost, compile-time ---
+// --- ОБОБЩЕНИЯ: открытый набор, без затрат, при компиляции ---
 fn process<H: Handler>(handler: H, request: Request) -> Response {
-    handler.handle(request) // Monomorphized — one copy per H
+    handler.handle(request) // Мономорфизация: одна копия на каждый H
 }
 
-// --- ENUM: Closed set, zero cost, exhaustive matching ---
+// --- ПЕРЕЧИСЛЕНИЕ: закрытый набор, без затрат, полное сопоставление ---
 enum Shape {
     Circle(f64),
     Rect(f64, f64),
@@ -129,33 +128,33 @@ impl Shape {
         }
     }
 }
-// Adding a new variant forces updating ALL match arms — the compiler
-// enforces exhaustiveness. Great for "I control all the variants."
+// Новый вариант обязывает обновить ВСЕ ветви match: компилятор проверяет
+// полноту. Подходит, когда набор вариантов под вашим контролем.
 
-// --- TRAIT OBJECT: Open set, runtime cost, extensible ---
+// --- ТРЕЙТ-ОБЪЕКТ: открытый набор, затраты при работе, расширяемость ---
 fn log_all(items: &[Box<dyn std::fmt::Display>]) {
     for item in items {
-        println!("{item}"); // vtable dispatch
+        println!("{item}"); // Диспетчеризация через vtable
     }
 }
 ```
 
-**Decision flowchart**:
+**Схема выбора**:
 
 ```mermaid
 flowchart TD
-    A["Do you know ALL<br>possible types at<br>compile time?"]
-    A -->|"Yes, small<br>closed set"| B["Enum"]
-    A -->|"Yes, but set<br>is open"| C["Generics<br>(monomorphized)"]
-    A -->|"No — types<br>determined at runtime"| D["dyn Trait"]
+    A["Все возможные типы<br>известны при<br>компиляции?"]
+    A -->|"Да, закрытый<br>набор"| B["Перечисление"]
+    A -->|"Да, но набор<br>открыт"| C["Обобщения<br>(мономорфизация)"]
+    A -->|"Нет, типы<br>выбираются при работе"| D["dyn Trait"]
 
-    C --> E{"Hot path?<br>(millions of calls)"}
-    E -->|Yes| F["Generics<br>(inlineable)"]
-    E -->|No| G["dyn Trait<br>is fine"]
+    C --> E{"Горячий путь?<br>(миллионы вызовов)"}
+    E -->|Да| F["Обобщения<br>(встраивание)"]
+    E -->|Нет| G["dyn Trait<br>подходит"]
 
-    D --> H{"Need mixed types<br>in one collection?"}
-    H -->|Yes| I["Vec&lt;Box&lt;dyn Trait&gt;&gt;"]
-    H -->|No| C
+    D --> H{"Нужны разные типы<br>в одной коллекции?"}
+    H -->|Да| I["Vec&lt;Box&lt;dyn Trait&gt;&gt;"]
+    H -->|Нет| C
 
     style A fill:#e8f4f8,stroke:#2980b9,color:#000
     style B fill:#d4efdf,stroke:#27ae60,color:#000
@@ -168,12 +167,12 @@ flowchart TD
     style H fill:#fef9e7,stroke:#f1c40f,color:#000
 ```
 
-### Const Generics
+### const-обобщения
 
-Since Rust 1.51, you can parameterize types and functions over *constant values*, not just types:
+С Rust 1.51 типы и функции можно параметризовать *константными значениями*, а не только типами:
 
 ```rust
-// Array wrapper parameterized over size
+// Обёртка массива, параметризованная размером
 struct Matrix<const ROWS: usize, const COLS: usize> {
     data: [[f64; COLS]; ROWS],
 }
@@ -194,10 +193,10 @@ impl<const ROWS: usize, const COLS: usize> Matrix<ROWS, COLS> {
     }
 }
 
-// The compiler enforces dimensional correctness:
+// Компилятор проверяет согласованность размеров:
 fn multiply<const M: usize, const N: usize, const P: usize>(
     a: &Matrix<M, N>,
-    b: &Matrix<N, P>, // N must match!
+    b: &Matrix<N, P>, // N должно совпадать
 ) -> Matrix<M, P> {
     let mut result = Matrix::<M, P>::new();
     for i in 0..M {
@@ -210,33 +209,32 @@ fn multiply<const M: usize, const N: usize, const P: usize>(
     result
 }
 
-// Usage:
+// Применение:
 let a = Matrix::<2, 3>::new(); // 2×3
 let b = Matrix::<3, 4>::new(); // 3×4
 let c = multiply(&a, &b);      // 2×4 ✅
 
 // let d = Matrix::<5, 5>::new();
-// multiply(&a, &d); // ❌ Compile error: expected Matrix<3, _>, got Matrix<5, 5>
+// multiply(&a, &d); // ❌ Ошибка компиляции: нужен Matrix<3, _>, получен Matrix<5, 5>
 ```
 
-> **C++ comparison**: This is similar to `template<int N>` in C++, but Rust
-> const generics are type-checked eagerly and don't suffer from SFINAE complexity.
+> **Сравнение с C++**: это похоже на `template<int N>` в C++, но const-обобщения Rust
+> проверяются сразу и не страдают от сложности SFINAE.
 
-### Const Functions (const fn)
+### const-функции (const fn)
 
-`const fn` marks a function as evaluable at compile time — Rust's equivalent
-of C++ `constexpr`. The result can be used in `const` and `static` contexts:
+`const fn` помечает функцию как вычислимую при компиляции: аналог `constexpr` в C++. Результат можно применять в контекстах `const` и `static`:
 
 ```rust
-// Basic const fn — evaluated at compile time when used in const context
+// Простая const fn: вычисляется при компиляции в const-контексте
 const fn celsius_to_fahrenheit(c: f64) -> f64 {
     c * 9.0 / 5.0 + 32.0
 }
 
-const BOILING_F: f64 = celsius_to_fahrenheit(100.0); // Computed at compile time
+const BOILING_F: f64 = celsius_to_fahrenheit(100.0); // Вычислено при компиляции
 const FREEZING_F: f64 = celsius_to_fahrenheit(0.0);  // 32.0
 
-// Const constructors — create statics without lazy_static!
+// const-конструкторы: статические значения без lazy_static!
 struct BitMask(u32);
 
 impl BitMask {
@@ -253,83 +251,84 @@ impl BitMask {
     }
 }
 
-// Static lookup table — no runtime cost, no lazy initialization
+// Статическая таблица: без затрат при работе и без ленивой инициализации
 const GPIO_INPUT:  BitMask = BitMask::new(0);
 const GPIO_OUTPUT: BitMask = BitMask::new(1);
 const GPIO_IRQ:    BitMask = BitMask::new(2);
 const GPIO_IO:     BitMask = GPIO_INPUT.or(GPIO_OUTPUT);
 
-// Register maps as const arrays:
+// Карты регистров как const-массивы:
 const SENSOR_THRESHOLDS: [u16; 4] = {
     let mut table = [0u16; 4];
-    table[0] = 50;   // Warning
-    table[1] = 70;   // High
-    table[2] = 85;   // Critical
-    table[3] = 100;  // Shutdown
+    table[0] = 50;   // Предупреждение
+    table[1] = 70;   // Высокая
+    table[2] = 85;   // Критическая
+    table[3] = 100;  // Отключение
     table
 };
-// The entire table exists in the binary — no heap, no runtime init.
+// Вся таблица находится в двоичном файле: без кучи и инициализации при работе.
 ```
 
-**What you CAN do in `const fn`** (as of Rust 1.79+):
-- Arithmetic, bit operations, comparisons
-- `if`/`else`, `match`, `loop`, `while` (control flow)
-- Creating and modifying local variables (`let mut`)
-- Calling other `const fn`s
-- References (`&`, `&mut` — within the const context)
-- `panic!()` (becomes a compile error if reached at compile time)
-- Basic floating-point arithmetic (`+`, `-`, `*`, `/`; complex ops like `sqrt`/`sin` are not const-eligible)
+**Что МОЖНО делать в `const fn`** (с Rust 1.79 и новее):
 
-**What you CANNOT do** (yet):
-- Heap allocation (`Box`, `Vec`, `String`)
-- Trait method calls (only inherent methods)
-- I/O or side effects
+- Арифметика, битовые операции, сравнения
+- `if`, `else`, `match`, `loop`, `while`: управление ходом выполнения
+- Создание и изменение локальных переменных (`let mut`)
+- Вызов других `const fn`
+- Ссылки (`&`, `&mut`) внутри const-контекста
+- `panic!()`: при срабатывании при компиляции даёт ошибку компиляции
+- Простая арифметика с плавающей точкой (`+`, `-`, `*`, `/`); сложные операции вроде `sqrt` и `sin` в const-контексте недоступны
+
+**Что ПОКА нельзя**:
+
+- Выделение памяти в куче (`Box`, `Vec`, `String`)
+- Вызовы методов трейтов: только собственные методы типа
+- Ввод-вывод и побочные эффекты
 
 ```rust
-// const fn with panic — becomes a compile-time error:
+// const fn с panic: при срабатывании при компиляции даёт ошибку
 const fn checked_div(a: u32, b: u32) -> u32 {
     if b == 0 {
-        panic!("division by zero"); // Compile error if b is 0 at const time
+        panic!("division by zero"); // Ошибка компиляции, если b равно 0 при компиляции
     }
     a / b
 }
 
 const RESULT: u32 = checked_div(100, 4);  // ✅ 25
-// const BAD: u32 = checked_div(100, 0);  // ❌ Compile error: "division by zero"
+// const BAD: u32 = checked_div(100, 0);  // ❌ Ошибка компиляции: "division by zero"
 ```
 
-> **C++ comparison**: `const fn` is Rust's `constexpr`. The key difference:
-> Rust's version is opt-in and the compiler rigorously verifies that only
-> const-compatible operations are used. In C++, `constexpr` functions can
-> silently fall back to runtime evaluation — in Rust, a `const` context
-> *requires* compile-time evaluation or it's a hard error.
+> **Сравнение с C++**: `const fn` — это `constexpr` в Rust. Главное отличие: версия Rust
+> включается явно, и компилятор строго проверяет, что применяются только const-совместимые
+> операции. В C++ функция `constexpr` может незаметно перейти к вычислению при работе.
+> В Rust const-контекст *требует* вычисления при компиляции, иначе это ошибка.
 
-> **Practical advice**: Make constructors and simple utility functions `const fn`
-> whenever possible — it costs nothing and enables callers to use them in const
-> contexts. For hardware diagnostic code, `const fn` is ideal for register
-> definitions, bitmask construction, and threshold tables.
+> **Практический совет**: делайте конструкторы и простые служебные функции `const fn`, когда
+> это возможно. Это ничего не стоит и позволяет вызывающему коду применять их в const-контексте.
+> Для диагностики оборудования `const fn` идеален для описаний регистров, построения битовых масок
+> и таблиц порогов.
 
-> **Key Takeaways — Generics**
-> - Monomorphization gives zero-cost abstractions but can cause code bloat — use `dyn Trait` for cold paths
-> - Const generics (`[T; N]`) replace C++ template tricks with compile-time–checked array sizes
-> - `const fn` eliminates `lazy_static!` for compile-time–computable values
+> **Главное — обобщения**
+> - Мономорфизация даёт абстракции без затрат, но увеличивает размер кода. На редких путях применяйте `dyn Trait`
+> - Const-обобщения (`[T; N]`) заменяют трюки шаблонов C++ размерами массивов, проверяемыми при компиляции
+> - `const fn` убирает `lazy_static!` для значений, вычислимых при компиляции
 
-> **See also:** [Ch 2 — Traits In Depth](ch02-traits-in-depth.md) for trait bounds, associated types, and trait objects. [Ch 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) for zero-sized generic markers.
+> **См. также:** [глава 2 — трейты подробно](ch02-traits-in-depth.md) разбирает границы трейтов, связанные типы и трейт-объекты. [Глава 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) объясняет маркеры обобщений нулевого размера.
 
 ---
 
-### Exercise: Generic Cache with Eviction ★★ (~30 min)
+### Упражнение: обобщённый кэш с вытеснением ★★ (около 30 минут)
 
-Build a generic `Cache<K, V>` struct that stores key-value pairs with a configurable maximum capacity. When full, the oldest entry is evicted (FIFO). Requirements:
+Постройте обобщённую структуру `Cache<K, V>`, которая хранит пары ключ-значение и имеет настраиваемую максимальную ёмкость. При заполнении вытесняется самая старая запись (FIFO). Требования:
 
 - `fn new(capacity: usize) -> Self`
-- `fn insert(&mut self, key: K, value: V)` — evicts the oldest if at capacity
+- `fn insert(&mut self, key: K, value: V)` вытесняет самую старую запись при заполнении
 - `fn get(&self, key: &K) -> Option<&V>`
 - `fn len(&self) -> usize`
-- Constrain `K: Eq + Hash + Clone`
+- Ограничение `K: Eq + Hash + Clone`
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::collections::{HashMap, VecDeque};
@@ -352,7 +351,7 @@ impl<K: Eq + Hash + Clone, V> Cache<K, V> {
 
     fn insert(&mut self, key: K, value: V) {
         if self.capacity == 0 {
-            // no capacity!
+            // Места нет: вставка ничего не делает
             return;
         }
         if self.map.contains_key(&key) {
@@ -378,19 +377,19 @@ impl<K: Eq + Hash + Clone, V> Cache<K, V> {
 }
 
 fn main() {
-    // Test of a basic cache
+    // Проверка простого кэша
     let mut cache = Cache::new(3);
     cache.insert("a", 1);
     cache.insert("b", 2);
     cache.insert("c", 3);
     assert_eq!(cache.len(), 3);
 
-    cache.insert("d", 4); // Evicts "a"
+    cache.insert("d", 4); // Вытесняет "a"
     assert_eq!(cache.get(&"a"), None);
     assert_eq!(cache.get(&"d"), Some(&4));
 
-    // Left to the reader: what type should `capacity` attribute be,
-    // to ensure that such a useless cache cannot be defined?
+    // Задача читателю: какой тип должен иметь атрибут capacity,
+    // чтобы нельзя было создать бесполезный кэш?
     let mut empty_cache = Cache::new(0);
     empty_cache.insert("0", 0);
     assert_eq!(empty_cache.get(&"0"), None);
@@ -403,4 +402,3 @@ fn main() {
 </details>
 
 ***
-

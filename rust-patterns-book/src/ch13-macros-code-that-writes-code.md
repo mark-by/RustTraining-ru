@@ -1,19 +1,19 @@
-# 13. Macros — Code That Writes Code 🟡
+# 13. Макросы — код, который пишет код 🟡
 
-> **What you'll learn:**
-> - Declarative macros (`macro_rules!`) with pattern matching and repetition
-> - When macros are the right tool vs generics/traits
-> - Procedural macros: derive, attribute, and function-like
-> - Writing a custom derive macro with `syn` and `quote`
+> **Что вы изучите:**
+> - Декларативные макросы (`macro_rules!`) с сопоставлением и повторами
+> - Когда макрос — верный инструмент, а когда лучше обобщения и трейты
+> - Процедурные макросы: derive, атрибутные и функциональные
+> - Свой макрос derive на `syn` и `quote`
 
-## Declarative Macros (macro_rules!)
+## Декларативные макросы (macro_rules!)
 
-Macros match patterns on syntax and expand to code at compile time:
+Макросы сопоставляют образцы синтаксиса и разворачиваются в код при компиляции:
 
 ```rust
-// A simple macro that creates a HashMap
+// Простой макрос, создающий HashMap
 macro_rules! hashmap {
-    // Match: key => value pairs separated by commas
+    // Образец: пары ключ => значение через запятую
     ( $( $key:expr => $value:expr ),* $(,)? ) => {
         {
             let mut map = std::collections::HashMap::new();
@@ -28,7 +28,7 @@ let scores = hashmap! {
     "Bob" => 87,
     "Carol" => 92,
 };
-// Expands to:
+// Разворачивается в:
 // let mut map = HashMap::new();
 // map.insert("Alice", 95);
 // map.insert("Bob", 87);
@@ -36,22 +36,22 @@ let scores = hashmap! {
 // map
 ```
 
-**Macro fragment types**:
+**Виды фрагментов макроса**:
 
-| Fragment | Matches | Example |
+| Фрагмент | Что сопоставляет | Пример |
 |----------|---------|---------|
-| `$x:expr` | Any expression | `42`, `a + b`, `foo()` |
-| `$x:ty` | A type | `i32`, `Vec<String>` |
-| `$x:ident` | An identifier | `my_var`, `Config` |
-| `$x:pat` | A pattern | `Some(x)`, `_` |
-| `$x:stmt` | A statement | `let x = 5;` |
-| `$x:tt` | A single token tree | Anything (most flexible) |
-| `$x:literal` | A literal value | `42`, `"hello"`, `true` |
+| `$x:expr` | Любое выражение | `42`, `a + b`, `foo()` |
+| `$x:ty` | Тип | `i32`, `Vec<String>` |
+| `$x:ident` | Идентификатор | `my_var`, `Config` |
+| `$x:pat` | Образец | `Some(x)`, `_` |
+| `$x:stmt` | Оператор | `let x = 5;` |
+| `$x:tt` | Одно дерево токенов | Что угодно, самый гибкий вариант |
+| `$x:literal` | Литерал | `42`, `"hello"`, `true` |
 
-**Repetition**: `$( ... ),*` means "zero or more, comma-separated"
+**Повторы**: `$( ... ),*` означает «ноль или больше, через запятую».
 
 ```rust
-// Generate test functions automatically
+// Автоматически порождаем тестовые функции
 macro_rules! test_cases {
     ( $( $name:ident: $input:expr => $expected:expr ),* $(,)? ) => {
         $(
@@ -68,74 +68,76 @@ test_cases! {
     test_hello: "hello" => "HELLO",
     test_trim: "  spaces  " => "SPACES",
 }
-// Generates three separate #[test] functions
+// Порождает три отдельные функции #[test]
 ```
 
-### When (Not) to Use Macros
+### Когда макросы нужны, а когда нет
 
-**Use macros when**:
-- Reducing boilerplate that traits/generics can't handle (variadic arguments, DRY test generation)
-- Creating DSLs (`html!`, `sql!`, `vec!`)
-- Conditional code generation (`cfg!`, `compile_error!`)
+**Макрос нужен, когда**:
 
-**Don't use macros when**:
-- A function or generic would work (macros are harder to debug, autocomplete doesn't help)
-- You need type checking inside the macro (macros operate on tokens, not types)
-- The pattern is used once or twice (not worth the abstraction cost)
+- Нужно убрать шаблонный код, который не покрывают трейты и обобщения: переменное число аргументов, генерация тестов
+- Нужен свой мини-язык: `html!`, `sql!`, `vec!`
+- Нужна условная генерация кода: `cfg!`, `compile_error!`
+
+**Макрос не нужен, когда**:
+
+- Подходит функция или обобщение: макрос труднее отлаживать, автодополнение не помогает
+- Нужна проверка типов внутри макроса: макросы работают с токенами, а не с типами
+- Приём применяется один-два раза: абстракция не окупается
 
 ```rust
-// ❌ Unnecessary macro — a function works fine:
+// ❌ Лишний макрос: функция справляется
 macro_rules! double {
     ($x:expr) => { $x * 2 };
 }
 
-// ✅ Just use a function:
+// ✅ Просто функция:
 fn double(x: i32) -> i32 { x * 2 }
 
-// ✅ Good macro use — variadic, can't be a function:
+// ✅ Уместный макрос: переменное число аргументов, функцией не выразить
 macro_rules! println {
-    ($($arg:tt)*) => { /* format string + args */ };
+    ($($arg:tt)*) => { /* строка формата и аргументы */ };
 }
 ```
 
-### Procedural Macros Overview
+### Обзор процедурных макросов
 
-Procedural macros are Rust functions that transform token streams. They require a separate crate with `proc-macro = true`:
+Процедурные макросы — функции Rust, которые преобразуют поток токенов. Им нужен отдельный крейт с `proc-macro = true`:
 
 ```rust
-// Three types of proc macros:
+// Три вида процедурных макросов:
 
-// 1. Derive macros — #[derive(MyTrait)]
-// Generate trait implementations from struct definitions
+// 1. Макросы derive: #[derive(MyTrait)]
+// Порождают реализации трейтов по описанию структуры
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Config {
     name: String,
     port: u16,
 }
 
-// 2. Attribute macros — #[my_attribute]
-// Transform the annotated item
+// 2. Атрибутные макросы: #[my_attribute]
+// Преобразуют помеченный элемент
 #[route(GET, "/api/users")]
 async fn list_users() -> Json<Vec<User>> { /* ... */ }
 
-// 3. Function-like macros — my_macro!(...)
-// Custom syntax
+// 3. Функциональные макросы: my_macro!(...)
+// Свой синтаксис
 let query = sql!(SELECT * FROM users WHERE id = ?);
 ```
 
-### Derive Macros in Practice
+### Макросы derive на практике
 
-The most common proc macro type. Here's how `#[derive(Debug)]` works conceptually:
+Самый частый вид процедурных макросов. Вот как `#[derive(Debug)]` работает по смыслу:
 
 ```rust
-// Input (your struct):
+// Вход: ваша структура
 #[derive(Debug)]
 struct Point {
     x: f64,
     y: f64,
 }
 
-// The derive macro generates:
+// Макрос derive порождает:
 impl std::fmt::Debug for Point {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Point")
@@ -146,47 +148,47 @@ impl std::fmt::Debug for Point {
 }
 ```
 
-**Commonly used derive macros**:
+**Часто применяемые макросы derive**:
 
-| Derive | Crate | What It Generates |
+| Derive | Крейт | Что порождает |
 |--------|-------|-------------------|
-| `Debug` | std | `fmt::Debug` impl (debug printing) |
-| `Clone`, `Copy` | std | Value duplication |
-| `PartialEq`, `Eq` | std | Equality comparison |
-| `Hash` | std | Hashing for HashMap keys |
-| `Serialize`, `Deserialize` | serde | JSON/YAML/etc. encoding |
-| `Error` | thiserror | `std::error::Error` + `Display` |
-| `Parser` | `clap` | CLI argument parsing |
-| `Builder` | derive_builder | Builder pattern |
+| `Debug` | std | Реализацию `fmt::Debug` для отладочной печати |
+| `Clone`, `Copy` | std | Дублирование значения |
+| `PartialEq`, `Eq` | std | Сравнение на равенство |
+| `Hash` | std | Хеширование для ключей HashMap |
+| `Serialize`, `Deserialize` | serde | Кодирование JSON, YAML и других форматов |
+| `Error` | thiserror | `std::error::Error` и `Display` |
+| `Parser` | `clap` | Разбор аргументов командной строки |
+| `Builder` | derive_builder | Приём построителя |
 
-> **Practical advice**: Use derive macros liberally — they eliminate error-prone
-> boilerplate. Writing your own proc macros is an advanced topic; use existing
-> ones (`serde`, `thiserror`, `clap`) before building custom ones.
+> **Практический совет**: применяйте макросы derive свободно: они убирают подверженный
+> ошибкам шаблонный код. Свои процедурные макросы — тема продвинутая. Сначала применяйте
+> готовые (`serde`, `thiserror`, `clap`), а свои пишите только при необходимости.
 
-### Macro Hygiene and `$crate`
+### Гигиена макросов и `$crate`
 
-**Hygiene** means that identifiers created inside a macro don't collide with
-identifiers in the caller's scope. Rust's `macro_rules!` is *partially* hygienic:
+**Гигиена** означает, что идентификаторы из макроса не конфликтуют с идентификаторами
+в области вызова. `macro_rules!` в Rust гигиеничен *частично*:
 
 ```rust
 macro_rules! make_var {
     () => {
-        let x = 42; // This 'x' is in the MACRO's scope
+        let x = 42; // Этот x находится в области МАКРОСА
     };
 }
 
 fn main() {
     let x = 10;
-    make_var!();   // Creates a different 'x' (hygienic)
-    println!("{x}"); // Prints 10, not 42 — macro's x doesn't leak
+    make_var!();   // Создаёт другой x: работает гигиена
+    println!("{x}"); // Печатает 10, а не 42: x из макроса не выходит наружу
 }
 ```
 
-**`$crate`**: When writing macros in a library, use `$crate` to refer to
-your own crate — it resolves correctly regardless of how users import your crate:
+**`$crate`**: в макросе библиотеки применяйте `$crate` для ссылки на свой крейт.
+Имя разрешается верно независимо от того, как пользователь импортировал крейт:
 
 ```rust
-// In my_diagnostics crate:
+// В крейте my_diagnostics:
 
 pub fn log_result(msg: &str) {
     println!("[diag] {msg}");
@@ -195,32 +197,32 @@ pub fn log_result(msg: &str) {
 #[macro_export]
 macro_rules! diag_log {
     ($($arg:tt)*) => {
-        // ✅ $crate always resolves to my_diagnostics, even if the user
-        // renamed the crate in their Cargo.toml
+        // ✅ $crate всегда разрешается в my_diagnostics, даже если пользователь
+        // переименовал крейт в своём Cargo.toml
         $crate::log_result(&format!($($arg)*))
     };
 }
 
-// ❌ Without $crate:
-// my_diagnostics::log_result(...)  ← breaks if user writes:
+// ❌ Без $crate:
+// my_diagnostics::log_result(...)  ← ломается, если пользователь написал:
 //   [dependencies]
 //   diag = { package = "my_diagnostics", version = "1" }
 ```
 
-> **Rule**: Always use `$crate::` in `#[macro_export]` macros. Never use
-> your crate's name directly.
+> **Правило**: в макросах с `#[macro_export]` всегда пишите `$crate::`. Не применяйте
+> имя своего крейта напрямую.
 
-### Recursive Macros and `tt` Munching
+### Рекурсивные макросы и разбор `tt`
 
-Recursive macros process input one token at a time — a technique called
-**`tt` munching** (token-tree munching):
+Рекурсивные макросы обрабатывают вход по одному токену: приём **разбора `tt`**,
+то есть деревьев токенов:
 
 ```rust
-// Count the number of expressions passed to the macro
+// Считаем число выражений, переданных макросу
 macro_rules! count {
-    // Base case: no tokens left
+    // Базовый случай: токенов не осталось
     () => { 0usize };
-    // Recursive case: consume one expression, count the rest
+    // Рекурсивный случай: берём одно выражение и считаем остальные
     ($head:expr $(, $tail:expr)* $(,)?) => {
         1usize + count!($($tail),*)
     };
@@ -230,45 +232,44 @@ fn main() {
     let n = count!("a", "b", "c", "d");
     assert_eq!(n, 4);
 
-    // Works at compile time too:
+    // Работает и при компиляции:
     const N: usize = count!(1, 2, 3);
     assert_eq!(N, 3);
 }
 ```
 
 ```rust
-// Build a heterogeneous tuple from a list of expressions:
+// Собираем неоднородный кортеж из списка выражений:
 macro_rules! tuple_from {
-    // Base: single element
+    // База: один элемент
     ($single:expr $(,)?) => { ($single,) };
-    // Recursive: first element + rest
+    // Рекурсия: первый элемент и остальные
     ($head:expr, $($tail:expr),+ $(,)?) => {
         ($head, tuple_from!($($tail),+))
     };
 }
 
 let t = tuple_from!(1, "hello", 3.14, true);
-// Expands to: (1, ("hello", (3.14, (true,))))
+// Разворачивается в: (1, ("hello", (3.14, (true,))))
 ```
 
-**Fragment specifier subtleties**:
+**Тонкости спецификаторов фрагментов**:
 
-| Fragment | Gotcha |
+| Фрагмент | Ловушка |
 |----------|--------|
-| `$x:expr` | Greedily parses — `1 + 2` is ONE expression, not three tokens |
-| `$x:ty` | Greedily parses — `Vec<String>` is one type; can't be followed by `+` or `<` |
-| `$x:tt` | Matches exactly ONE token tree — most flexible, least checked |
-| `$x:ident` | Only plain identifiers — not paths like `std::io` |
-| `$x:pat` | In Rust 2021, matches `A \| B` patterns; use `$x:pat_param` for single patterns |
+| `$x:expr` | Разбирает жадно: `1 + 2` — ОДНО выражение, а не три токена |
+| `$x:ty` | Разбирает жадно: `Vec<String>` — один тип; после него нельзя `+` или `<` |
+| `$x:tt` | Сопоставляет РОВНО одно дерево токенов: самый гибкий и наименее проверяемый |
+| `$x:ident` | Только простые идентификаторы: не пути вроде `std::io` |
+| `$x:pat` | В Rust 2021 сопоставляет образцы `A \| B`; для одного образца пишите `$x:pat_param` |
 
-> **When to use `tt`**: When you need to forward tokens to another macro without
-> the parser constraining them. `$($args:tt)*` is the "accept everything" pattern
-> (used by `println!`, `format!`, `vec!`).
+> **Когда нужен `tt`**: когда токены нужно передать другому макросу, не ограничивая их
+> разбором. `$($args:tt)*` — образец «принять всё», его применяют `println!`, `format!`, `vec!`.
 
-### Writing a Derive Macro with `syn` and `quote`
+### Свой макрос derive на syn и quote
 
-Derive macros live in a separate crate (`proc-macro = true`) and transform
-a token stream using `syn` (parse Rust) and `quote` (generate Rust):
+Макросы derive живут в отдельном крейте с `proc-macro = true` и преобразуют поток
+токенов через `syn` (разбор Rust) и `quote` (генерация Rust):
 
 ```toml
 # my_derive/Cargo.toml
@@ -287,15 +288,15 @@ use proc_macro::TokenStream;
 use quote::quote;
 use syn::{parse_macro_input, DeriveInput};
 
-/// Derive macro that generates a `describe()` method
-/// returning the struct name and field names.
+/// Макрос derive, который порождает метод describe()
+/// с именем структуры и именами полей.
 #[proc_macro_derive(Describe)]
 pub fn derive_describe(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let name = &input.ident;
     let name_str = name.to_string();
 
-    // Extract field names (only for structs with named fields)
+    // Извлекаем имена полей: только для структур с именованными полями
     let fields = match &input.data {
         syn::Data::Struct(data) => {
             data.fields.iter()
@@ -321,7 +322,7 @@ pub fn derive_describe(input: TokenStream) -> TokenStream {
 ```
 
 ```rust
-// In the application crate:
+// В крейте приложения:
 use my_derive::Describe;
 
 #[derive(Describe)]
@@ -337,40 +338,40 @@ fn main() {
 }
 ```
 
-**The workflow**: `TokenStream` (raw tokens) → `syn::parse` (AST) →
-inspect/transform → `quote!` (generate tokens) → `TokenStream` (back to compiler).
+**Порядок работы**: `TokenStream` с сырыми токенами → `syn::parse` даёт дерево
+синтаксиса → осмотр и преобразование → `quote!` порождает токены → `TokenStream`
+возвращается компилятору.
 
-| Crate | Role | Key types |
+| Крейт | Роль | Ключевые типы |
 |-------|------|-----------|
-| `proc-macro` | Compiler interface | `TokenStream` |
-| `syn` | Parse Rust source into AST | `DeriveInput`, `ItemFn`, `Type` |
-| `quote` | Generate Rust tokens from templates | `quote!{}`, `#variable` interpolation |
-| `proc-macro2` | Bridge between syn/quote and proc-macro | `TokenStream`, `Span` |
+| `proc-macro` | Интерфейс компилятора | `TokenStream` |
+| `syn` | Разбор исходного кода в дерево синтаксиса | `DeriveInput`, `ItemFn`, `Type` |
+| `quote` | Генерация токенов Rust по шаблону | `quote!{}`, подстановка `#variable` |
+| `proc-macro2` | Связка syn и quote с proc-macro | `TokenStream`, `Span` |
 
-> **Practical tip**: Start by studying the source of a simple derive macro
-> like `thiserror` or `derive_more` before writing your own. The
-> `cargo expand` command (via `cargo-expand`) shows what any macro expands
-> to — invaluable for debugging.
+> **Практический совет**: прежде чем писать свой макрос, изучите исходники простого derive
+> вроде `thiserror` или `derive_more`. Команда `cargo expand` показывает, во что
+> разворачивается любой макрос: это очень помогает при отладке.
 
-> **Key Takeaways — Macros**
-> - `macro_rules!` for simple code generation; proc macros (`syn` + `quote`) for complex derives
-> - Prefer generics/traits over macros when possible — macros are harder to debug and maintain
-> - `$crate` ensures hygiene; `tt` munching enables recursive pattern matching
+> **Главное — макросы**
+> - `macro_rules!` для простой генерации кода; процедурные макросы (`syn` и `quote`) для сложных derive
+> - Предпочитайте обобщения и трейты, когда они подходят: макросы труднее отлаживать и поддерживать
+> - `$crate` обеспечивает гигиену; разбор `tt` позволяет рекурсивное сопоставление
 
-> **See also:** [Ch 2 — Traits](ch02-traits-in-depth.md) for when traits/generics beat macros. [Ch 13 — Testing](ch14-testing-and-benchmarking-patterns.md) for testing macro-generated code.
+> **См. также:** [глава 2 — трейты](ch02-traits-in-depth.md) объясняет, когда трейты и обобщения лучше макросов. [Глава 14 — тестирование](ch14-testing-and-benchmarking-patterns.md) разбирает тестирование кода, порождённого макросами.
 
 ```mermaid
 flowchart LR
-    A["Source code"] --> B["macro_rules!<br>pattern matching"]
-    A --> C["#[derive(MyMacro)]<br>proc macro"]
+    A["Исходный код"] --> B["macro_rules!<br>сопоставление образцов"]
+    A --> C["#[derive(MyMacro)]<br>процедурный макрос"]
 
-    B --> D["Token expansion"]
-    C --> E["syn: parse AST"]
-    E --> F["Transform"]
-    F --> G["quote!: generate tokens"]
+    B --> D["Разворачивание токенов"]
+    C --> E["syn: разбор дерева"]
+    E --> F["Преобразование"]
+    F --> G["quote!: генерация токенов"]
     G --> D
 
-    D --> H["Compiled code"]
+    D --> H["Скомпилированный код"]
 
     style A fill:#e8f4f8,stroke:#2980b9,color:#000
     style B fill:#d4efdf,stroke:#27ae60,color:#000
@@ -384,9 +385,9 @@ flowchart LR
 
 ---
 
-### Exercise: Declarative Macro — `map!` ★ (~15 min)
+### Упражнение: декларативный макрос `map!` ★ (около 15 минут)
 
-Write a `map!` macro that creates a `HashMap` from key-value pairs:
+Напишите макрос `map!`, который создаёт `HashMap` из пар ключ-значение:
 
 ```rust,ignore
 let m = map! {
@@ -396,10 +397,10 @@ let m = map! {
 assert_eq!(m.get("host"), Some(&"localhost"));
 ```
 
-Requirements: support trailing comma and empty invocation `map!{}`.
+Требования: поддерживать запятую в конце и пустой вызов `map!{}`.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 macro_rules! map {
@@ -431,4 +432,3 @@ fn main() {
 </details>
 
 ***
-

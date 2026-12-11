@@ -1,97 +1,98 @@
-## Essential Rust Keywords for C# Developers
+## Ключевые слова Rust для разработчиков на C#
 
-> **What you'll learn:** A quick-reference mapping of Rust keywords to their C# equivalents —
-> visibility modifiers, ownership keywords, control flow, type definitions, and pattern matching syntax.
+> **Что вы изучите:** краткий справочник соответствия ключевых слов Rust и C#:
+> модификаторы видимости, ключевые слова владения, управляющие конструкции, объявления типов и синтаксис сопоставления с образцом.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 Начальный уровень
 
-Understanding Rust's keywords and their purposes helps C# developers navigate the language more effectively.
+Понимание ключевых слов Rust и их назначения помогает разработчику на C# быстрее
+ориентироваться в языке.
 
-### Visibility and Access Control Keywords
+### Ключевые слова видимости и доступа
 
-#### C# Access Modifiers
+#### Модификаторы доступа C#
 ```csharp
 public class Example
 {
-    public int PublicField;           // Accessible everywhere
-    private int privateField;        // Only within this class
-    protected int protectedField;    // This class and subclasses
-    internal int internalField;      // Within this assembly
-    protected internal int protectedInternalField; // Combination
+    public int PublicField;           // Доступно везде
+    private int privateField;        // Только внутри этого класса
+    protected int protectedField;    // Этот класс и наследники
+    internal int internalField;      // Внутри этой сборки
+    protected internal int protectedInternalField; // Сочетание
 }
 ```
 
-#### Rust Visibility Keywords
+#### Ключевые слова видимости Rust
 ```rust
-// pub - Makes items public (like C# public)
+// pub делает элемент открытым, как public в C#
 pub struct PublicStruct {
-    pub public_field: i32,           // Public field
-    private_field: i32,              // Private by default (no keyword)
+    pub public_field: i32,           // Открытое поле
+    private_field: i32,              // Закрыто по умолчанию, слово не нужно
 }
 
 pub mod my_module {
-    pub(crate) fn crate_public() {}     // Public within current crate (like internal)
-    pub(super) fn parent_public() {}    // Public to parent module
-    pub(self) fn self_public() {}       // Public within current module (same as private)
+    pub(crate) fn crate_public() {}     // Открыто внутри крейта, как internal
+    pub(super) fn parent_public() {}    // Открыто для родительского модуля
+    pub(self) fn self_public() {}       // Открыто внутри текущего модуля, то же что закрытое
     
-    pub use super::PublicStruct;        // Re-export (like using alias)
+    pub use super::PublicStruct;        // Повторный экспорт, как псевдоним using
 }
 
-// No direct equivalent to C# protected - use composition instead
+// Прямого аналога protected в C# нет: применяйте композицию
 ```
 
-### Memory and Ownership Keywords
+### Ключевые слова памяти и владения
 
-#### C# Memory Keywords
+#### Ключевые слова памяти C#
 ```csharp
-// ref - Pass by reference
+// ref передаёт по ссылке
 public void Method(ref int value) { value = 10; }
 
-// out - Output parameter
+// out объявляет выходной параметр
 public bool TryParse(string input, out int result) { /* */ }
 
-// in - Readonly reference (C# 7.2+)
-public void ReadOnly(in LargeStruct data) { /* Cannot modify data */ }
+// in передаёт ссылку только для чтения, C# 7.2+
+public void ReadOnly(in LargeStruct data) { /* Изменять data нельзя */ }
 ```
 
-#### Rust Ownership Keywords
+#### Ключевые слова владения Rust
 ```rust
-// & - Immutable reference (like C# in parameter)
+// & это неизменяемая ссылка, как параметр in в C#
 fn read_only(data: &Vec<i32>) {
-    println!("Length: {}", data.len()); // Can read, cannot modify
+    println!("Length: {}", data.len()); // Читать можно, изменять нельзя
 }
 
-// &mut - Mutable reference (like C# ref parameter)
+// &mut это изменяемая ссылка, как параметр ref в C#
 fn modify(data: &mut Vec<i32>) {
-    data.push(42); // Can modify
+    data.push(42); // Изменять можно
 }
 
-// move - Force move capture in closures
+// move заставляет замыкание захватывать данные перемещением
 let data = vec![1, 2, 3];
 let closure = move || {
-    println!("{:?}", data); // data is moved into closure
+    println!("{:?}", data); // data перемещена в замыкание
 };
-// data is no longer accessible here
+// Здесь data больше недоступна
 
-// Box - Heap allocation (like C# new for reference types)
-let boxed_data = Box::new(42); // Allocate on heap
+// Box выделяет память в куче, как new для ссылочных типов в C#
+let boxed_data = Box::new(42); // Выделение в куче
 ```
 
-### Control Flow Keywords
+### Ключевые слова управляющих конструкций
 
-#### C# Control Flow
+#### Управляющие конструкции C#
 ```csharp
-// return - Exit function with value
+// return завершает функцию со значением
 public int GetValue() { return 42; }
 
-// yield return - Iterator pattern
+// yield return реализует итератор
 public IEnumerable<int> GetNumbers()
 {
     yield return 1;
     yield return 2;
 }
 
-// break/continue - Loop control
+// break и continue управляют циклом
 foreach (var item in items)
 {
     if (item == null) continue;
@@ -99,89 +100,89 @@ foreach (var item in items)
 }
 ```
 
-#### Rust Control Flow Keywords
+#### Ключевые слова управляющих конструкций Rust
 ```rust
-// return - Explicit return (usually not needed)
+// return завершает функцию явно, обычно не нужно
 fn get_value() -> i32 {
-    return 42; // Explicit return
-    // OR just: 42 (implicit return)
+    return 42; // Явный возврат
+    // Или просто: 42, неявный возврат
 }
 
-// break/continue - Loop control with optional values
+// break и continue управляют циклом, break может вернуть значение
 fn find_value() -> Option<i32> {
     loop {
         let value = get_next();
         if value < 0 { continue; }
-        if value > 100 { break None; }      // Break with value
-        if value == 42 { break Some(value); } // Break with success
+        if value > 100 { break None; }      // Выход со значением
+        if value == 42 { break Some(value); } // Выход с успехом
     }
 }
 
-// loop - Infinite loop (like while(true))
+// loop это бесконечный цикл, как while(true)
 loop {
     if condition { break; }
 }
 
-// while - Conditional loop
+// while это цикл с условием
 while condition {
-    // code
+    // код
 }
 
-// for - Iterator loop
+// for это перебор итератора
 for item in collection {
-    // code
+    // код
 }
 ```
 
-### Type Definition Keywords
+### Ключевые слова объявления типов
 
-#### C# Type Keywords
+#### Ключевые слова типов C#
 ```csharp
-// class - Reference type
+// class объявляет ссылочный тип
 public class MyClass { }
 
-// struct - Value type
+// struct объявляет значимый тип
 public struct MyStruct { }
 
-// interface - Contract definition
+// interface объявляет контракт
 public interface IMyInterface { }
 
-// enum - Enumeration
+// enum объявляет перечисление
 public enum MyEnum { Value1, Value2 }
 
-// delegate - Function pointer
+// delegate объявляет указатель на функцию
 public delegate void MyDelegate(int value);
 ```
 
-#### Rust Type Keywords
+#### Ключевые слова типов Rust
 ```rust
-// struct - Data structure (like C# class/struct combined)
+// struct объявляет структуру данных, вместе class и struct из C#
 struct MyStruct {
     field: i32,
 }
 
-// enum - Algebraic data type (much more powerful than C# enum)
+// enum объявляет алгебраический тип данных, гораздо мощнее перечисления C#
 enum MyEnum {
     Variant1,
-    Variant2(i32),              // Can hold data
-    Variant3 { x: i32, y: i32 }, // Struct-like variant
+    Variant2(i32),              // Может нести данные
+    Variant3 { x: i32, y: i32 }, // Вариант в виде структуры
 }
 
-// trait - Interface definition (like C# interface but more powerful)
+// trait объявляет интерфейс, как interface в C#, но мощнее
 trait MyTrait {
     fn method(&self);
     
-    // Default implementation (like C# 8+ default interface methods)
+    // Реализация по умолчанию, как методы интерфейса по умолчанию в C# 8+
     fn default_method(&self) {
         println!("Default implementation");
     }
 }
 
-// type - Type alias (like C# using alias)
+// type объявляет псевдоним типа, как using alias в C#
 type UserId = u32;
 type Result<T> = std::result::Result<T, MyError>;
 
-// impl - Implementation block (no C# equivalent - methods defined separately)
+// impl открывает блок реализации: в C# аналога нет, методы объявляют отдельно
 impl MyStruct {
     fn new() -> MyStruct {
         MyStruct { field: 0 }
@@ -195,93 +196,93 @@ impl MyTrait for MyStruct {
 }
 ```
 
-### Function Definition Keywords
+### Ключевые слова объявления функций
 
-#### C# Function Keywords
+#### Ключевые слова функций C#
 ```csharp
-// static - Class method
+// static объявляет метод класса
 public static void StaticMethod() { }
 
-// virtual - Can be overridden
+// virtual разрешает переопределение
 public virtual void VirtualMethod() { }
 
-// override - Override base method
+// override переопределяет метод базового класса
 public override void VirtualMethod() { }
 
-// abstract - Must be implemented
+// abstract требует реализации в наследнике
 public abstract void AbstractMethod();
 
-// async - Asynchronous method
+// async объявляет асинхронный метод
 public async Task<int> AsyncMethod() { return await SomeTask(); }
 ```
 
-#### Rust Function Keywords
+#### Ключевые слова функций Rust
 ```rust
-// fn - Function definition (like C# method but standalone)
+// fn объявляет функцию, как метод в C#, но отдельно от типа
 fn regular_function() {
     println!("Hello");
 }
 
-// const fn - Compile-time function (like C# const but for functions)
+// const fn объявляет функцию, вычисляемую при компиляции
 const fn compile_time_function() -> i32 {
-    42 // Can be evaluated at compile time
+    42 // Может быть вычислено при компиляции
 }
 
-// async fn - Asynchronous function (like C# async)
+// async fn объявляет асинхронную функцию, как async в C#
 async fn async_function() -> i32 {
     some_async_operation().await
 }
 
-// unsafe fn - Function that may violate memory safety
+// unsafe fn объявляет функцию, которая может нарушить безопасность памяти
 unsafe fn unsafe_function() {
-    // Can perform unsafe operations
+    // Может выполнять небезопасные операции
 }
 
-// extern fn - Foreign function interface
+// extern fn объявляет функцию для вызова из другого языка
 extern "C" fn c_compatible_function() {
-    // Can be called from C
+    // Может быть вызвана из C
 }
 ```
 
-### Variable Declaration Keywords
+### Ключевые слова объявления переменных
 
-#### C# Variable Keywords
+#### Ключевые слова переменных C#
 ```csharp
-// var - Type inference
-var name = "John"; // Inferred as string
+// var выводит тип
+var name = "John"; // Выведен как string
 
-// const - Compile-time constant
+// const объявляет константу времени компиляции
 const int MaxSize = 100;
 
-// readonly - Runtime constant (fields only, not local variables)
+// readonly объявляет константу времени выполнения, только для полей
 // readonly DateTime createdAt = DateTime.Now;
 
-// static - Class-level variable
+// static объявляет переменную уровня класса
 static int instanceCount = 0;
 ```
 
-#### Rust Variable Keywords
+#### Ключевые слова переменных Rust
 ```rust
-// let - Variable binding (like C# var)
-let name = "John"; // Immutable by default
+// let связывает переменную, как var в C#
+let name = "John"; // Неизменяема по умолчанию
 
-// let mut - Mutable variable binding
-let mut count = 0; // Can be changed
+// let mut связывает изменяемую переменную
+let mut count = 0; // Можно менять
 count += 1;
 
-// const - Compile-time constant (like C# const)
+// const объявляет константу времени компиляции, как const в C#
 const MAX_SIZE: usize = 100;
 
-// static - Global variable (like C# static)
+// static объявляет глобальную переменную, как static в C#
 static INSTANCE_COUNT: std::sync::atomic::AtomicUsize = 
     std::sync::atomic::AtomicUsize::new(0);
 ```
 
-### Pattern Matching Keywords
+### Ключевые слова сопоставления с образцом
 
-#### C# Pattern Matching (C# 8+)
+#### Сопоставление с образцом в C#, начиная с C# 8
 ```csharp
-// switch expression
+// выражение switch
 string result = value switch
 {
     1 => "One",
@@ -289,121 +290,119 @@ string result = value switch
     _ => "Other"
 };
 
-// is pattern
+// образец is
 if (obj is string str)
 {
     Console.WriteLine(str.Length);
 }
 ```
 
-#### Rust Pattern Matching Keywords
+#### Ключевые слова сопоставления с образцом Rust
 ```rust
-// match - Pattern matching (like C# switch but much more powerful)
+// match сопоставляет с образцом, как switch в C#, но мощнее
 let result = match value {
     1 => "One",
     2 => "Two",
-    3..=10 => "Between 3 and 10", // Range patterns
-    _ => "Other", // Wildcard (like C# _)
+    3..=10 => "Between 3 and 10", // Образцы диапазона
+    _ => "Other", // Образец по умолчанию, как _ в C#
 };
 
-// if let - Conditional pattern matching
+// if let выполняет условное сопоставление
 if let Some(value) = optional {
     println!("Got value: {}", value);
 }
 
-// while let - Loop with pattern matching
+// while let выполняет цикл с сопоставлением
 while let Some(item) = iterator.next() {
     println!("Item: {}", item);
 }
 
-// let with patterns - Destructuring
-let (x, y) = point; // Destructure tuple
+// let с образцами выполняет деструктуризацию
+let (x, y) = point; // Разбираем кортеж
 let Some(value) = optional else {
-    return; // Early return if pattern doesn't match
+    return; // Ранний выход, если образец не совпал
 };
 ```
 
-### Memory Safety Keywords
+### Ключевые слова безопасности памяти
 
-#### C# Memory Keywords
+#### Ключевые слова памяти C#
 ```csharp
-// unsafe - Disable safety checks
+// unsafe отключает проверки безопасности
 unsafe
 {
     int* ptr = &variable;
     *ptr = 42;
 }
 
-// fixed - Pin managed memory
+// fixed закрепляет управляемую память
 unsafe
 {
     fixed (byte* ptr = array)
     {
-        // Use ptr
+        // Используем ptr
     }
 }
 ```
 
-#### Rust Safety Keywords
+#### Ключевые слова безопасности Rust
 ```rust
-// unsafe - Disable borrow checker (use sparingly!)
+// unsafe отключает проверку заимствований, применяйте редко
 unsafe {
     let ptr = &variable as *const i32;
-    let value = *ptr; // Dereference raw pointer
+    let value = *ptr; // Разыменовываем сырой указатель
 }
 
-// Raw pointer types (no C# equivalent - usually not needed)
-let ptr: *const i32 = &42;  // Immutable raw pointer
-let ptr: *mut i32 = &mut 42; // Mutable raw pointer
+// Типы сырых указателей, в C# аналога нет, обычно не нужны
+let ptr: *const i32 = &42;  // Сырой указатель только для чтения
+let ptr: *mut i32 = &mut 42; // Изменяемый сырой указатель
 ```
 
-### Common Rust Keywords Not in C#
+### Ключевые слова Rust без аналога в C#
 
 ```rust
-// where - Generic constraints (more flexible than C# where)
+// where задаёт ограничения обобщённых типов, гибче where в C#
 fn generic_function<T>() 
 where 
     T: Clone + Send + Sync,
 {
-    // T must implement Clone, Send, and Sync traits
+    // T обязан реализовать трейты Clone, Send и Sync
 }
 
-// dyn - Dynamic trait objects (like C# object but type-safe)
+// dyn объявляет динамический объект трейта, как object в C#, но типобезопасно
 let drawable: Box<dyn Draw> = Box::new(Circle::new());
 
-// Self - Refer to the implementing type (like C# this but for types)
+// Self ссылается на реализующий тип, как this в C#, но для типов
 impl MyStruct {
-    fn new() -> Self { // Self = MyStruct
+    fn new() -> Self { // Self это MyStruct
         Self { field: 0 }
     }
 }
 
-// self - Method receiver
+// self это получатель метода
 impl MyStruct {
-    fn method(&self) { }        // Immutable borrow
-    fn method_mut(&mut self) { } // Mutable borrow  
-    fn consume(self) { }        // Take ownership
+    fn method(&self) { }        // Неизменяемое заимствование
+    fn method_mut(&mut self) { } // Изменяемое заимствование
+    fn consume(self) { }        // Забирает владение
 }
 
-// crate - Refer to current crate root
-use crate::models::User; // Absolute path from crate root
+// crate ссылается на корень текущего крейта
+use crate::models::User; // Абсолютный путь от корня крейта
 
-// super - Refer to parent module
-use super::utils; // Import from parent module
+// super ссылается на родительский модуль
+use super::utils; // Импорт из родительского модуля
 ```
 
-### Keywords Summary for C# Developers
+### Сводка ключевых слов для разработчика на C#
 
-| Purpose | C# | Rust | Key Difference |
+| Назначение | C# | Rust | Главное различие |
 |---------|----|----|----------------|
-| Visibility | `public`, `private`, `internal` | `pub`, default private | More granular with `pub(crate)` |
-| Variables | `var`, `readonly`, `const` | `let`, `let mut`, `const` | Immutable by default |
-| Functions | `method()` | `fn` | Standalone functions |
-| Types | `class`, `struct`, `interface` | `struct`, `enum`, `trait` | Enums are algebraic types |
-| Generics | `<T> where T : IFoo` | `<T> where T: Foo` | More flexible constraints |
-| References | `ref`, `out`, `in` | `&`, `&mut` | Compile-time borrow checking |
-| Patterns | `switch`, `is` | `match`, `if let` | Exhaustive matching required |
+| Видимость | `public`, `private`, `internal` | `pub`, по умолчанию закрыто | Больше вариантов, есть `pub(crate)` |
+| Переменные | `var`, `readonly`, `const` | `let`, `let mut`, `const` | Неизменяемы по умолчанию |
+| Функции | `method()` | `fn` | Функции существуют отдельно от типов |
+| Типы | `class`, `struct`, `interface` | `struct`, `enum`, `trait` | Перечисления это алгебраические типы |
+| Обобщённые типы | `<T> where T : IFoo` | `<T> where T: Foo` | Ограничения гибче |
+| Ссылки | `ref`, `out`, `in` | `&`, `&mut` | Проверка заимствований при компиляции |
+| Образцы | `switch`, `is` | `match`, `if let` | Требуется полное сопоставление |
 
 ***
-
-

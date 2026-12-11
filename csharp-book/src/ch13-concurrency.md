@@ -1,72 +1,72 @@
-## Thread Safety: Convention vs Type System Guarantees
+## Потокобезопасность: соглашение и гарантии системы типов
 
-> **What you'll learn:** How Rust enforces thread safety at compile time vs C#'s convention-based approach,
-> `Arc<Mutex<T>>` vs `lock`, channels vs `ConcurrentQueue`, `Send`/`Sync` traits,
-> scoped threads, and the bridge to async/await.
+> **Что вы изучите:** как Rust обеспечивает потокобезопасность при компиляции в отличие от подхода C#, основанного на соглашениях,
+> `Arc<Mutex<T>>` и `lock`, каналы и `ConcurrentQueue`, трейты `Send` и `Sync`,
+> потоки с областью видимости и переход к async/await.
 >
-> **Difficulty:** 🔴 Advanced
+> **Сложность:** 🔴 Продвинутый уровень
 
-> **Deep dive**: For production async patterns (stream processing, graceful shutdown, connection pooling, cancellation safety), see the companion [Async Rust Training](../../async-book/src/summary.md) guide.
+> **Подробный разбор**: рабочие асинхронные приёмы (потоковая обработка, корректное завершение, пул соединений, безопасность отмены) смотрите в парном курсе [Async Rust Training](../../async-book/src/summary.md).
 >
-> **Prerequisites**: [Ownership & Borrowing](ch07-ownership-and-borrowing.md) and [Smart Pointers](ch07-3-smart-pointers-beyond-single-ownership.md) (Rc vs Arc decision tree).
+> **Что нужно знать заранее**: [владение и заимствование](ch07-ownership-and-borrowing.md) и [умные указатели](ch07-3-smart-pointers-beyond-single-ownership.md), дерево решений для Rc и Arc.
 
-### C# - Thread Safety by Convention
+### C#: потокобезопасность по соглашению
 ```csharp
-// C# collections aren't thread-safe by default
+// Коллекции C# по умолчанию не потокобезопасны
 public class UserService
 {
     private readonly List<string> items = new();
     private readonly Dictionary<int, User> cache = new();
 
-    // This can cause data races:
+    // Здесь возможны гонки данных:
     public void AddItem(string item)
     {
-        items.Add(item);  // Not thread-safe!
+        items.Add(item);  // Не потокобезопасно!
     }
 
-    // Must use locks manually:
+    // Приходится блокировать вручную:
     private readonly object lockObject = new();
 
     public void SafeAddItem(string item)
     {
         lock (lockObject)
         {
-            items.Add(item);  // Safe, but runtime overhead
+            items.Add(item);  // Безопасно, но с затратами при работе
         }
-        // Easy to forget the lock elsewhere
+        // В другом месте блокировку легко забыть
     }
 
-    // ConcurrentCollection helps but limited:
+    // Потокобезопасные коллекции помогают, но возможности ограничены:
     private readonly ConcurrentBag<string> safeItems = new();
     
     public void ConcurrentAdd(string item)
     {
-        safeItems.Add(item);  // Thread-safe but limited operations
+        safeItems.Add(item);  // Потокобезопасно, но набор операций ограничен
     }
 
-    // Complex shared state management
+    // Сложное управление общим состоянием
     private readonly ConcurrentDictionary<int, User> threadSafeCache = new();
     private volatile bool isShutdown = false;
     
     public async Task ProcessUser(int userId)
     {
-        if (isShutdown) return;  // Race condition possible!
+        if (isShutdown) return;  // Возможна гонка!
         
         var user = await GetUser(userId);
-        threadSafeCache.TryAdd(userId, user);  // Must remember which collections are safe
+        threadSafeCache.TryAdd(userId, user);  // Нужно помнить, какие коллекции безопасны
     }
 
-    // Thread-local storage requires careful management
+    // Локальное для потока хранилище требует аккуратной работы
     private static readonly ThreadLocal<Random> threadLocalRandom = 
         new ThreadLocal<Random>(() => new Random());
         
     public int GetRandomNumber()
     {
-        return threadLocalRandom.Value.Next();  // Safe but manual management
+        return threadLocalRandom.Value.Next();  // Безопасно, но управление вручную
     }
 }
 
-// Event handling with potential race conditions
+// Обработка событий с возможными гонками
 public class EventProcessor
 {
     public event Action<string> DataReceived;
@@ -74,28 +74,28 @@ public class EventProcessor
     
     public void OnDataReceived(string data)
     {
-        // Race condition - event might be null between check and invocation
+        // Гонка: событие может стать null между проверкой и вызовом
         if (DataReceived != null)
         {
             DataReceived(data);
         }
-        // Modern C# (6+) mitigates the null race with: DataReceived?.Invoke(data);
-        // but the underlying event-delegate model still allows races on the list below
+        // В современном C#, начиная с 6, гонку с null снимает запись DataReceived?.Invoke(data),
+        // но модель событий и делегатов всё равно допускает гонки при работе со списком ниже
         
-        // Another race condition - list not thread-safe
+        // Ещё одна гонка: список не потокобезопасен
         eventLog.Add($"Processed: {data}");
     }
 }
 ```
 
-### Rust - Thread Safety Guaranteed by Type System
+### Rust: потокобезопасность обеспечивает система типов
 ```rust
 use std::sync::{Arc, Mutex, RwLock};
 use std::thread;
 use std::collections::HashMap;
 use tokio::sync::{mpsc, broadcast};
 
-// Rust prevents data races at compile time
+// Rust не допускает гонок данных при компиляции
 pub struct UserService {
     items: Arc<Mutex<Vec<String>>>,
     cache: Arc<RwLock<HashMap<i32, User>>>,
@@ -112,10 +112,10 @@ impl UserService {
     pub fn add_item(&self, item: String) {
         let mut items = self.items.lock().unwrap();
         items.push(item);
-        // Lock automatically released when `items` goes out of scope
+        // Блокировка снимается автоматически, когда `items` выходит из области видимости
     }
     
-    // Multiple readers, single writer - automatically enforced
+    // Много читателей, один писатель: обеспечивается автоматически
     pub async fn get_user(&self, user_id: i32) -> Option<User> {
         let cache = self.cache.read().unwrap();
         cache.get(&user_id).cloned()
@@ -126,7 +126,7 @@ impl UserService {
         cache.insert(user_id, user);
     }
     
-    // Clone the Arc for thread sharing
+    // Клонируем Arc для передачи в поток
     pub fn process_in_background(&self) {
         let items = Arc::clone(&self.items);
         
@@ -139,7 +139,7 @@ impl UserService {
     }
 }
 
-// Channel-based communication - no shared state needed
+// Обмен через каналы: общее состояние не нужно
 pub struct MessageProcessor {
     sender: mpsc::UnboundedSender<String>,
 }
@@ -155,29 +155,29 @@ impl MessageProcessor {
     }
 }
 
-// This won't compile - Rust prevents sharing mutable data unsafely:
+// Это не скомпилируется: Rust не даёт небезопасно делить изменяемые данные
 fn impossible_data_race() {
     let mut items = vec![1, 2, 3];
     
-    // This won't compile - cannot move `items` into multiple closures
+    // Не скомпилируется: `items` нельзя переместить в два замыкания
     /*
     thread::spawn(move || {
-        items.push(4);  // ERROR: use of moved value
+        items.push(4);  // ОШИБКА: применение перемещённого значения
     });
     
     thread::spawn(move || {
-        items.push(5);  // ERROR: use of moved value  
+        items.push(5);  // ОШИБКА: применение перемещённого значения
     });
     */
 }
 
-// Safe concurrent data processing
+// Безопасная параллельная обработка данных
 use rayon::prelude::*;
 
 fn parallel_processing() {
     let data = vec![1, 2, 3, 4, 5];
     
-    // Parallel iteration - guaranteed thread-safe
+    // Параллельный перебор: потокобезопасность гарантирована
     let results: Vec<i32> = data
         .par_iter()
         .map(|&x| x * x)
@@ -186,11 +186,11 @@ fn parallel_processing() {
     println!("{:?}", results);
 }
 
-// Async concurrency with message passing
+// Асинхронный параллелизм с передачей сообщений
 async fn async_message_passing() {
     let (tx, mut rx) = mpsc::channel(100);
     
-    // Producer task
+    // Задача-производитель
     let producer = tokio::spawn(async move {
         for i in 0..10 {
             if tx.send(i).await.is_err() {
@@ -199,14 +199,14 @@ async fn async_message_passing() {
         }
     });
     
-    // Consumer task  
+    // Задача-потребитель
     let consumer = tokio::spawn(async move {
         while let Some(value) = rx.recv().await {
             println!("Received: {}", value);
         }
     });
     
-    // Wait for both tasks
+    // Ждём обе задачи
     let (producer_result, consumer_result) = tokio::join!(producer, consumer);
     producer_result.unwrap();
     consumer_result.unwrap();
@@ -221,15 +221,15 @@ struct User {
 
 ```mermaid
 graph TD
-    subgraph "C# Thread Safety Challenges"
-        CS_MANUAL["Manual synchronization"]
-        CS_LOCKS["lock statements"]
-        CS_CONCURRENT["ConcurrentCollections"]
-        CS_VOLATILE["volatile fields"]
-        CS_FORGET["😰 Easy to forget locks"]
-        CS_DEADLOCK["💀 Deadlock possible"]
-        CS_RACE["🏃 Race conditions"]
-        CS_OVERHEAD["⚡ Runtime overhead"]
+    subgraph "Трудности потокобезопасности в C#"
+        CS_MANUAL["Синхронизация вручную"]
+        CS_LOCKS["Операторы lock"]
+        CS_CONCURRENT["Потокобезопасные коллекции"]
+        CS_VOLATILE["Поля volatile"]
+        CS_FORGET["😰 Блокировки легко забыть"]
+        CS_DEADLOCK["💀 Возможна взаимная блокировка"]
+        CS_RACE["🏃 Гонки данных"]
+        CS_OVERHEAD["⚡ Затраты при работе"]
         
         CS_MANUAL --> CS_LOCKS
         CS_MANUAL --> CS_CONCURRENT
@@ -240,15 +240,15 @@ graph TD
         CS_LOCKS --> CS_OVERHEAD
     end
     
-    subgraph "Rust Type System Guarantees"
-        RUST_OWNERSHIP["Ownership system"]
-        RUST_BORROWING["Borrow checker"]
-        RUST_SEND["Send trait"]
-        RUST_SYNC["Sync trait"]
+    subgraph "Гарантии системы типов Rust"
+        RUST_OWNERSHIP["Система владения"]
+        RUST_BORROWING["Проверка заимствований"]
+        RUST_SEND["Трейт Send"]
+        RUST_SYNC["Трейт Sync"]
         RUST_ARC["Arc<Mutex<T>>"]
-        RUST_CHANNELS["Message passing"]
-        RUST_SAFE["✅ Data races impossible"]
-        RUST_FAST["⚡ Zero-cost abstractions"]
+        RUST_CHANNELS["Передача сообщений"]
+        RUST_SAFE["✅ Гонки данных невозможны"]
+        RUST_FAST["⚡ Абстракции нулевой стоимости"]
         
         RUST_OWNERSHIP --> RUST_BORROWING
         RUST_BORROWING --> RUST_SEND
@@ -268,14 +268,14 @@ graph TD
 
 ***
 
+<details>
+<summary><strong>🏋️ Упражнение: потокобезопасный счётчик</strong> (нажмите, чтобы раскрыть)</summary>
+
+**Задача**: реализуйте потокобезопасный счётчик, который увеличивают 10 потоков одновременно.
+Каждый поток делает 1000 увеличений. Итоговое значение должно быть ровно 10 000.
 
 <details>
-<summary><strong>🏋️ Exercise: Thread-Safe Counter</strong> (click to expand)</summary>
-
-**Challenge**: Implement a thread-safe counter that can be incremented from 10 threads simultaneously. Each thread increments 1000 times. The final count should be exactly 10,000.
-
-<details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::sync::{Arc, Mutex};
@@ -301,7 +301,7 @@ fn main() {
 }
 ```
 
-**Or with atomics (faster, no locking):**
+**Или через атомарные операции: быстрее, без блокировок:**
 ```rust
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -323,28 +323,31 @@ fn main() {
 }
 ```
 
-**Key takeaway**: `Arc<Mutex<T>>` is the general pattern. For simple counters, `AtomicU64` avoids lock overhead entirely.
+**Главное**: `Arc<Mutex<T>>` это общий приём. Для простых счётчиков `AtomicU64` вообще
+обходится без затрат на блокировку.
 
 </details>
 </details>
 
-### Why Rust prevents data races: Send and Sync
+### Почему Rust не допускает гонок данных: Send и Sync
 
-Rust uses two marker traits to enforce thread safety **at compile time** — there is no C# equivalent:
+Rust применяет два маркерных трейта, чтобы обеспечить потокобезопасность **при компиляции**.
+В C# аналога нет.
 
-- `Send`: A type can be safely **transferred** to another thread (e.g., moved into a closure passed to `thread::spawn`)
-- `Sync`: A type can be safely **shared** (via `&T`) between threads
+- `Send`: значение типа можно безопасно **передать** в другой поток, например переместить в замыкание для `thread::spawn`
+- `Sync`: значение типа можно безопасно **разделить** между потоками через `&T`
 
-Most types are automatically `Send + Sync`. Notable exceptions:
-- `Rc<T>` is **neither** Send nor Sync — the compiler will refuse to let you pass it to `thread::spawn` (use `Arc<T>` instead)
-- `Cell<T>` and `RefCell<T>` are **not** Sync — use `Mutex<T>` or `RwLock<T>` for thread-safe interior mutability
-- Raw pointers (`*const T`, `*mut T`) are **neither** Send nor Sync
+Большинство типов автоматически `Send + Sync`. Заметные исключения:
+- `Rc<T>` не является ни `Send`, ни `Sync`: компилятор не даст передать его в `thread::spawn`, берите `Arc<T>`
+- `Cell<T>` и `RefCell<T>` не являются `Sync`: для потокобезопасной внутренней изменяемости берите `Mutex<T>` или `RwLock<T>`
+- Сырые указатели `*const T` и `*mut T` не являются ни `Send`, ни `Sync`
 
-In C#, `List<T>` is not thread-safe but the compiler won't stop you from sharing it across threads. In Rust, the equivalent mistake is a **compile error**, not a runtime race condition.
+В C# `List<T>` не потокобезопасен, но компилятор не мешает делиться им между потоками.
+В Rust такая же ошибка даёт **ошибку компиляции**, а не гонку при работе.
 
-### Scoped threads: borrowing from the stack
+### Потоки с областью видимости: заимствование со стека
 
-`thread::scope()` lets spawned threads borrow local variables — no `Arc` needed:
+`thread::scope()` позволяет запущенным потокам заимствовать локальные переменные, `Arc` не нужен:
 
 ```rust
 use std::thread;
@@ -352,30 +355,32 @@ use std::thread;
 fn main() {
     let data = vec![1, 2, 3, 4, 5];
     
-    // Scoped threads can borrow 'data' — scope waits for all threads to finish
+    // Потоки с областью видимости могут заимствовать 'data': область ждёт все потоки
     thread::scope(|s| {
         s.spawn(|| println!("Thread 1: {data:?}"));
         s.spawn(|| println!("Thread 2: sum = {}", data.iter().sum::<i32>()));
     });
-    // 'data' is still valid here — threads are guaranteed to have finished
+    // 'data' здесь ещё годна: потоки гарантированно завершились
 }
 ```
 
-This is similar to C#'s `Parallel.ForEach` in that the calling code waits for completion, but Rust's borrow checker **proves** there are no data races at compile time.
+Это похоже на `Parallel.ForEach` в C# тем, что вызывающий код ждёт завершения, но проверка
+заимствований Rust **доказывает** отсутствие гонок данных при компиляции.
 
-### Bridging to async/await
+### Переход к async/await
 
-C# developers typically reach for `Task` and `async/await` rather than raw threads. Rust has both paradigms:
+Разработчик на C# обычно берёт `Task` и `async/await`, а не потоки напрямую. В Rust есть
+обе модели:
 
-| C# | Rust | When to use |
+| C# | Rust | Когда применять |
 |----|------|-------------|
-| `Thread` | `std::thread::spawn` | CPU-bound work, OS thread per task |
-| `Task.Run` | `tokio::spawn` | Async task on a runtime |
-| `async/await` | `async/await` | I/O-bound concurrency |
-| `lock` | `Mutex<T>` | Sync mutual exclusion |
-| `SemaphoreSlim` | `tokio::sync::Semaphore` | Async concurrency limiting |
-| `Interlocked` | `std::sync::atomic` | Lock-free atomic operations |
-| `CancellationToken` | `tokio_util::sync::CancellationToken` | Cooperative cancellation |
+| `Thread` | `std::thread::spawn` | Работа, нагружающая процессор, поток операционной системы на задачу |
+| `Task.Run` | `tokio::spawn` | Асинхронная задача в среде выполнения |
+| `async/await` | `async/await` | Параллелизм с преобладанием ввода-вывода |
+| `lock` | `Mutex<T>` | Синхронное взаимное исключение |
+| `SemaphoreSlim` | `tokio::sync::Semaphore` | Асинхронное ограничение параллелизма |
+| `Interlocked` | `std::sync::atomic` | Атомарные операции без блокировок |
+| `CancellationToken` | `tokio_util::sync::CancellationToken` | Кооперативная отмена |
 
-> The next chapter ([Async/Await Deep Dive](ch13-1-asyncawait-deep-dive.md)) covers Rust's async model in detail — including how it differs from C#'s `Task`-based model.
-
+> Следующая глава, [подробный разбор async/await](ch13-1-asyncawait-deep-dive.md), описывает
+> асинхронную модель Rust подробно, в том числе её отличия от модели на `Task` в C#.

@@ -1,7 +1,7 @@
 [book]
-title = "Rust Engineering Practices — Beyond cargo build"
+title = "Инженерные практики Rust — шире, чем cargo build"
 authors = ["Rust Training Team"]
-language = "en"
+language = "ru"
 src = "src"
 
 [build]

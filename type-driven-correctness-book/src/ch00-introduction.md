@@ -1,92 +1,100 @@
-# Type-Driven Correctness in Rust
+# Корректность через типы в Rust
 
-## Speaker Intro
+## Об авторе
 
-- Principal Firmware Architect in Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) team
-- Industry veteran with expertise in security, systems programming (firmware, operating systems, hypervisors), CPU and platform architecture, and C++ systems
-- Started programming in Rust in 2017 (@AWS EC2), and have been in love with the language ever since
+- Ведущий архитектор встроенного программного обеспечения в команде Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering)
+- Опытный специалист в области безопасности, системного программирования (встроенное программное обеспечение, операционные системы, гипервизоры), архитектуры процессоров и платформ, систем на C++
+- Программирует на Rust с 2017 года (AWS EC2) и с тех пор любит этот язык
 
 ---
 
-A practical guide to using Rust's type system to make entire classes of bugs **impossible to compile**. While the companion [Rust Patterns](../../rust-patterns-book/src/SUMMARY.md) book covers the mechanics (traits, associated types, type-state), this guide shows how to **apply** those mechanics to real-world domains — hardware diagnostics, cryptography, protocol validation, and embedded systems.
+Практическое руководство по применению системы типов Rust, чтобы целые классы ошибок стали
+**невозможными для компиляции**. Книга [Паттерны Rust](../../rust-patterns-book/src/SUMMARY.md)
+разбирает механику: трейты, связанные типы, типовое состояние. Это руководство показывает,
+как **применить** механику в реальных областях: диагностика оборудования, криптография,
+проверка протоколов, встраиваемые системы.
 
-Every pattern here follows one principle: **push invariants from runtime checks into the type system so the compiler enforces them.**
+Каждый приём следует одному принципу: **перенести инварианты из проверок при работе
+в систему типов, чтобы их обеспечивал компилятор**.
 
-## How to Use This Book
+## Как читать книгу
 
-### Difficulty Legend
+### Обозначения сложности
 
-| Symbol | Level | Audience |
+| Символ | Уровень | Кому подходит |
 |:------:|-------|----------|
-| 🟢 | Introductory | Comfortable with ownership + traits |
-| 🟡 | Intermediate | Familiar with generics + associated types |
-| 🔴 | Advanced | Ready for type-state, phantom types, and session types |
+| 🟢 | Начальный | Уверенно владеет владением и трейтами |
+| 🟡 | Средний | Знаком с обобщениями и связанными типами |
+| 🔴 | Продвинутый | Готов к типовому состоянию, фантомным типам и сессионным типам |
 
-### Pacing Guide
+### План обучения
 
-| Goal | Path | Time |
+| Цель | Путь | Время |
 |------|------|------|
-| **Quick overview** | ch01, ch13 (reference card) | 30 min |
-| **IPMI / BMC developer** | ch02, ch05, ch07, ch10, ch17 | 2.5 hrs |
-| **GPU / PCIe developer** | ch02, ch06, ch09, ch10, ch15 | 2.5 hrs |
-| **Redfish implementer** | ch02, ch05, ch07, ch08, ch17, ch18 | 3 hrs |
-| **Framework / infrastructure** | ch04, ch08, ch11, ch14, ch18 | 2.5 hrs |
-| **New to correct-by-construction** | ch01 → ch10 in order, then ch12 exercises | 4 hrs |
-| **Full deep dive** | All chapters sequentially | 7 hrs |
+| **Быстрый обзор** | ch01, ch13, справочная карточка | 30 мин |
+| **Разработчику IPMI и BMC** | ch02, ch05, ch07, ch10, ch17 | 2,5 ч |
+| **Разработчику GPU и PCIe** | ch02, ch06, ch09, ch10, ch15 | 2,5 ч |
+| **Реализация Redfish** | ch02, ch05, ch07, ch08, ch17, ch18 | 3 ч |
+| **Каркасы и инфраструктура** | ch04, ch08, ch11, ch14, ch18 | 2,5 ч |
+| **Новичку в correct-by-construction** | ch01, затем ch10 по порядку, затем упражнения ch12 | 4 ч |
+| **Полное изучение** | все главы по порядку | 7 ч |
 
-### Annotated Table of Contents
+### Содержание с пояснениями
 
-| Ch | Title | Difficulty | Key Idea |
+| Гл | Название | Сложность | Главная мысль |
 |----|-------|:----------:|----------|
-| 1 | The Philosophy — Why Types Beat Tests | 🟢 | Three levels of correctness; types as compiler-checked guarantees |
-| 2 | Typed Command Interfaces | 🟡 | Associated types bind request → response |
-| 3 | Single-Use Types | 🟡 | Move semantics as linear types for crypto |
-| 4 | Capability Tokens | 🟡 | Zero-sized proof-of-authority tokens |
-| 5 | Protocol State Machines | 🔴 | Type-state for IPMI sessions + PCIe LTSSM |
-| 6 | Dimensional Analysis | 🟢 | Newtype wrappers prevent unit mix-ups |
-| 7 | Validated Boundaries | 🟡 | Parse once at the edge, carry proof in types |
-| 8 | Capability Mixins | 🟡 | Ingredient traits + blanket impls |
-| 9 | Phantom Types | 🟡 | PhantomData for register width, DMA direction |
-| 10 | Putting It All Together | 🟡 | All 7 patterns in one diagnostic platform |
-| 11 | Fourteen Tricks from the Trenches | 🟡 | Sentinel→Option, sealed traits, builders, etc. |
-| 12 | Exercises | 🟡 | Six capstone problems with solutions |
-| 13 | Reference Card | — | Pattern catalogue + decision flowchart |
-| 14 | Testing Type-Level Guarantees | 🟡 | trybuild, proptest, cargo-show-asm |
-| 15 | Const Fn | 🟠 | Compile-time proofs for memory maps, registers, bitfields |
-| 16 | Send & Sync | 🟠 | Compile-time concurrency proofs |
-| 17 | Redfish Client Walkthrough | 🟡 | Eight patterns composed into a type-safe Redfish client |
-| 18 | Redfish Server Walkthrough | 🟡 | Builder type-state, source tokens, health rollup, mixins |
+| 1 | Философия: почему типы лучше тестов | 🟢 | Три уровня корректности; типы как гарантии, проверяемые компилятором |
+| 2 | Типизированные интерфейсы команд | 🟡 | Связанные типы связывают запрос и ответ |
+| 3 | Одноразовые типы | 🟡 | Семантика перемещения как линейные типы для криптографии |
+| 4 | Токены полномочий | 🟡 | Токены доказательства права нулевого размера |
+| 5 | Автоматы протоколов | 🔴 | Типовое состояние для сессий IPMI и LTSSM PCIe |
+| 6 | Анализ размерностей | 🟢 | Обёртки newtype не дают перепутать единицы |
+| 7 | Проверенные границы | 🟡 | Разбирай один раз на границе, доказательство храни в типе |
+| 8 | Примеси возможностей | 🟡 | Трейты-ингредиенты и бланкетные реализации |
+| 9 | Фантомные типы | 🟡 | PhantomData для ширины регистра и направления DMA |
+| 10 | Собираем всё вместе | 🟡 | Все 7 приёмов в одной платформе диагностики |
+| 11 | Четырнадцать приёмов из практики | 🟡 | Сторожевое значение в Option, закрытые трейты, построители и другое |
+| 12 | Упражнения | 🟡 | Шесть итоговых задач с решениями |
+| 13 | Справочная карточка | — | Каталог приёмов и схема выбора |
+| 14 | Тестирование гарантий уровня типов | 🟡 | trybuild, proptest, cargo-show-asm |
+| 15 | Const fn | 🟠 | Доказательства при компиляции для карт памяти, регистров, битовых полей |
+| 16 | Send и Sync | 🟠 | Доказательства потокобезопасности при компиляции |
+| 17 | Разбор клиента Redfish | 🟡 | Восемь приёмов в типобезопасном клиенте Redfish |
+| 18 | Разбор сервера Redfish | 🟡 | Типовое состояние построителя, токены источника, сводка состояния, примеси |
 
-## Prerequisites
+## Требования
 
-| Concept | Where to learn it |
+| Понятие | Где изучить |
 |---------|-------------------|
-| Ownership and borrowing | [Rust Patterns](../rust-patterns-book/src/SUMMARY.md), ch01 |
-| Traits and associated types | [Rust Patterns](../rust-patterns-book/src/SUMMARY.md), ch02 |
-| Newtypes and type-state | [Rust Patterns](../rust-patterns-book/src/SUMMARY.md), ch03 |
-| PhantomData | [Rust Patterns](../rust-patterns-book/src/SUMMARY.md), ch04 |
-| Generics and trait bounds | [Rust Patterns](../rust-patterns-book/src/SUMMARY.md), ch01 |
+| Владение и заимствование | [Паттерны Rust](../../rust-patterns-book/src/SUMMARY.md), глава 1 |
+| Трейты и связанные типы | [Паттерны Rust](../../rust-patterns-book/src/SUMMARY.md), глава 2 |
+| newtype и типовое состояние | [Паттерны Rust](../../rust-patterns-book/src/SUMMARY.md), глава 3 |
+| PhantomData | [Паттерны Rust](../../rust-patterns-book/src/SUMMARY.md), глава 4 |
+| Обобщения и границы трейтов | [Паттерны Rust](../../rust-patterns-book/src/SUMMARY.md), глава 1 |
 
-## The Correct-by-Construction Spectrum
+## Спектр correct-by-construction
 
 ```text
-← Less Safe                                                    More Safe →
+← Меньше надёжности                                          Больше надёжности →
 
-Runtime checks      Unit tests        Property tests      Correct by Construction
-─────────────       ──────────        ──────────────      ──────────────────────
+Проверки        Модульные      Тесты          Корректность через типы
+при работе      тесты          свойств
+─────────────   ──────────     ────────────── ──────────────────────
 
-if temp > 100 {     #[test]           proptest! {         struct Celsius(f64);
-  panic!("too       fn test_temp() {    |t in 0..200| {   // Can't confuse with Rpm
-  hot");              assert!(          assert!(...)       // at the type level
-}                     check(42));     }
-                    }                 }
-                                                          Invalid program?
-Invalid program?    Invalid program?  Invalid program?    Won't compile.
-Crashes in prod.    Fails in CI.      Fails in CI         Never exists.
-                                      (probabilistic).
+if temp > 100 { #[test]        proptest! {     struct Celsius(f64);
+  panic!("too   fn test_temp() |t in 0..200| {  // С Rpm не перепутать
+  hot");          assert!(       assert!(...)   // на уровне типов
+}                 check(42));  }
+                }              }
+
+Некорректная    Некорректная   Некорректная   Некорректная программа
+программа?      программа?     программа?     НЕ СКОМПИЛИРУЕТСЯ.
+Падение         Падение        Падение        Её просто нет.
+в работе.       в CI.          в CI,
+                              вероятностно.
 ```
 
-This guide operates at the rightmost position — where bugs don't exist because the type system **cannot express them**.
+Это руководство работает у правого края спектра: ошибок нет, потому что система типов
+**не даёт их выразить**.
 
 ---
-

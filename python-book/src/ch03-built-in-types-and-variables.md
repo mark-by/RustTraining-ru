@@ -1,54 +1,54 @@
-## Variables and Mutability
+## Переменные и изменяемость
 
-> **What you'll learn:** Immutable-by-default variables, explicit `mut`, primitive numeric types vs Python's arbitrary-precision `int`,
-> `String` vs `&str` (the hardest early concept), string formatting, and Rust's required type annotations.
+> **Что вы изучите:** переменные, неизменяемые по умолчанию, явный `mut`, примитивные числовые типы и целые числа произвольной точности в Python,
+> `String` и `&str` (самое сложное раннее понятие), форматирование строк и обязательные аннотации типов в Rust.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 начальный уровень
 
-### Python Variable Declaration
+### Объявление переменных в Python
 ```python
-# Python — everything is mutable, dynamically typed
-count = 0          # Mutable, type inferred as int
-count = 5          # ✅ Works
-count = "hello"    # ✅ Works — type can change! (dynamic typing)
+# Python: всё изменяемо, типы динамические
+count = 0          # Изменяемая, тип выводится как int
+count = 5          # ✅ Работает
+count = "hello"    # ✅ Работает: тип может меняться, динамическая типизация
 
-# "Constants" are just convention:
-MAX_SIZE = 1024    # Nothing prevents MAX_SIZE = 999 later
+# «Константы» — только соглашение:
+MAX_SIZE = 1024    # Ничто не мешает позже присвоить MAX_SIZE = 999
 ```
 
-### Rust Variable Declaration
+### Объявление переменных в Rust
 ```rust
-// Rust — immutable by default, statically typed
-let count = 0;           // Immutable, type inferred as i32
-// count = 5;            // ❌ Compile error: cannot assign twice to immutable variable
-// count = "hello";      // ❌ Compile error: expected integer, found &str
+// Rust: по умолчанию неизменяемые, типы статические
+let count = 0;           // Неизменяемая, тип выводится как i32
+// count = 5;            // ❌ Ошибка компиляции: повторное присваивание неизменяемой
+// count = "hello";      // ❌ Ошибка компиляции: нужен целый тип, получен &str
 
-let mut count = 0;       // Explicitly mutable
-count = 5;               // ✅ Works
-// count = "hello";      // ❌ Still can't change type
+let mut count = 0;       // Явно изменяемая
+count = 5;               // ✅ Работает
+// count = "hello";      // ❌ Тип всё равно не меняется
 
-const MAX_SIZE: usize = 1024; // True constant — enforced by compiler
+const MAX_SIZE: usize = 1024; // Настоящая константа, проверяет компилятор
 ```
 
-### Key Mental Shift for Python Developers
+### Главный сдвиг мышления для разработчиков на Python
 ```rust
-// Python: variables are labels that point to objects
-// Rust: variables are named storage locations that OWN their values
+// Python: переменная — ярлык, который указывает на объект
+// Rust: переменная — именованная ячейка, которая ВЛАДЕЕТ значением
 
-// Variable shadowing — unique to Rust, very useful
+// Затенение переменных: особенность Rust, очень удобно
 let input = "42";              // &str
-let input = input.parse::<i32>().unwrap();  // Now it's i32 — new variable, same name
-let input = input * 2;         // Now it's 84 — another new variable
+let input = input.parse::<i32>().unwrap();  // Теперь i32: новая переменная с тем же именем
+let input = input * 2;         // Теперь 84: ещё одна новая переменная
 
-// In Python, you'd just reassign and lose the old type:
+// В Python вы бы просто переприсвоили значение и потеряли старый тип:
 # input = "42"
-# input = int(input)   # Same name, different type — Python allows this too
-# But in Rust, each `let` creates a genuinely new binding. The old one is gone.
+# input = int(input)   # То же имя, другой тип: Python это разрешает
+# Но в Rust каждый let создаёт новую привязку. Старая исчезает.
 ```
 
-### Practical Example: Counter
+### Практический пример: счётчик
 ```python
-# Python version
+# Версия Python
 class Counter:
     def __init__(self):
         self.value = 0
@@ -65,7 +65,7 @@ print(c.get_value())  # 1
 ```
 
 ```rust
-// Rust version
+// Версия Rust
 struct Counter {
     value: i64,
 }
@@ -75,170 +75,171 @@ impl Counter {
         Counter { value: 0 }
     }
 
-    fn increment(&mut self) {     // &mut self = I will modify this
+    fn increment(&mut self) {     // &mut self: метод изменит объект
         self.value += 1;
     }
 
-    fn get_value(&self) -> i64 {  // &self = I only read this
+    fn get_value(&self) -> i64 {  // &self: метод только читает
         self.value
     }
 }
 
 fn main() {
-    let mut c = Counter::new();   // Must be `mut` to call increment()
+    let mut c = Counter::new();   // Нужен mut, чтобы вызвать increment()
     c.increment();
     println!("{}", c.get_value()); // 1
 }
 ```
 
-> **Key difference**: In Rust, `&mut self` in the method signature tells you (and the
-> compiler) that `increment` modifies the counter. In Python, any method can mutate
-> anything — you have to read the code to know.
+> **Главное различие**: в Rust запись `&mut self` в сигнатуре сообщает вам и компилятору,
+> что `increment` изменяет счётчик. В Python любой метод может изменить что угодно:
+> чтобы это узнать, нужно читать код.
 
 ***
 
-## Primitive Types Comparison
+## Сравнение примитивных типов
 
 ```mermaid
 flowchart LR
-    subgraph Python ["Python Types"]
-        PI["int<br/>(arbitrary precision)"]
-        PF["float<br/>(64-bit only)"]
+    subgraph Python ["Типы Python"]
+        PI["int<br/>произвольная точность"]
+        PF["float<br/>только 64 бита"]
         PB["bool"]
-        PS["str<br/>(Unicode)"]
+        PS["str<br/>Unicode"]
     end
-    subgraph Rust ["Rust Types"]
+    subgraph Rust ["Типы Rust"]
         RI["i8 / i16 / i32 / i64 / i128<br/>u8 / u16 / u32 / u64 / u128"]
         RF["f32 / f64"]
         RB["bool"]
         RS["String / &str"]
     end
-    PI -->|"fixed-size"| RI
-    PF -->|"choose precision"| RF
-    PB -->|"same"| RB
-    PS -->|"owned vs borrowed"| RS
+    PI -->|"фиксированный размер"| RI
+    PF -->|"выбор точности"| RF
+    PB -->|"то же"| RB
+    PS -->|"владение и заимствование"| RS
     style Python fill:#ffeeba
     style Rust fill:#d4edda
 ```
 
-### Numeric Types
+### Числовые типы
 
-| Python | Rust | Notes |
+| Python | Rust | Примечание |
 |--------|------|-------|
-| `int` (arbitrary precision) | `i8`, `i16`, `i32`, `i64`, `i128`, `isize` | Rust integers have fixed size |
-| `int` (unsigned: no separate type) | `u8`, `u16`, `u32`, `u64`, `u128`, `usize` | Explicit unsigned types |
-| `float` (64-bit IEEE 754) | `f32`, `f64` | Python only has 64-bit float |
-| `bool` | `bool` | Same concept |
-| `complex` | No built-in (use `num` crate) | Rare in systems code |
+| `int` произвольной точности | `i8`, `i16`, `i32`, `i64`, `i128`, `isize` | Целые числа Rust имеют фиксированный размер |
+| `int`, беззнакового типа нет | `u8`, `u16`, `u32`, `u64`, `u128`, `usize` | Беззнаковые типы явные |
+| `float`, 64 бита IEEE 754 | `f32`, `f64` | В Python float только 64-битный |
+| `bool` | `bool` | То же понятие |
+| `complex` | Встроенного нет, крейт `num` | В системном коде встречается редко |
 
 ```python
-# Python — one integer type, arbitrary precision
-x = 42                     # int — can grow to any size
-big = 2 ** 1000            # Still works — thousands of digits
-y = 3.14                   # float — always 64-bit
+# Python: один целый тип, произвольная точность
+x = 42                     # int: растёт до любого размера
+big = 2 ** 1000            # Работает даже с тысячами цифр
+y = 3.14                   # float: всегда 64 бита
 ```
 
 ```rust
-// Rust — explicit sizes, overflow is a compile/runtime error
-let x: i32 = 42;           // 32-bit signed integer
-let y: f64 = 3.14;         // 64-bit float (Python's float equivalent)
-let big: i128 = 2_i128.pow(100); // 128-bit max — no arbitrary precision
-// For arbitrary precision: use the `num-bigint` crate
+// Rust: явные размеры, переполнение даёт ошибку компиляции или работы
+let x: i32 = 42;           // Знаковое целое, 32 бита
+let y: f64 = 3.14;         // 64-битный float, аналог float в Python
+let big: i128 = 2_i128.pow(100); // Максимум 128 бит: произвольной точности нет
+// Для произвольной точности применяйте крейт num-bigint
 
-// Underscores for readability (like Python's 1_000_000):
-let million = 1_000_000;   // Same syntax as Python!
+// Подчёркивания для читаемости, как 1_000_000 в Python:
+let million = 1_000_000;   // Синтаксис такой же, как в Python
 
-// Type suffix syntax:
+// Суффикс типа:
 let a = 42u8;              // u8
 let b = 3.14f32;           // f32
 ```
 
-### Size Types (Important!)
+### Размерные типы (важно)
 
 ```rust
-// usize and isize — pointer-sized integers, used for indexing
-let length: usize = vec![1, 2, 3].len();  // .len() returns usize
-let index: usize = 0;                     // Array indices are always usize
+// usize и isize: целые размером с указатель, применяются для индексов
+let length: usize = vec![1, 2, 3].len();  // .len() возвращает usize
+let index: usize = 0;                     // Индексы массивов всегда usize
 
-// In Python, len() returns int and indices are int — no distinction.
-// In Rust, mixing i32 and usize requires explicit conversion:
+// В Python len() возвращает int, индексы тоже int: различия нет.
+// В Rust смешение i32 и usize требует явного преобразования:
 let i: i32 = 5;
-// let item = vec[i];    // ❌ Error: expected usize, found i32
-let item = vec[i as usize]; // ✅ Explicit conversion
+// let item = vec[i];    // ❌ Ошибка: нужен usize, получен i32
+let item = vec[i as usize]; // ✅ Явное преобразование
 ```
 
-### Type Inference
+### Вывод типов
 
 ```rust
-// Rust infers types but they're FIXED — not dynamic
-let x = 42;          // Compiler infers i32 (default integer type)
-let y = 3.14;        // Compiler infers f64 (default float type)
-let s = "hello";     // Compiler infers &str (string slice)
-let v = vec![1, 2];  // Compiler infers Vec<i32>
+// Rust выводит типы, но они ФИКСИРОВАНЫ, а не динамические
+let x = 42;          // Компилятор выводит i32: целый тип по умолчанию
+let y = 3.14;        // Компилятор выводит f64: тип с плавающей точкой по умолчанию
+let s = "hello";     // Компилятор выводит &str: срез строки
+let v = vec![1, 2];  // Компилятор выводит Vec<i32>
 
-// You can always be explicit:
+// Тип всегда можно указать явно:
 let x: i64 = 42;
 let y: f32 = 3.14;
 
-// Unlike Python, the type can NEVER change after inference:
+// В отличие от Python, тип НИКОГДА не меняется после вывода:
 let x = 42;
-// x = "hello";      // ❌ Error: expected integer, found &str
+// x = "hello";      // ❌ Ошибка: нужен целый тип, получен &str
 ```
 
 ***
 
-## String Types: String vs &str
+## Строковые типы: String и &str
 
-This is one of the biggest surprises for Python developers. Rust has **two** main
-string types where Python has one.
+Это одно из главных отличий для разработчиков на Python. В Rust **два** основных
+строковых типа, а в Python один.
 
-### Python String Handling
+### Работа со строками в Python
 ```python
-# Python — one string type, immutable, reference counted
-name = "Alice"          # str — immutable, heap allocated
-greeting = f"Hello, {name}!"  # f-string formatting
-chars = list(name)      # Convert to list of characters
-upper = name.upper()    # Returns new string (immutable)
+# Python: один строковый тип, неизменяемый, с подсчётом ссылок
+name = "Alice"          # str: неизменяемая строка в куче
+greeting = f"Hello, {name}!"  # Форматирование f-строкой
+chars = list(name)      # Список символов
+upper = name.upper()    # Возвращает новую строку: строки неизменяемы
 ```
 
-### Rust String Types
+### Строковые типы Rust
 ```rust
-// Rust has TWO string types:
+// В Rust ДВА строковых типа:
 
-// 1. &str (string slice) — borrowed, immutable, like a "view" into string data
-let name: &str = "Alice";           // Points to string data in the binary
-                                     // Closest to Python's str, but it's a REFERENCE
+// 1. &str: срез строки, заимствованный и неизменяемый.
+//    Это «вид» на чужие данные строки.
+let name: &str = "Alice";           // Указывает на данные строки в двоичном файле
+                                     // Ближе всего к str в Python, но это ССЫЛКА
 
-// 2. String (owned string) — heap-allocated, growable, owned
-let mut greeting = String::from("Hello, ");  // Owned, can be modified
+// 2. String: собственная строка в куче, растёт, принадлежит владельцу
+let mut greeting = String::from("Hello, ");  // Своя, можно изменять
 greeting.push_str(name);
 greeting.push('!');
-// greeting is now "Hello, Alice!"
+// Теперь greeting содержит "Hello, Alice!"
 ```
 
-### When to Use Which?
+### Когда какой тип применять
 
 ```rust
-// Think of it like this:
-// &str  = "I'm looking at a string someone else owns"  (read-only view)
-// String = "I own this string and can modify it"        (owned data)
+// Представьте так:
+// &str  = «я смотрю на строку, которой владеет кто-то другой», вид только для чтения
+// String = «строка моя, я могу её менять», собственные данные
 
-// Function parameters: prefer &str (accepts both types)
-fn greet(name: &str) -> String {          // accepts &str AND &String
-    format!("Hello, {}!", name)           // format! creates a new String
+// Параметры функций: предпочитайте &str, он принимает оба типа
+fn greet(name: &str) -> String {          // принимает и &str, и &String
+    format!("Hello, {}!", name)           // format! создаёт новую String
 }
 
-let s1 = "world";                         // &str literal
+let s1 = "world";                         // Литерал &str
 let s2 = String::from("Rust");            // String
 
-greet(s1);      // ✅ &str works directly
-greet(&s2);     // ✅ &String auto-converts to &str (Deref coercion)
+greet(s1);      // ✅ &str подходит напрямую
+greet(&s2);     // ✅ &String автоматически превращается в &str
 ```
 
-### Practical Examples
+### Практические примеры
 
 ```python
-# Python string operations
+# Операции со строками в Python
 name = "alice"
 upper = name.upper()               # "ALICE"
 contains = "lic" in name           # True
@@ -249,174 +250,175 @@ replaced = name.replace("a", "A") # "Alice"
 ```
 
 ```rust
-// Rust equivalents
+// То же в Rust
 let name = "alice";
-let upper = name.to_uppercase();           // String — new allocation
+let upper = name.to_uppercase();           // String: новое выделение
 let contains = name.contains("lic");       // bool
 let parts: Vec<&str> = "a,b,c".split(',').collect();  // Vec<&str>
 let joined = ["a", "b", "c"].join("-");    // String
-let stripped = "  hello  ".trim();         // &str — no allocation!
+let stripped = "  hello  ".trim();         // &str: выделения нет
 let replaced = name.replace("a", "A");     // String
 
-// Key insight: some operations return &str (no allocation), others return String.
-// .trim() returns a slice of the original — efficient!
-// .to_uppercase() must create a new String — allocation required.
+// Важно: одни операции возвращают &str без выделения,
+// другие возвращают String с выделением.
+// .trim() возвращает срез исходной строки: эффективно.
+// .to_uppercase() обязан создать новую String.
 ```
 
-### Python Developers: Think of it This Way
+### Как понимать это разработчику на Python
 
 ```text
-Python str     ≈ Rust &str     (you usually read strings)
-Python str     ≈ Rust String   (when you need to own/modify)
+Python str     ≈ Rust &str     обычно строки только читают
+Python str     ≈ Rust String   когда строкой нужно владеть и менять
 
-Rule of thumb:
-- Function parameters → use &str (most flexible)
-- Struct fields       → use String (struct owns its data)
-- Return values       → use String (caller needs to own it)
-- String literals     → automatically &str
+Правило:
+- Параметры функций → &str, самый гибкий вариант
+- Поля структур     → String, структура владеет данными
+- Возвращаемые значения → String, вызывающему нужно владение
+- Строковые литералы → автоматически &str
 ```
 
 ***
 
-## Printing and String Formatting
+## Вывод и форматирование строк
 
-### Basic Output
+### Базовый вывод
 ```python
 # Python
 print("Hello, World!")
-print("Name:", name, "Age:", age)    # Space-separated
-print(f"Name: {name}, Age: {age}")   # f-string
+print("Name:", name, "Age:", age)    # Через пробел
+print(f"Name: {name}, Age: {age}")   # f-строка
 ```
 
 ```rust
 // Rust
 println!("Hello, World!");
-println!("Name: {} Age: {}", name, age);    // Positional {}
-println!("Name: {name}, Age: {age}");       // Inline variables (Rust 1.58+, like f-strings!)
+println!("Name: {} Age: {}", name, age);    // Позиционные {}
+println!("Name: {name}, Age: {age}");       // Переменные в строке, как f-строки
 ```
 
-### Format Specifiers
+### Спецификаторы формата
 ```python
-# Python formatting
-print(f"{3.14159:.2f}")          # "3.14" — 2 decimal places
-print(f"{42:05d}")               # "00042" — zero-padded
-print(f"{255:#x}")               # "0xff" — hex
-print(f"{42:>10}")               # "        42" — right-aligned
-print(f"{'left':<10}|")          # "left      |" — left-aligned
+# Форматирование в Python
+print(f"{3.14159:.2f}")          # "3.14": два знака после запятой
+print(f"{42:05d}")               # "00042": дополнение нулями
+print(f"{255:#x}")               # "0xff": шестнадцатеричный вид
+print(f"{42:>10}")               # "        42": выравнивание вправо
+print(f"{'left':<10}|")          # "left      |": выравнивание влево
 ```
 
 ```rust
-// Rust formatting (very similar to Python!)
-println!("{:.2}", 3.14159);         // "3.14" — 2 decimal places
-println!("{:05}", 42);              // "00042" — zero-padded
-println!("{:#x}", 255);             // "0xff" — hex
-println!("{:>10}", 42);             // "        42" — right-aligned
-println!("{:<10}|", "left");        // "left      |" — left-aligned
+// Форматирование в Rust, очень похоже
+println!("{:.2}", 3.14159);         // "3.14": два знака после запятой
+println!("{:05}", 42);              // "00042": дополнение нулями
+println!("{:#x}", 255);             // "0xff": шестнадцатеричный вид
+println!("{:>10}", 42);             // "        42": выравнивание вправо
+println!("{:<10}|", "left");        // "left      |": выравнивание влево
 ```
 
-### Debug Printing
+### Отладочный вывод
 ```python
-# Python — repr() and pprint
+# Python: repr() и pprint
 print(repr([1, 2, 3]))             # "[1, 2, 3]"
 from pprint import pprint
-pprint({"key": [1, 2, 3]})         # Pretty-printed
+pprint({"key": [1, 2, 3]})         # Вывод с отступами
 ```
 
 ```rust
-// Rust — {:?} and {:#?}
-println!("{:?}", vec![1, 2, 3]);       // "[1, 2, 3]" — Debug format
-println!("{:#?}", vec![1, 2, 3]);      // Pretty-printed Debug format
+// Rust: {:?} и {:#?}
+println!("{:?}", vec![1, 2, 3]);       // "[1, 2, 3]": формат Debug
+println!("{:#?}", vec![1, 2, 3]);      // Формат Debug с отступами
 
-// To make your types printable, derive Debug:
+// Чтобы ваши типы можно было печатать, выведите Debug:
 #[derive(Debug)]
 struct Point { x: f64, y: f64 }
 
 let p = Point { x: 1.0, y: 2.0 };
 println!("{:?}", p);                   // "Point { x: 1.0, y: 2.0 }"
-println!("{p:?}");                     // Same, with inline syntax
+println!("{p:?}");                     // То же, но переменная в строке
 ```
 
-### Quick Reference
+### Краткая справка
 
-| Python | Rust | Notes |
+| Python | Rust | Примечание |
 |--------|------|-------|
-| `print(x)` | `println!("{}", x)` or `println!("{x}")` | Display format |
-| `print(repr(x))` | `println!("{:?}", x)` | Debug format |
-| `f"Hello {name}"` | `format!("Hello {name}")` | Returns String |
-| `print(x, end="")` | `print!("{x}")` | No newline (`print!` vs `println!`) |
-| `print(x, file=sys.stderr)` | `eprintln!("{x}")` | Print to stderr |
-| `sys.stdout.write(s)` | `print!("{s}")` | No newline |
+| `print(x)` | `println!("{}", x)` или `println!("{x}")` | Формат Display |
+| `print(repr(x))` | `println!("{:?}", x)` | Формат Debug |
+| `f"Hello {name}"` | `format!("Hello {name}")` | Возвращает String |
+| `print(x, end="")` | `print!("{x}")` | Без перевода строки |
+| `print(x, file=sys.stderr)` | `eprintln!("{x}")` | Вывод в stderr |
+| `sys.stdout.write(s)` | `print!("{s}")` | Без перевода строки |
 
 ***
 
-## Type Annotations: Optional vs Required
+## Аннотации типов: необязательные и обязательные
 
-### Python Type Hints (Optional, Not Enforced)
+### Подсказки типов в Python (необязательны, не проверяются)
 ```python
-# Python — type hints are documentation, not enforcement
+# Python: подсказки типов — документация, а не проверка
 def add(a: int, b: int) -> int:
     return a + b
 
 add(1, 2)         # ✅
-add("a", "b")     # ✅ Python doesn't care — returns "ab"
-add(1, "2")       # ✅ Until it crashes at runtime: TypeError
+add("a", "b")     # ✅ Python не против: вернёт "ab"
+add(1, "2")       # ✅ Пока не упадёт во время работы: TypeError
 
-# Union types, Optional
+# Объединения и Optional
 def find(key: str) -> int | None:
     ...
 
-# Generic types
+# Обобщённые типы
 def first(items: list[int]) -> int | None:
     return items[0] if items else None
 
-# Type aliases
+# Псевдонимы типов
 UserId = int
 Mapping = dict[str, list[int]]
 ```
 
-### Rust Type Declarations (Required, Compiler-Enforced)
+### Объявления типов в Rust (обязательны, проверяет компилятор)
 ```rust
-// Rust — types are enforced. Always. No exceptions.
+// Rust: типы проверяются. Всегда. Без исключений.
 fn add(a: i32, b: i32) -> i32 {
     a + b
 }
 
 add(1, 2);         // ✅
-// add("a", "b");  // ❌ Compile error: expected i32, found &str
+// add("a", "b");  // ❌ Ошибка компиляции: нужен i32, получен &str
 
-// Optional values use Option<T>
+// Необязательные значения: Option<T>
 fn find(key: &str) -> Option<i32> {
-    // Returns Some(value) or None
+    // Возвращает Some(value) или None
     Some(42)
 }
 
-// Generic types
+// Обобщённые типы
 fn first(items: &[i32]) -> Option<i32> {
     items.first().copied()
 }
 
-// Type aliases
+// Псевдонимы типов
 type UserId = i64;
 type Mapping = HashMap<String, Vec<i32>>;
 ```
 
-> **Key insight**: In Python, type hints help your IDE and mypy but don't affect runtime.
-> In Rust, types ARE the program — the compiler uses them to guarantee memory safety,
-> prevent data races, and eliminate null pointer errors.
+> **Главное**: в Python подсказки типов помогают среде разработки и mypy, но на работу
+> не влияют. В Rust типы и есть программа: компилятор применяет их, чтобы гарантировать
+> целостность памяти, предотвратить гонки данных и исключить ошибки нулевых указателей.
 >
-> 📌 **See also**: [Ch. 6 — Enums and Pattern Matching](ch06-enums-and-pattern-matching.md) shows how Rust's type system replaces Python's `Union` types and `isinstance()` checks.
+> 📌 **См. также**: [глава 6 — перечисления и сопоставление с образцом](ch06-enums-and-pattern-matching.md) показывает, как система типов Rust заменяет `Union` и проверки `isinstance()` в Python.
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Temperature Converter</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: конвертер температуры</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Write a function `celsius_to_fahrenheit(c: f64) -> f64` and a function `classify(temp_f: f64) -> &'static str` that returns "cold", "mild", or "hot" based on thresholds. Print the result for 0, 20, and 35 degrees Celsius. Use string formatting.
+**Задача:** напишите функцию `celsius_to_fahrenheit(c: f64) -> f64` и функцию `classify(temp_f: f64) -> &'static str`, которая возвращает "cold", "mild" или "hot" по порогам. Напечатайте результат для 0, 20 и 35 градусов Цельсия. Примените форматирование строк.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 fn celsius_to_fahrenheit(c: f64) -> f64 {
@@ -437,11 +439,9 @@ fn main() {
 }
 ```
 
-**Key takeaway**: Rust requires explicit `f64` (no implicit int→float), `for` iterates over arrays directly (no `range()`), and `if/else` blocks are expressions.
+**Главное**: Rust требует явный `f64` и не преобразует целое в число с плавающей точкой неявно. `for` идёт по массиву напрямую, без `range()`. Блоки `if` и `else` — выражения.
 
 </details>
 </details>
 
 ***
-
-

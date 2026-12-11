@@ -1,15 +1,15 @@
-# 11. Serialization, Zero-Copy, and Binary Data 🟡
+# 11. Сериализация, данные без копирования, двоичные данные 🟡
 
-> **What you'll learn:**
-> - serde fundamentals: derive macros, attributes, and enum representations
-> - Zero-copy deserialization for high-performance read-heavy workloads
-> - The serde format ecosystem (JSON, TOML, bincode, MessagePack)
-> - Binary data handling with `repr(C)`, zerocopy, and `bytes::Bytes`
+> **Что вы изучите:**
+> - Основы serde: макросы derive, атрибуты и представления перечислений
+> - Десериализацию без копирования для нагрузки с большим числом чтений
+> - Экосистему форматов serde: JSON, TOML, bincode, MessagePack
+> - Работу с двоичными данными через `repr(C)`, zerocopy и `bytes::Bytes`
 
-## serde Fundamentals
+## Основы serde
 
-`serde` (SERialize/DEserialize) is the universal serialization framework for Rust.
-It separates **data model** (your structs) from **format** (JSON, TOML, binary):
+`serde` (SERialize и DEserialize) — универсальный каркас сериализации для Rust.
+Он разделяет **модель данных** (ваши структуры) и **формат** (JSON, TOML, двоичный):
 
 ```rust,ignore
 use serde::{Serialize, Deserialize};
@@ -18,14 +18,14 @@ use serde::{Serialize, Deserialize};
 struct ServerConfig {
     name: String,
     port: u16,
-    #[serde(default)]                    // Use Default::default() if missing
+    #[serde(default)]                    // При отсутствии берём Default::default()
     max_connections: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     tls_cert_path: Option<String>,
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    // Deserialize from JSON:
+    // Десериализация из JSON:
     let json_input = r#"{
         "name": "hw-diag",
         "port": 8080
@@ -34,11 +34,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("{config:?}");
     // ServerConfig { name: "hw-diag", port: 8080, max_connections: 0, tls_cert_path: None }
 
-    // Serialize to JSON:
+    // Сериализация в JSON:
     let output = serde_json::to_string_pretty(&config)?;
     println!("{output}");
 
-    // Same struct, different format — no code changes:
+    // Та же структура, другой формат: код не меняется
     let toml_input = r#"
         name = "hw-diag"
         port = 8080
@@ -50,49 +50,49 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-> **Key insight**: Your struct derives `Serialize` and `Deserialize` once.
-> Then it works with *every* serde-compatible format — JSON, TOML, YAML,
-> bincode, MessagePack, CBOR, postcard, and dozens more.
+> **Главное**: структура выводит `Serialize` и `Deserialize` один раз. Затем она работает
+> с *каждым* совместимым с serde форматом: JSON, TOML, YAML, bincode, MessagePack, CBOR,
+> postcard и десятками других.
 
-### Common serde Attributes
+### Частые атрибуты serde
 
-serde provides fine-grained control over serialization through field and container attributes:
+serde даёт точное управление сериализацией через атрибуты полей и контейнера:
 
 ```rust,ignore
 use serde::{Serialize, Deserialize};
 
-// --- Container attributes (on the struct/enum) ---
+// --- Атрибуты контейнера: на структуре или перечислении ---
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]       // JSON convention: field_name → fieldName
-#[serde(deny_unknown_fields)]            // Reject extra keys — strict parsing
+#[serde(rename_all = "camelCase")]       // Соглашение JSON: field_name → fieldName
+#[serde(deny_unknown_fields)]            // Отклоняем лишние ключи: строгий разбор
 struct DiagResult {
-    test_name: String,                   // Serialized as "testName"
-    pass_count: u32,                     // Serialized as "passCount"
-    fail_count: u32,                     // Serialized as "failCount"
+    test_name: String,                   // Сериализуется как "testName"
+    pass_count: u32,                     // Сериализуется как "passCount"
+    fail_count: u32,                     // Сериализуется как "failCount"
 }
 
-// --- Field attributes ---
+// --- Атрибуты полей ---
 #[derive(Serialize, Deserialize)]
 struct Sensor {
-    #[serde(rename = "sensor_id")]       // Override field name for serialization
+    #[serde(rename = "sensor_id")]       // Своё имя поля при сериализации
     id: u64,
 
-    #[serde(default)]                    // Use Default if missing from input
+    #[serde(default)]                    // Берём Default, если поля нет во входе
     enabled: bool,
 
     #[serde(default = "default_threshold")]
     threshold: f64,
 
-    #[serde(skip)]                       // Never serialize or deserialize
+    #[serde(skip)]                       // Не сериализуется и не разбирается
     cached_value: Option<f64>,
 
     #[serde(skip_serializing_if = "Vec::is_empty")]
     tags: Vec<String>,
 
-    #[serde(flatten)]                    // Inline nested struct fields
+    #[serde(flatten)]                    // Встраиваем поля вложенной структуры
     metadata: Metadata,
 
-    #[serde(with = "hex_bytes")]         // Custom ser/de module
+    #[serde(with = "hex_bytes")]         // Свой модуль сериализации
     raw_data: Vec<u8>,
 }
 
@@ -103,35 +103,35 @@ struct Metadata {
     vendor: String,
     model: String,
 }
-// With #[serde(flatten)], the JSON looks like:
+// С #[serde(flatten)] JSON выглядит так:
 // { "sensor_id": 1, "vendor": "Intel", "model": "X200", ... }
-// NOT: { "sensor_id": 1, "metadata": { "vendor": "Intel", ... } }
+// А НЕ так: { "sensor_id": 1, "metadata": { "vendor": "Intel", ... } }
 ```
 
-**Most-used attributes cheat sheet**:
+**Шпаргалка по частым атрибутам**:
 
-| Attribute | Level | Effect |
+| Атрибут | Уровень | Действие |
 |-----------|-------|--------|
-| `rename_all = "camelCase"` | Container | Rename all fields to camelCase/snake_case/SCREAMING_SNAKE_CASE |
-| `deny_unknown_fields` | Container | Error on unexpected keys (strict mode) |
-| `default` | Field | Use `Default::default()` when field missing |
-| `rename = "..."` | Field | Custom serialized name |
-| `skip` | Field | Exclude from ser/de entirely |
-| `skip_serializing_if = "fn"` | Field | Conditionally exclude (e.g., `Option::is_none`) |
-| `flatten` | Field | Inline a nested struct's fields |
-| `with = "module"` | Field | Use custom serialize/deserialize functions |
-| `alias = "..."` | Field | Accept alternative names during deserialization |
-| `deserialize_with = "fn"` | Field | Custom deserialize function only |
-| `untagged` | Enum | Try each variant in order (no discriminant in output) |
+| `rename_all = "camelCase"` | Контейнер | Переименовывает все поля в camelCase, snake_case или SCREAMING_SNAKE_CASE |
+| `deny_unknown_fields` | Контейнер | Даёт ошибку на неожиданные ключи: строгий режим |
+| `default` | Поле | При отсутствии поля берёт `Default::default()` |
+| `rename = "..."` | Поле | Своё имя при сериализации |
+| `skip` | Поле | Полностью исключает из сериализации и разбора |
+| `skip_serializing_if = "fn"` | Поле | Исключает по условию, например `Option::is_none` |
+| `flatten` | Поле | Встраивает поля вложенной структуры |
+| `with = "module"` | Поле | Свои функции сериализации и десериализации |
+| `alias = "..."` | Поле | Принимает другие имена при разборе |
+| `deserialize_with = "fn"` | Поле | Своя функция только для разбора |
+| `untagged` | Перечисление | Пробует варианты по порядку, без дискриминанта в выводе |
 
-### Enum Representations
+### Представления перечислений
 
-serde provides four representations for enums in formats like JSON:
+serde даёт четыре представления перечислений в форматах вроде JSON:
 
 ```rust,ignore
 use serde::{Serialize, Deserialize};
 
-// 1. Externally tagged (DEFAULT):
+// 1. Внешняя метка, по умолчанию:
 #[derive(Serialize, Deserialize)]
 enum Command {
     Reboot,
@@ -141,7 +141,7 @@ enum Command {
 // "Reboot"                                          → Command::Reboot
 // {"RunDiag": {"test_name": "gpu", "timeout_secs": 60}}  → Command::RunDiag { ... }
 
-// 2. Internally tagged — #[serde(tag = "type")]:
+// 2. Внутренняя метка: #[serde(tag = "type")]
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type")]
 enum Event {
@@ -152,7 +152,7 @@ enum Event {
 // {"type": "Start", "timestamp": 1706000000}
 // {"type": "Error", "code": 42, "message": "timeout"}
 
-// 3. Adjacently tagged — #[serde(tag = "t", content = "c")]:
+// 3. Смежная метка: #[serde(tag = "t", content = "c")]
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "t", content = "c")]
 enum Payload {
@@ -162,7 +162,7 @@ enum Payload {
 // {"t": "Text", "c": "hello"}
 // {"t": "Binary", "c": [0, 1, 2]}
 
-// 4. Untagged — #[serde(untagged)]:
+// 4. Без метки: #[serde(untagged)]
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum StringOrNumber {
@@ -171,104 +171,106 @@ enum StringOrNumber {
 }
 // "hello" → StringOrNumber::Str("hello")
 // 42.0    → StringOrNumber::Num(42.0)
-// ⚠️ Tried IN ORDER — first matching variant wins
+// ⚠️ Варианты пробуются ПО ПОРЯДКУ: побеждает первый подходящий
 ```
 
-> **Which representation to choose**: Use internally tagged (`tag = "type"`)
-> for most JSON APIs — it's the most readable and matches conventions in
-> Go, Python, and TypeScript. Use untagged only for "union" types where the
-> shape alone disambiguates.
+> **Как выбрать представление**: для большинства API JSON применяйте внутреннюю метку
+> (`tag = "type"`): она читается проще всего и совпадает с соглашениями Go, Python
+> и TypeScript. Без метки (`untagged`) делайте только «объединения», где форму
+> определяет сама структура данных.
 
-### Zero-Copy Deserialization
+### Десериализация без копирования
 
-serde can deserialize without allocating new strings — borrowing directly from
-the input buffer. This is the key to high-performance parsing:
+serde может разбирать данные без выделения новых строк, заимствуя их напрямую из входного
+буфера. Это главное условие высокого быстродействия разбора:
 
 ```rust,ignore
 use serde::Deserialize;
 
-// --- Owned (allocating) ---
-// Each String field copies bytes from the input into new heap allocations.
+// --- С владением, с выделением памяти ---
+// Каждое поле String копирует байты входа в новое выделение в куче.
 #[derive(Deserialize)]
 struct OwnedRecord {
-    name: String,           // Allocates a new String
-    value: String,          // Allocates another String
+    name: String,           // Выделяет новую String
+    value: String,          // Выделяет ещё одну String
 }
 
-// --- Zero-copy (borrowing) ---
-// &'de str fields borrow directly from the input — ZERO allocation.
+// --- Без копирования, с заимствованием ---
+// Поля &'de str заимствуют данные прямо из входа, БЕЗ выделения памяти.
 #[derive(Deserialize)]
 struct BorrowedRecord<'a> {
-    name: &'a str,          // Points into the input buffer
-    value: &'a str,         // Points into the input buffer
+    name: &'a str,          // Указывает в буфер входа
+    value: &'a str,         // Указывает в буфер входа
 }
 
 fn main() {
     let input = r#"{"name": "cpu_temp", "value": "72.5"}"#;
 
-    // Owned: allocates two String objects
+    // С владением: выделяются две String
     let owned: OwnedRecord = serde_json::from_str(input).unwrap();
 
-    // Zero-copy: `name` and `value` point into `input` — no allocation
+    // Без копирования: name и value указывают в input, выделения нет
     let borrowed: BorrowedRecord = serde_json::from_str(input).unwrap();
 
-    // The output is lifetime-bound: borrowed can't outlive input
+    // Результат связан временем жизни: borrowed не может жить дольше input
     println!("{}: {}", borrowed.name, borrowed.value);
 }
 ```
 
-**Understanding the lifetime**:
+**Как понимать время жизни**:
 
 ```rust,ignore
-// Deserialize<'de> — the struct can borrow from data with lifetime 'de:
-//   struct BorrowedRecord<'a> where 'a == 'de
-//   Only works when the input buffer lives long enough
+// Deserialize<'de>: структура может заимствовать данные со временем 'de.
+//   struct BorrowedRecord<'a>, где 'a == 'de
+//   Работает, только если буфер входа живёт достаточно долго.
 
-// DeserializeOwned — the struct owns all its data, no borrowing:
+// DeserializeOwned: структура владеет всеми данными, заимствования нет.
 //   trait DeserializeOwned: for<'de> Deserialize<'de> {}
-//   Works with any input lifetime (the struct is independent)
+//   Работает при любом времени жизни входа: структура независима.
 
 use serde::de::DeserializeOwned;
 
-// This function requires owned types — input can be temporary
+// Эта функция требует типов с владением: вход может быть временным
 fn parse_owned<T: DeserializeOwned>(input: &str) -> T {
     serde_json::from_str(input).unwrap()
 }
 
-// This function allows borrowing — more efficient but restricts lifetimes
+// Эта функция разрешает заимствование: эффективнее, но ограничивает времена жизни
 fn parse_borrowed<'a, T: Deserialize<'a>>(input: &'a str) -> T {
     serde_json::from_str(input).unwrap()
 }
 ```
 
-**When to use zero-copy**:
-- Parsing large files where you only need a few fields
-- High-throughput pipelines (network packets, log lines)
-- When the input buffer already lives long enough (e.g., memory-mapped file)
+**Когда применять разбор без копирования**:
 
-**When NOT to use zero-copy**:
-- Input is ephemeral (network read buffer that's reused)
-- You need to store the result beyond the input's lifetime
-- Fields need transformation (escapes, normalization)
+- Разбор больших файлов, где нужны лишь некоторые поля
+- Конвейеры с высокой пропускной способностью: сетевые пакеты, строки журнала
+- Когда входной буфер живёт достаточно долго: например, отображённый в память файл
 
-> **Practical tip**: `Cow<'a, str>` gives you the best of both — borrow when
-> possible, allocate when necessary (e.g., when JSON escape sequences need
-> unescaping). serde supports Cow natively.
+**Когда не применять**:
 
-### The Format Ecosystem
+- Вход временный: сетевой буфер чтения, который переиспользуют
+- Результат нужно хранить дольше входа
+- Поля требуют преобразования: снятие экранирования, нормализация
 
-| Format | Crate | Human-Readable | Size | Speed | Use Case |
+> **Практический совет**: `Cow<'a, str>` даёт лучшее из двух: заимствование, когда возможно,
+> и выделение, когда нужно, например при снятии экранирования JSON. serde поддерживает
+> `Cow` изначально.
+
+### Экосистема форматов
+
+| Формат | Крейт | Читаем человеком | Размер | Скорость | Случай применения |
 |--------|-------|:--------------:|:----:|:-----:|----------|
-| JSON | `serde_json` | ✅ | Large | Good | Config files, REST APIs, logging |
-| TOML | `toml` | ✅ | Medium | Good | Config files (Cargo.toml style) |
-| YAML | `serde_yaml` | ✅ | Medium | Good | Config files (complex nesting) |
-| bincode | `bincode` | ❌ | Small | Fast | IPC, caches, Rust-to-Rust |
-| postcard | `postcard` | ❌ | Tiny | Very fast | Embedded systems, `no_std` |
-| MessagePack | `rmp-serde` | ❌ | Small | Fast | Cross-language binary protocol |
-| CBOR | `ciborium` | ❌ | Small | Fast | IoT, constrained environments |
+| JSON | `serde_json` | ✅ | Большой | Хорошая | Конфигурация, REST API, журналы |
+| TOML | `toml` | ✅ | Средний | Хорошая | Конфигурация в стиле Cargo.toml |
+| YAML | `serde_yaml` | ✅ | Средний | Хорошая | Конфигурация со сложной вложенностью |
+| bincode | `bincode` | ❌ | Малый | Высокая | Межпроцессное взаимодействие, кэши, обмен Rust с Rust |
+| postcard | `postcard` | ❌ | Крошечный | Очень высокая | Встраиваемые системы, `no_std` |
+| MessagePack | `rmp-serde` | ❌ | Малый | Высокая | Двоичный протокол между языками |
+| CBOR | `ciborium` | ❌ | Малый | Высокая | Интернет вещей, ограниченные среды |
 
 ```rust
-// Same struct, many formats — serde's power:
+// Одна структура, много форматов: сила serde
 
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 struct DiagConfig {
@@ -284,30 +286,30 @@ let config = DiagConfig {
 };
 
 // JSON:   {"name":"accel_diag","tests":["memory","compute"],"timeout_secs":300}
-let json = serde_json::to_string(&config).unwrap();       // 67 bytes
+let json = serde_json::to_string(&config).unwrap();       // 67 байт
 
-// bincode: compact binary — ~40 bytes, no field names
-let bin = bincode::serialize(&config).unwrap();            // Much smaller
+// bincode: компактный двоичный формат, около 40 байт, без имён полей
+let bin = bincode::serialize(&config).unwrap();            // Заметно меньше
 
-// postcard: even smaller, varint encoding — great for embedded
+// postcard: ещё меньше за счёт кодирования переменной длины, хорошо для встраиваемых систем
 // let post = postcard::to_allocvec(&config).unwrap();
 ```
 
-> **Choose your format**:
-> - Config files humans edit → TOML or JSON
-> - Rust-to-Rust IPC/caching → bincode (fast, compact, not cross-language)
-> - Cross-language binary → MessagePack or CBOR
-> - Embedded / `no_std` → postcard
+> **Как выбрать формат**:
+> - Файлы конфигурации, которые правит человек → TOML или JSON
+> - Обмен Rust с Rust, кэширование → bincode: быстро, компактно, не между языками
+> - Двоичный обмен между языками → MessagePack или CBOR
+> - Встраиваемые системы и `no_std` → postcard
 
-### Binary Data and repr(C)
+### Двоичные данные и repr(C)
 
-For hardware diagnostics, parsing binary protocol data is common. Rust provides
-tools for safe, zero-copy binary data handling:
+В диагностике оборудования часто нужно разбирать двоичные данные протоколов. Rust даёт
+средства безопасной работы с такими данными без копирования:
 
 ```rust
-// --- #[repr(C)]: Predictable memory layout ---
-// Ensures fields are laid out in declaration order with C padding rules.
-// Essential for matching hardware register layouts and protocol headers.
+// --- #[repr(C)]: предсказуемая раскладка памяти ---
+// Поля идут в порядке объявления по правилам выравнивания C.
+// Это обязательно для раскладок регистров оборудования и заголовков протоколов.
 
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
@@ -320,7 +322,7 @@ struct IpmiHeader {
     cmd: u8,
 }
 
-// --- Safe binary parsing with manual deserialization ---
+// --- Безопасный разбор двоичных данных вручную ---
 impl IpmiHeader {
     fn from_bytes(data: &[u8]) -> Option<Self> {
         if data.len() < size_of::<Self>() {
@@ -340,7 +342,7 @@ impl IpmiHeader {
     fn lun(&self)    -> u8 { self.net_fn_lun & 0x03 }
 }
 
-// --- Endianness-aware parsing ---
+// --- Разбор с учётом порядка байтов ---
 fn read_u16_le(data: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([data[offset], data[offset + 1]])
 }
@@ -352,25 +354,25 @@ fn read_u32_be(data: &[u8], offset: usize) -> u32 {
     ])
 }
 
-// --- #[repr(C, packed)]: Remove padding (alignment = 1) ---
+// --- #[repr(C, packed)]: убираем выравнивание, alignment = 1 ---
 #[repr(C, packed)]
 #[derive(Debug, Clone, Copy)]
 struct PcieCapabilityHeader {
-    cap_id: u8,        // Capability ID
-    next_cap: u8,      // Pointer to next capability
-    cap_reg: u16,      // Capability-specific register
+    cap_id: u8,        // Идентификатор возможности
+    next_cap: u8,      // Указатель на следующую возможность
+    cap_reg: u16,      // Регистр, зависящий от возможности
 }
-// ⚠️ Packed structs: taking &field creates an unaligned reference — UB.
-// Always copy fields out: let id = header.cap_id;  // OK (Copy)
-// Never do: let r = &header.cap_reg;               // UB if unaligned
+// ⚠️ Упакованные структуры: взятие &field даёт невыровненную ссылку, это
+// неопределённое поведение. Всегда копируйте поля: let id = header.cap_id; // OK, Copy.
+// Никогда не делайте: let r = &header.cap_reg; // Неопределённое поведение при невыравненности
 ```
 
-### zerocopy and bytemuck — Safe Transmutation
+### zerocopy и bytemuck — безопасная переинтерпретация
 
-Instead of `unsafe` transmute, use crates that verify layout safety at compile time:
+Вместо `unsafe` transmute применяйте крейты, которые проверяют безопасность раскладки при компиляции:
 
 ```rust
-// --- zerocopy: Compile-time checked zero-copy conversions ---
+// --- zerocopy: проверяемые при компиляции преобразования без копирования ---
 // Cargo.toml: zerocopy = { version = "0.8", features = ["derive"] }
 
 use zerocopy::{FromBytes, IntoBytes, KnownLayout, Immutable};
@@ -381,16 +383,16 @@ struct SensorReading {
     sensor_id: u16,
     flags: u8,
     _reserved: u8,
-    value: u32,     // Fixed-point: actual = value / 1000.0
+    value: u32,     // Фиксированная точка: значение делим на 1000.0
 }
 
 fn parse_sensor(raw: &[u8]) -> Option<&SensorReading> {
-    // Safe zero-copy: verifies alignment and size AT COMPILE TIME
+    // Безопасно: выравнивание и размер проверяются ПРИ КОМПИЛЯЦИИ
     SensorReading::ref_from_bytes(raw).ok()
-    // Returns &SensorReading pointing INTO raw — no copy, no allocation
+    // Возвращает &SensorReading внутрь raw: без копии и без выделения
 }
 
-// --- bytemuck: Simple, battle-tested ---
+// --- bytemuck: простой и проверенный ---
 // Cargo.toml: bytemuck = { version = "1", features = ["derive"] }
 
 use bytemuck::{Pod, Zeroable};
@@ -403,49 +405,50 @@ struct GpuRegister {
 }
 
 fn cast_registers(data: &[u8]) -> &[GpuRegister] {
-    // Safe cast: Pod guarantees all bit patterns are valid
+    // Безопасное приведение: Pod гарантирует допустимость всех наборов битов
     bytemuck::cast_slice(data)
 }
 ```
 
-**When to use which**:
+**Что применять**:
 
-| Approach | Safety | Overhead | Use When |
+| Подход | Безопасность | Затраты | Когда применять |
 |----------|:------:|:--------:|----------|
-| Manual field-by-field parsing | ✅ Safe | Copy fields | Small structs, complex layouts |
-| `zerocopy` | ✅ Safe | Zero-copy | Large buffers, many reads, compile-time checks |
-| `bytemuck` | ✅ Safe | Zero-copy | Simple `Pod` types, casting slices |
-| `unsafe { transmute() }` | ❌ Unsafe | Zero-copy | Last resort — avoid in application code |
+| Ручной разбор по полям | ✅ Безопасно | Копирование полей | Небольшие структуры, сложная раскладка |
+| `zerocopy` | ✅ Безопасно | Без копирования | Большие буферы, много чтений, проверки при компиляции |
+| `bytemuck` | ✅ Безопасно | Без копирования | Простые типы `Pod`, приведение срезов |
+| `unsafe { transmute() }` | ❌ Небезопасно | Без копирования | Крайний случай: избегайте в прикладном коде |
 
-### bytes::Bytes — Reference-Counted Buffers
+### bytes::Bytes — буферы с подсчётом ссылок
 
-The `bytes` crate (used by tokio, hyper, tonic) provides zero-copy byte buffers
-with reference counting — `Bytes` is to `Vec<u8>` what `Arc<[u8]>` is to owned slices:
+Крейт `bytes` (его применяют tokio, hyper, tonic) даёт буферы байт без копирования
+с подсчётом ссылок. `Bytes` относится к `Vec<u8>` так же, как `Arc<[u8]>` к срезам
+с владением:
 
 ```rust
 use bytes::{Bytes, BytesMut, Buf, BufMut};
 
 fn main() {
-    // --- BytesMut: mutable buffer for building data ---
+    // --- BytesMut: изменяемый буфер для сборки данных ---
     let mut buf = BytesMut::with_capacity(1024);
-    buf.put_u8(0x01);                    // Write a byte
-    buf.put_u16(0x1234);                 // Write u16 (big-endian)
-    buf.put_slice(b"hello");             // Write raw bytes
-    buf.put(&b"world"[..]);              // Write from slice
+    buf.put_u8(0x01);                    // Записываем байт
+    buf.put_u16(0x1234);                 // Записываем u16 в порядке big-endian
+    buf.put_slice(b"hello");             // Записываем сырые байты
+    buf.put(&b"world"[..]);              // Записываем из среза
 
-    // Freeze into immutable Bytes (zero cost):
+    // Превращаем в неизменяемый Bytes без затрат:
     let data: Bytes = buf.freeze();
 
-    // --- Bytes: immutable, reference-counted, cloneable ---
-    let data2 = data.clone();            // Cheap: increments refcount, NOT deep copy
-    let slice = data.slice(3..8);        // Zero-copy sub-slice (shares buffer)
+    // --- Bytes: неизменяемый, с подсчётом ссылок, клонируется ---
+    let data2 = data.clone();            // Дёшево: счётчик ссылок растёт, копии данных нет
+    let slice = data.slice(3..8);        // Подсрез без копирования: общий буфер
 
-    // Read from Bytes using the Buf trait:
+    // Читаем из Bytes через трейт Buf:
     let mut reader = &data[..];
     let byte = reader.get_u8();          // 0x01
     let short = reader.get_u16();        // 0x1234
 
-    // Split without copying:
+    // Разделяем без копирования:
     let mut original = Bytes::from_static(b"HEADER\x00PAYLOAD");
     let header = original.split_to(6);   // header = "HEADER", original = "\x00PAYLOAD"
 
@@ -454,26 +457,26 @@ fn main() {
 }
 ```
 
-**`bytes` vs `Vec<u8>`**:
+**`bytes` и `Vec<u8>`**:
 
-| Feature | `Vec<u8>` | `Bytes` |
+| Свойство | `Vec<u8>` | `Bytes` |
 |---------|-----------|---------|
-| Clone cost | O(n) deep copy | O(1) refcount increment |
-| Sub-slicing | Borrows with lifetime | Owned, refcount-tracked |
-| Thread safety | Not `Sync` (needs `Arc`) | `Send + Sync` built in |
-| Mutability | Direct `&mut` | Split into `BytesMut` first |
-| Ecosystem | Standard library | tokio, hyper, tonic, axum |
+| Цена клонирования | Глубокая копия O(n) | Увеличение счётчика ссылок O(1) |
+| Подсрезы | Заимствование со временем жизни | Собственные, со счётчиком ссылок |
+| Потокобезопасность | Не `Sync`: нужен `Arc` | `Send` и `Sync` изначально |
+| Изменяемость | Прямой `&mut` | Сначала разделить в `BytesMut` |
+| Экосистема | Стандартная библиотека | tokio, hyper, tonic, axum |
 
-> **When to use bytes**: Network protocols, packet parsing, any scenario where
-> you receive a buffer and need to split it into parts that are processed by
-> different components or threads. The zero-copy splitting is the killer feature.
+> **Когда применять bytes**: сетевые протоколы, разбор пакетов, любой случай, где полученный
+> буфер делят на части для разных компонентов или потоков. Разделение без копирования —
+> главное преимущество.
 
-> **Key Takeaways — Serialization & Binary Data**
-> - serde's derive macros handle 90% of cases; use attributes (`rename`, `skip`, `default`) for the rest
-> - Zero-copy deserialization (`&'a str` in structs) avoids allocation for read-heavy workloads
-> - `repr(C)` + `zerocopy`/`bytemuck` for hardware register layouts; `bytes::Bytes` for reference-counted buffers
+> **Главное — сериализация и двоичные данные**
+> - Макросы derive serde закрывают 90 % случаев; для остального есть атрибуты (`rename`, `skip`, `default`)
+> - Десериализация без копирования (`&'a str` в структурах) убирает выделения при нагрузке с чтением
+> - `repr(C)` вместе с `zerocopy` или `bytemuck` для раскладок регистров; `bytes::Bytes` для буферов с подсчётом ссылок
 
-> **See also:** [Ch 9 — Error Handling](ch10-error-handling-patterns.md) for combining serde errors with `thiserror`. [Ch 11 — Unsafe](ch12-unsafe-rust-controlled-danger.md) for `repr(C)` and FFI data layouts.
+> **См. также:** [глава 10 — обработка ошибок](ch10-error-handling-patterns.md) объясняет совмещение ошибок serde с `thiserror`. [Глава 12 — небезопасный Rust](ch12-unsafe-rust-controlled-danger.md) разбирает `repr(C)` и раскладки данных FFI.
 
 ```mermaid
 flowchart LR
@@ -484,14 +487,14 @@ flowchart LR
         MsgP["MessagePack"]
     end
 
-    subgraph serde["serde data model"]
+    subgraph serde["Модель данных serde"]
         Ser["Serialize"]
         De["Deserialize"]
     end
 
     subgraph Output
-        Struct["Rust struct"]
-        Enum["Rust enum"]
+        Struct["Структура Rust"]
+        Enum["Перечисление Rust"]
     end
 
     JSON --> De
@@ -517,12 +520,14 @@ flowchart LR
 
 ---
 
-### Exercise: Custom serde Deserialization ★★★ (~45 min)
+### Упражнение: своя десериализация serde ★★★ (около 45 минут)
 
-Design a `HumanDuration` wrapper that deserializes from human-readable strings like `"30s"`, `"5m"`, `"2h"` using a custom serde deserializer. It should also serialize back to the same format.
+Спроектируйте обёртку `HumanDuration`, которая разбирается из понятных человеку строк
+`"30s"`, `"5m"`, `"2h"` через свой десериализатор serde. Структура должна сериализоваться
+обратно в тот же формат.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust,ignore
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
@@ -603,4 +608,3 @@ fn main() {
 </details>
 
 ***
-

@@ -1,38 +1,38 @@
-# 1. Why Async is Different in Rust 🟢
+# 1. Чем асинхронность в Rust отличается от других языков 🟢
 
-> **What you'll learn:**
-> - Why Rust has no built-in async runtime (and what that means for you)
-> - The three key properties: lazy execution, no runtime, zero-cost abstraction
-> - When async is the right tool (and when it's slower)
-> - How Rust's model compares to C#, Go, Python, and JavaScript
+> **Что вы изучите:**
+> - Почему в Rust нет встроенной среды исполнения и что это значит для вас
+> - Три ключевых свойства: ленивое выполнение, отсутствие среды, отсутствие накладных расходов
+> - Когда асинхронность полезна, а когда замедляет код
+> - Чем модель Rust отличается от моделей C#, Go, Python и JavaScript
 
-## The Fundamental Difference
+## Принципиальное отличие
 
-Most languages with `async/await` hide the machinery. C# has the CLR thread pool. JavaScript has the event loop. Go has goroutines and a scheduler built into the runtime. Python has `asyncio`.
+В большинстве языков с `async/await` механизм скрыт. В C# работает пул потоков CLR. В JavaScript работает цикл событий. В Go есть горутины и планировщик внутри среды исполнения. В Python есть `asyncio`.
 
-**Rust has nothing.**
+**В Rust этого нет.**
 
-There is no built-in runtime, no thread pool, no event loop. The `async` keyword is a zero-cost compilation strategy — it transforms your function into a state machine that implements the `Future` trait. Someone else (an *executor*) must drive that state machine forward.
+Встроенной среды исполнения, пула потоков и цикла событий нет. Ключевое слово `async` задаёт стратегию компиляции без накладных расходов. Компилятор превращает функцию в конечный автомат, который реализует трейт `Future`. Продвигать этот автомат должен кто-то другой — *исполнитель*.
 
-### Three Key Properties of Rust Async
+### Три ключевых свойства асинхронности в Rust
 
 ```mermaid
 graph LR
     subgraph "C# / JS / Go"
-        EAGER["Eager Execution<br/>Task starts immediately"]
-        BUILTIN["Built-in Runtime<br/>Thread pool included"]
-        GC["GC-Managed<br/>No lifetime concerns"]
+        EAGER["Немедленный запуск<br/>Задача стартует сразу"]
+        BUILTIN["Встроенная среда<br/>Пул потоков включён"]
+        GC["Сборка мусора<br/>О времени жизни не думают"]
     end
 
-    subgraph "Rust (and Python*)"
-        LAZY["Lazy Execution<br/>Nothing happens until polled/awaited"]
-        BYOB["Bring Your Own Runtime<br/>You choose the executor"]
-        OWNED["Ownership Applies<br/>Lifetimes, Send, Sync matter"]
+    subgraph "Rust (и Python*)"
+        LAZY["Ленивое выполнение<br/>Ничего нет до опроса или await"]
+        BYOB["Своя среда исполнения<br/>Исполнитель на выбор"]
+        OWNED["Действует владение<br/>Важны времена жизни, Send, Sync"]
     end
 
-    EAGER -. "opposite" .-> LAZY
-    BUILTIN -. "opposite" .-> BYOB
-    GC -. "opposite" .-> OWNED
+    EAGER -. "противоположность" .-> LAZY
+    BUILTIN -. "противоположность" .-> BYOB
+    GC -. "противоположность" .-> OWNED
 
     style LAZY fill:#e8f5e8,color:#000
     style BYOB fill:#e8f5e8,color:#000
@@ -42,78 +42,79 @@ graph LR
     style GC fill:#e3f2fd,color:#000
 ```
 
-> \* Python coroutines are lazy like Rust futures — they don't execute until awaited or scheduled. However, Python still uses GC and has no ownership/lifetime concerns.
+> \* Корутины Python ленивы, как фьючеры Rust: они не выполняются до `await` или планирования. При этом Python применяет сборку мусора. Вопросы владения и времени жизни в Python не возникают.
 
-### No Built-In Runtime
+### Нет встроенной среды исполнения
 
 ```rust
-// This compiles but does NOTHING:
+// Код компилируется, но ничего не делает:
 async fn fetch_data() -> String {
     "hello".to_string()
 }
 
 fn main() {
-    let future = fetch_data(); // Creates the Future, but doesn't execute it
-    // future is just a struct sitting on the stack
-    // No output, no side effects, nothing happens
-    drop(future); // Silently dropped — work was never started
+    let future = fetch_data(); // Создаёт Future, но не выполняет его
+    // future — это структура в стеке
+    // Нет вывода, нет побочных эффектов, ничего не происходит
+    drop(future); // Уничтожается молча: работа не начиналась
 }
 ```
 
-Compare with C# where `Task` starts eagerly:
+Сравните с C#: там `Task` запускается сразу.
+
 ```csharp
-// C# — this immediately starts executing:
+// C# — выполнение начинается сразу:
 async Task<string> FetchData() => "hello";
 
-var task = FetchData(); // Already running!
-var result = await task; // Just waits for completion
+var task = FetchData(); // Уже выполняется!
+var result = await task; // Только ждёт завершения
 ```
 
-### Lazy Futures vs Eager Tasks
+### Ленивые фьючеры и нетерпеливые задачи
 
-This is the single most important mental shift:
+Это самое важное изменение в мышлении:
 
 | | C# / JavaScript | Python | Go | Rust |
 |---|---|---|---|---|
-| **Creation** | `Task` starts executing immediately | Coroutine is **lazy** — returns an object, doesn't run until awaited or scheduled | Goroutine starts immediately | `Future` does nothing until polled |
-| **Dropping** | Detached task continues running | Unawaited coroutine is garbage-collected (with a warning) | Goroutine runs until return | Dropping a Future cancels it |
-| **Runtime** | Built into the language/VM | `asyncio` event loop (must be explicitly started) | Built into the binary (M:N scheduler) | You choose (tokio, smol, etc.) |
-| **Scheduling** | Automatic (thread pool) | Event loop + `await` or `create_task()` | Automatic (GMP scheduler) | Explicit (`spawn`, `block_on`) |
-| **Cancellation** | `CancellationToken` (cooperative) | `Task.cancel()` (cooperative, raises `CancelledError`) | `context.Context` (cooperative) | Drop the future (immediate) |
+| **Создание** | `Task` начинает выполняться сразу | Корутина **ленива**: возвращает объект и не работает до `await` или планирования | Горутина стартует сразу | `Future` не делает ничего до опроса |
+| **Уничтожение** | Отделённая задача продолжает работу | Корутину без `await` собирает сборщик мусора, выдавая предупреждение | Горутина работает до возврата | Уничтожение `Future` отменяет его |
+| **Среда исполнения** | Встроена в язык или виртуальную машину | Цикл событий `asyncio`, его запускают явно | Встроена в двоичный файл, планировщик M:N | Выбор за вами: tokio, smol и другие |
+| **Планирование** | Автоматическое, через пул потоков | Цикл событий, `await` или `create_task()` | Автоматическое, планировщик GMP | Явное: `spawn`, `block_on` |
+| **Отмена** | `CancellationToken`, кооперативная | `Task.cancel()`, кооперативная, возбуждает `CancelledError` | `context.Context`, кооперативная | Уничтожение фьючера, немедленная |
 
 ```rust
-// To actually RUN a future, you need an executor:
+// Чтобы фьючер начал работать, нужен исполнитель:
 #[tokio::main]
 async fn main() {
-    let result = fetch_data().await; // NOW it executes
+    let result = fetch_data().await; // Теперь он выполняется
     println!("{result}");
 }
 ```
 
-### When to Use Async (and When Not To)
+### Когда асинхронность нужна, а когда нет
 
 ```mermaid
 graph TD
-    START["What kind of work?"]
+    START["Какая это работа?"]
 
-    IO["I/O-bound?<br/>(network, files, DB)"]
-    CPU["CPU-bound?<br/>(computation, parsing)"]
-    MANY["Many concurrent connections?<br/>(100+)"]
-    FEW["Few concurrent tasks?<br/>(<10)"]
+    IO["Ввод-вывод?<br/>(сеть, файлы, БД)"]
+    CPU["Вычисления?<br/>(счёт, разбор)"]
+    MANY["Много соединений?<br/>(100 и больше)"]
+    FEW["Мало задач?<br/>(меньше 10)"]
 
-    USE_ASYNC["✅ Use async/await"]
-    USE_THREADS["✅ Use std::thread or rayon"]
-    USE_SPAWN_BLOCKING["✅ Use spawn_blocking()"]
-    MAYBE_SYNC["Consider synchronous code<br/>(simpler, less overhead)"]
+    USE_ASYNC["✅ Применяйте async/await"]
+    USE_THREADS["✅ Применяйте std::thread или rayon"]
+    USE_SPAWN_BLOCKING["✅ Применяйте spawn_blocking()"]
+    MAYBE_SYNC["Рассмотрите синхронный код<br/>(проще, меньше накладных расходов)"]
 
-    START -->|Network, files, DB| IO
-    START -->|Computation| CPU
-    IO -->|Yes, many| MANY
-    IO -->|Just a few| FEW
+    START -->|Сеть, файлы, БД| IO
+    START -->|Вычисления| CPU
+    IO -->|Да, много| MANY
+    IO -->|Мало| FEW
     MANY --> USE_ASYNC
     FEW --> MAYBE_SYNC
-    CPU -->|Parallelize| USE_THREADS
-    CPU -->|Inside async context| USE_SPAWN_BLOCKING
+    CPU -->|Распараллелить| USE_THREADS
+    CPU -->|Внутри async-кода| USE_SPAWN_BLOCKING
 
     style USE_ASYNC fill:#c8e6c9,color:#000
     style USE_THREADS fill:#c8e6c9,color:#000
@@ -121,53 +122,51 @@ graph TD
     style MAYBE_SYNC fill:#fff3e0,color:#000
 ```
 
-**Rule of thumb**: Async is for I/O concurrency (doing many things at once while waiting), not CPU parallelism (making one thing faster). If you have 10,000 network connections, async shines. If you're crunching numbers, use `rayon` or OS threads.
+**Практическое правило:** асинхронность нужна для одновременной работы с вводом-выводом. Много операций ждут данных в одно и то же время. Для ускорения вычислений асинхронность не применяют. Если у вас 10 000 сетевых соединений, асинхронность даёт выигрыш. Если вы считаете числа, применяйте `rayon` или потоки операционной системы.
 
-### When Async Can Be *Slower*
+### Когда асинхронность *медленнее*
 
-Async isn't free. For low-concurrency workloads, synchronous code can outperform async:
+Асинхронность не бесплатна. При малой нагрузке синхронный код может работать быстрее.
 
-| Cost | Why |
+| Издержка | Причина |
 |------|-----|
-| **State machine overhead** | Each `.await` adds an enum variant; deeply nested futures produce large, complex state machines |
-| **Dynamic dispatch** | `Box<dyn Future>` adds indirection and kills inlining |
-| **Context switching** | Cooperative scheduling still has cost — the executor must manage a task queue, wakers, and I/O registrations |
-| **Compile time** | Async code generates more complex types, slowing down compilation |
-| **Debuggability** | Stack traces through state machines are harder to read (see Ch. 12) |
+| **Накладные расходы автомата** | Каждый `.await` добавляет вариант перечисления. Глубоко вложенные фьючеры дают большие и сложные автоматы |
+| **Динамическая диспетчеризация** | `Box<dyn Future>` добавляет косвенный вызов и мешает встраиванию |
+| **Переключение контекста** | Кооперативное планирование тоже стоит времени. Исполнитель ведёт очередь задач, хранит `Waker` и регистрации ввода-вывода |
+| **Время компиляции** | Асинхронный код порождает более сложные типы и замедляет компиляцию |
+| **Отладка** | Трассировки стека через конечные автоматы читать труднее, см. главу 12 |
 
-**Benchmarking guidance**: If fewer than ~10 concurrent I/O operations, profile before committing to async. A simple `std::thread::spawn` per connection scales fine to hundreds of threads on modern Linux.
+**Как выбрать:** при меньше чем 10 одновременных операциях ввода-вывода сначала измерьте быстродействие. Простой `std::thread::spawn` на каждое соединение выдерживает сотни потоков в современном Linux.
 
-### Exercise: When Would You Use Async?
-
-<details>
-<summary>🏋️ Exercise (click to expand)</summary>
-
-For each scenario, decide whether async is appropriate and explain why:
-
-1. A web server handling 10,000 concurrent WebSocket connections
-2. A CLI tool that compresses a single large file
-3. A service that queries 5 different databases and merges results
-4. A game engine running a physics simulation at 60 FPS
+### Упражнение: когда нужна асинхронность?
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🏋️ Упражнение (нажмите, чтобы раскрыть)</summary>
 
-1. **Async** — I/O-bound with massive concurrency. Each connection spends most time waiting for data. Threads would require 10K stacks.
-2. **Sync/threads** — CPU-bound, single task. Async adds overhead with no benefit. Use `rayon` for parallel compression.
-3. **Async** — Five concurrent I/O waits. `tokio::join!` runs all five queries simultaneously.
-4. **Sync/threads** — CPU-bound, latency-sensitive. Async's cooperative scheduling could introduce frame jitter.
+Для каждого сценария решите, нужна ли асинхронность, и объясните решение.
+
+1. Веб-сервер держит 10 000 одновременных соединений WebSocket.
+2. Утилита командной строки сжимает один большой файл.
+3. Сервис опрашивает 5 разных баз данных и объединяет результаты.
+4. Игровой движок считает физику с частотой 60 кадров в секунду.
+
+<details>
+<summary>🔑 Решение</summary>
+
+1. **Асинхронность.** Работа ограничена вводом-выводом, соединений много. Каждое соединение почти всё время ждёт данные. Для потоков понадобились бы 10 000 стеков.
+2. **Синхронный код или потоки.** Работа ограничена процессором, задача одна. Асинхронность добавит накладные расходы без пользы. Для параллельного сжатия примените `rayon`.
+3. **Асинхронность.** Пять одновременных ожиданий ввода-вывода. `tokio::join!` запустит все пять запросов сразу.
+4. **Синхронный код или потоки.** Работа ограничена процессором, задержки критичны. Кооперативное планирование может дать дрожание кадров.
 
 </details>
 </details>
 
-> **Key Takeaways — Why Async is Different**
-> - Rust futures are **lazy** — they do nothing until polled by an executor
-> - There is **no built-in runtime** — you choose (or build) your own
-> - Async is a **zero-cost compilation strategy** that produces state machines
-> - Async shines for **I/O-bound concurrency**; for CPU-bound work, use threads or rayon
+> **Главное — почему асинхронность в Rust особенная**
+> - Фьючеры Rust **ленивы**: они не делают ничего до опроса исполнителем
+> - Встроенной среды исполнения **нет**. Вы выбираете или пишете свою
+> - Асинхронность — **стратегия компиляции без накладных расходов**. Она порождает конечные автоматы
+> - Асинхронность выигрывает при **одновременной работе с вводом-выводом**. Для вычислений применяйте потоки или `rayon`
 
-> **See also:** [Ch 2 — The Future Trait](ch02-the-future-trait.md) for the trait that makes this all work, [Ch 7 — Executors and Runtimes](ch07-executors-and-runtimes.md) for choosing your runtime
+> **См. также:** [глава 2 — трейт Future](ch02-the-future-trait.md) объясняет трейт, на котором всё держится. [Глава 7 — исполнители и среды исполнения](ch07-executors-and-runtimes.md) помогает выбрать среду.
 
 ***
-
-

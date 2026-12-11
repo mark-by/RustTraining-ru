@@ -1,15 +1,18 @@
-# Const Fn — Compile-Time Correctness Proofs 🟠
+# Const fn: доказательства корректности при компиляции 🟠
 
-> **What you'll learn:** How `const fn` and `assert!` turn the compiler into a proof engine — verifying SRAM memory maps, register layouts, protocol frames, bitfield masks, clock trees, and lookup tables at compile time with zero runtime cost.
+> **Что вы изучите:** как `const fn` и `assert!` превращают компилятор в средство доказательства. Он проверяет карты памяти SRAM, расположение регистров, кадры протоколов, маски битовых полей, деревья тактирования и таблицы поиска при компиляции, без затрат при работе.
 >
-> **Cross-references:** [ch04](ch04-capability-tokens-zero-cost-proof-of-aut.md) (capability tokens), [ch06](ch06-dimensional-analysis-making-the-compiler.md) (dimensional analysis), [ch09](ch09-phantom-types-for-resource-tracking.md) (phantom types)
+> **Связанные главы:** [глава 4](ch04-capability-tokens-zero-cost-proof-of-aut.md) о токенах полномочий, [глава 6](ch06-dimensional-analysis-making-the-compiler.md) об анализе размерностей, [глава 9](ch09-phantom-types-for-resource-tracking.md) о фантомных типах
 
-## The Problem: Memory Maps That Lie
+## Проблема: карты памяти, которые лгут
 
-In embedded and systems programming, memory maps are the foundation of everything — they define where bootloaders, firmware, data sections, and stacks live. Get a boundary wrong, and two subsystems silently corrupt each other. In C, these maps are typically `#define` constants with no structural relationship:
+В программировании встроенных систем карты памяти лежат в основе всего: они задают, где
+живут загрузчик, прошивка, разделы данных и стек. Ошибка в границе приводит к тому, что
+две подсистемы молча портят друг друга. В C такие карты обычно задают константами
+`#define`, между которыми нет структурной связи:
 
 ```c
-/* STM32F4 SRAM layout — 256 KB at 0x20000000 */
+/* Карта SRAM STM32F4: 256 КБ по адресу 0x20000000 */
 #define SRAM_BASE       0x20000000
 #define SRAM_SIZE       (256 * 1024)
 
@@ -20,19 +23,25 @@ In embedded and systems programming, memory maps are the foundation of everythin
 #define FW_SIZE         (128 * 1024)
 
 #define DATA_BASE       0x20024000
-#define DATA_SIZE       (80 * 1024)     /* Someone bumped this from 64K to 80K */
+#define DATA_SIZE       (80 * 1024)     /* Кто-то поднял с 64 КБ до 80 КБ */
 
 #define STACK_BASE      0x20038000
-#define STACK_SIZE      (48 * 1024)     /* 0x20038000 + 48K = 0x20044000 — past SRAM end! */
+#define STACK_SIZE      (48 * 1024)     /* 0x20038000 + 48 КБ = 0x20044000, за концом SRAM! */
 ```
 
-The bug: `16 + 128 + 80 + 48 = 272 KB`, but SRAM is only 256 KB. The stack extends 16 KB past the end of physical memory. No compiler warning, no linker error, no runtime check — just silent corruption when the stack grows into unmapped space.
+Ошибка: `16 + 128 + 80 + 48 = 272` КБ, а в SRAM только 256 КБ. Стек выходит за конец
+физической памяти на 16 КБ. Ни предупреждения компилятора, ни ошибки компоновки,
+ни проверки при работе: только молчаливая порча, когда стек дорастает до
+неотображённого пространства.
 
-**Every failure mode is discovered after deployment** — potentially as a mysterious crash that only happens under heavy stack usage, weeks after the data section was resized.
+**Все такие отказы обнаруживаются после выпуска**. Часто это загадочное падение
+под большой нагрузкой на стек через недели после изменения размера раздела данных.
 
-## Const Fn: Turning the Compiler into a Proof Engine
+## Const fn: компилятор как средство доказательства
 
-Rust's `const fn` functions can run at compile time. When a `const fn` panics during compile-time evaluation, the panic becomes a **compile error**. Combined with `assert!`, this turns the compiler into a theorem prover for your invariants:
+Функции `const fn` в Rust могут выполняться при компиляции. Если такая функция
+паникует при вычислении константы, паника становится **ошибкой компиляции**.
+Вместе с `assert!` это превращает компилятор в средство доказательства ваших инвариантов:
 
 ```rust
 pub const fn checked_add(a: u32, b: u32) -> u32 {
@@ -41,10 +50,10 @@ pub const fn checked_add(a: u32, b: u32) -> u32 {
     sum as u32
 }
 
-// ✅ Compiles — 100 + 200 fits in u32
+// ✅ Компилируется: 100 + 200 помещается в u32
 const X: u32 = checked_add(100, 200);
 
-// ❌ Compile error: "overflow"
+// ❌ Ошибка компиляции: "overflow"
 // const Y: u32 = checked_add(u32::MAX, 1);
 
 fn main() {
@@ -52,13 +61,17 @@ fn main() {
 }
 ```
 
-> **The key insight:** `const fn` + `assert!` = a proof obligation. Each assertion is a theorem that the compiler must verify. If the proof fails, the program does not compile. No test suite needed, no code review catch — the compiler itself is the auditor.
+> **Главная мысль:** `const fn` и `assert!` дают обязательство доказательства.
+> Каждое утверждение — теорема, которую компилятор обязан проверить. Если
+> доказательство не проходит, программа не компилируется. Набор тестов не нужен,
+> рецензент не нужен: проверяет сам компилятор.
 
-## Building a Verified SRAM Memory Map
+## Проверенная карта памяти SRAM
 
-### The Region Type
+### Тип области
 
-A `Region` represents a contiguous block of memory. Its constructor is a `const fn` that enforces basic validity:
+`Region` описывает непрерывный блок памяти. Его конструктор — `const fn`,
+проверяющий базовую корректность:
 
 ```rust
 #[derive(Debug, Clone, Copy)]
@@ -68,7 +81,7 @@ pub struct Region {
 }
 
 impl Region {
-    /// Create a region. Panics at compile time if invariants fail.
+    /// Создаёт область. Паникует при компиляции, если инварианты нарушены.
     pub const fn new(base: u32, size: u32) -> Self {
         assert!(size > 0, "region size must be non-zero");
         assert!(
@@ -82,23 +95,23 @@ impl Region {
         self.base + self.size
     }
 
-    /// True if `inner` fits entirely within `self`.
+    /// Истина, если `inner` целиком помещается в `self`.
     pub const fn contains(&self, inner: &Region) -> bool {
         inner.base >= self.base && inner.end() <= self.end()
     }
 
-    /// True if two regions share any addresses.
+    /// Истина, если области имеют общие адреса.
     pub const fn overlaps(&self, other: &Region) -> bool {
         self.base < other.end() && other.base < self.end()
     }
 
-    /// True if `addr` falls within this region.
+    /// Истина, если `addr` попадает в эту область.
     pub const fn contains_addr(&self, addr: u32) -> bool {
         addr >= self.base && addr < self.end()
     }
 }
 
-// Every Region is born valid — you cannot construct an invalid one
+// Любая Region создаётся корректной: некорректную построить нельзя
 const R: Region = Region::new(0x2000_0000, 1024);
 
 fn main() {
@@ -106,9 +119,10 @@ fn main() {
 }
 ```
 
-### The Verified Memory Map
+### Проверенная карта памяти
 
-Now we compose regions into a full SRAM map. The constructor proves six overlap-freedom invariants and four containment invariants — all at compile time:
+Теперь соберём области в полную карту SRAM. Конструктор доказывает шесть инвариантов
+непересечения и четыре инварианта вложенности, всё при компиляции:
 
 ```rust
 # #[derive(Debug, Clone, Copy)]
@@ -143,13 +157,13 @@ impl SramMap {
         data: Region,
         stack: Region,
     ) -> Self {
-        // ── Containment: every sub-region fits within total SRAM ──
+        // ── Вложенность: каждая подобласть помещается в общую SRAM ──
         assert!(total.contains(&bootloader), "bootloader exceeds SRAM");
         assert!(total.contains(&firmware),   "firmware exceeds SRAM");
         assert!(total.contains(&data),       "data section exceeds SRAM");
         assert!(total.contains(&stack),      "stack exceeds SRAM");
 
-        // ── Overlap freedom: no pair of sub-regions shares an address ──
+        // ── Непересечение: никакая пара подобластей не делит адрес ──
         assert!(!bootloader.overlaps(&firmware), "bootloader/firmware overlap");
         assert!(!bootloader.overlaps(&data),     "bootloader/data overlap");
         assert!(!bootloader.overlaps(&stack),    "bootloader/stack overlap");
@@ -161,13 +175,13 @@ impl SramMap {
     }
 }
 
-// ✅ All 10 invariants verified at compile time — zero runtime cost
+// ✅ Все 10 инвариантов проверены при компиляции, без затрат при работе
 const SRAM: SramMap = SramMap::verified(
-    Region::new(0x2000_0000, 256 * 1024),   // 256 KB total SRAM
-    Region::new(0x2000_0000,  16 * 1024),   // bootloader: 16 KB
-    Region::new(0x2000_4000, 128 * 1024),   // firmware:  128 KB
-    Region::new(0x2002_4000,  64 * 1024),   // data:       64 KB
-    Region::new(0x2003_4000,  48 * 1024),   // stack:      48 KB
+    Region::new(0x2000_0000, 256 * 1024),   // всего SRAM 256 КБ
+    Region::new(0x2000_0000,  16 * 1024),   // загрузчик: 16 КБ
+    Region::new(0x2000_4000, 128 * 1024),   // прошивка: 128 КБ
+    Region::new(0x2002_4000,  64 * 1024),   // данные:    64 КБ
+    Region::new(0x2003_4000,  48 * 1024),   // стек:      48 КБ
 );
 
 fn main() {
@@ -179,24 +193,25 @@ fn main() {
 }
 ```
 
-Ten compile-time checks, zero runtime instructions. The binary contains only the verified constants.
+Десять проверок при компиляции, ноль инструкций при работе. В файле остаются только
+проверенные константы.
 
-### Breaking the Map
+### Как сломать карту
 
-Suppose someone increases the data section from 64 KB to 80 KB without adjusting anything else:
+Предположим, кто-то увеличил раздел данных с 64 КБ до 80 КБ и не поправил остальное:
 
 ```rust,ignore
-// ❌ Does not compile
+// ❌ Не компилируется
 const BAD_SRAM: SramMap = SramMap::verified(
     Region::new(0x2000_0000, 256 * 1024),
     Region::new(0x2000_0000,  16 * 1024),
     Region::new(0x2000_4000, 128 * 1024),
-    Region::new(0x2002_4000,  80 * 1024),   // 80 KB — 16 KB too large
-    Region::new(0x2003_8000,  48 * 1024),   // stack pushed past SRAM end
+    Region::new(0x2002_4000,  80 * 1024),   // 80 КБ: на 16 КБ больше
+    Region::new(0x2003_8000,  48 * 1024),   // стек сдвинут за конец SRAM
 );
 ```
 
-The compiler reports:
+Компилятор сообщит:
 
 ```text
 error[E0080]: evaluation of constant value failed
@@ -207,11 +222,16 @@ error[E0080]: evaluation of constant value failed
    |         the evaluated program panicked at 'stack exceeds SRAM'
 ```
 
-> **The bug that would have been a mysterious field failure is now a compile error.** No unit test needed, no code review catch — the compiler proves it impossible. Compare this to C, where the same bug would ship silently and surface as a stack corruption months later in the field.
+> **Ошибка, которая стала бы загадочным отказом в эксплуатации, теперь ошибка
+> компиляции.** Модульный тест не нужен, рецензент не нужен: компилятор доказывает
+> невозможность. Сравните с C: та же ошибка уходит в выпуск молча и всплывает
+> порчей стека через месяцы.
 
-## Layering Access Control with Phantom Types
+## Управление доступом фантомными типами
 
-Combine `const fn` verification with phantom-typed access permissions ([ch09](ch09-phantom-types-for-resource-tracking.md)) to enforce read/write constraints at the type level:
+Соедините проверку `const fn` с правами доступа на фантомных типах
+([глава 9](ch09-phantom-types-for-resource-tracking.md)), чтобы ограничить чтение
+и запись на уровне типов:
 
 ```rust
 use std::marker::PhantomData;
@@ -232,36 +252,40 @@ impl<A> TypedRegion<A> {
     }
 }
 
-// Read is available for any access level
+// Чтение доступно при любом уровне доступа
 fn read_word<A>(region: &TypedRegion<A>, offset: u32) -> u32 {
     assert!(offset + 4 <= region.size, "read out of bounds");
-    // In real firmware: unsafe { core::ptr::read_volatile((region.base + offset) as *const u32) }
-    0 // stub
+    // В настоящей прошивке:
+    // unsafe { core::ptr::read_volatile((region.base + offset) as *const u32) }
+    0 // заглушка
 }
 
-// Write requires ReadWrite — the function signature enforces it
+// Запись требует ReadWrite: сигнатура функции это и обеспечивает
 fn write_word(region: &TypedRegion<ReadWrite>, offset: u32, value: u32) {
     assert!(offset + 4 <= region.size, "write out of bounds");
-    // In real firmware: unsafe { core::ptr::write_volatile(...) }
-    let _ = value; // stub
+    // В настоящей прошивке: unsafe { core::ptr::write_volatile(...) }
+    let _ = value; // заглушка
 }
 
 const BOOTLOADER: TypedRegion<ReadOnly>  = TypedRegion::new(0x2000_0000, 16 * 1024);
 const DATA:       TypedRegion<ReadWrite> = TypedRegion::new(0x2002_4000, 64 * 1024);
 
 fn main() {
-    read_word(&BOOTLOADER, 0);      // ✅ read from read-only region
-    read_word(&DATA, 0);            // ✅ read from read-write region
-    write_word(&DATA, 0, 42);       // ✅ write to read-write region
-    // write_word(&BOOTLOADER, 0, 42); // ❌ Compile error: expected ReadWrite, found ReadOnly
+    read_word(&BOOTLOADER, 0);      // ✅ чтение области только для чтения
+    read_word(&DATA, 0);            // ✅ чтение области чтения и записи
+    write_word(&DATA, 0, 42);       // ✅ запись в область чтения и записи
+    // write_word(&BOOTLOADER, 0, 42); // ❌ Ошибка: нужен ReadWrite, получен ReadOnly
 }
 ```
 
-The bootloader region is physically writeable (it's SRAM), but the type system prevents accidental writes. This distinction between **hardware capability** and **software permission** is exactly what correct-by-construction means.
+Область загрузчика физически доступна для записи, это обычная SRAM, но система типов
+не даёт записать в неё случайно. Различие между **возможностью оборудования** и
+**разрешением программы** и есть correct-by-construction.
 
-## Pointer Provenance: Proving Addresses Belong to Regions
+## Провенанс указателя: доказательство принадлежности области
 
-Taking it further, we can create verified addresses — values that are statically proven to lie within a specific region:
+Дальше можно создавать проверенные адреса: значения, статически доказанные как
+принадлежащие конкретной области:
 
 ```rust
 # #[derive(Debug, Clone, Copy)]
@@ -277,13 +301,13 @@ Taking it further, we can create verified addresses — values that are statical
 #         addr >= self.base && addr < self.end()
 #     }
 # }
-/// An address proven at compile time to lie within a Region.
+/// Адрес, доказанный при компиляции как лежащий внутри области.
 pub struct VerifiedAddr {
-    addr: u32, // private — can only be created through the checked constructor
+    addr: u32, // закрытое поле: создать можно только проверенным конструктором
 }
 
 impl VerifiedAddr {
-    /// Panics at compile time if `addr` is outside `region`.
+    /// Паникует при компиляции, если `addr` вне `region`.
     pub const fn new(region: &Region, addr: u32) -> Self {
         assert!(region.contains_addr(addr), "address outside region");
         Self { addr }
@@ -296,11 +320,11 @@ impl VerifiedAddr {
 
 const DATA: Region = Region::new(0x2002_4000, 64 * 1024);
 
-// ✅ Proven at compile time to be inside the data region
+// ✅ При компиляции доказано, что адрес внутри области данных
 const STATUS_WORD: VerifiedAddr = VerifiedAddr::new(&DATA, 0x2002_4000);
 const CONFIG_WORD: VerifiedAddr = VerifiedAddr::new(&DATA, 0x2002_5000);
 
-// ❌ Would not compile: address is in the bootloader region, not data
+// ❌ Не скомпилируется: адрес в области загрузчика, а не данных
 // const BAD_ADDR: VerifiedAddr = VerifiedAddr::new(&DATA, 0x2000_0000);
 
 fn main() {
@@ -309,27 +333,32 @@ fn main() {
 }
 ```
 
-**Provenance established at compile time** — no runtime bounds check needed when accessing these addresses. The constructor is private, so a `VerifiedAddr` can only exist if the compiler has proven it valid.
+**Провенанс устанавливается при компиляции**: проверка границ при работе не нужна.
+Конструктор закрыт, поэтому `VerifiedAddr` существует только если компилятор доказал
+его корректность.
 
-## Beyond Memory Maps
+## За пределами карт памяти
 
-The `const fn` proof pattern applies wherever you have **compile-time-known values with structural invariants**. The SRAM map above proved *inter-region* properties (containment, non-overlap). The same technique scales to increasingly fine-grained domains:
+Приём доказательства через `const fn` работает везде, где есть **значения, известные
+при компиляции, со структурными инвариантами**. Карта SRAM выше доказывала свойства
+*между областями*: вложенность и непересечение. Тот же приём масштабируется на всё более
+мелкие домены:
 
 ```mermaid
 flowchart TD
-    subgraph coarse["Coarse-Grained"]
-        MEM["Memory Maps<br/>regions don't overlap"]
-        REG["Register Maps<br/>offsets are aligned & disjoint"]
+    subgraph coarse["Крупный уровень"]
+        MEM["Карты памяти<br/>области не пересекаются"]
+        REG["Карты регистров<br/>смещения выровнены и не пересекаются"]
     end
 
-    subgraph fine["Fine-Grained"]
-        BIT["Bitfield Layouts<br/>masks are disjoint within a register"]
-        FRAME["Protocol Frames<br/>fields are contiguous, total ≤ max"]
+    subgraph fine["Мелкий уровень"]
+        BIT["Битовые поля<br/>маски не пересекаются внутри регистра"]
+        FRAME["Кадры протоколов<br/>поля идут подряд, сумма не больше предела"]
     end
 
-    subgraph derived["Derived-Value Chains"]
-        PLL["Clock Trees / PLL<br/>each intermediate freq in range"]
-        LUT["Lookup Tables<br/>computed & verified at compile time"]
+    subgraph derived["Цепочки производных значений"]
+        PLL["Деревья тактирования и ФАПЧ<br/>каждая промежуточная частота в допуске"]
+        LUT["Таблицы поиска<br/>вычислены и проверены при компиляции"]
     end
 
     MEM --> REG --> BIT
@@ -345,11 +374,13 @@ flowchart TD
     style LUT fill:#fff3e0,color:#000
 ```
 
-Each subsection below follows the same pattern: define a type with a `const fn` constructor that encodes the invariants, then use `const _: () = { ... }` or a `const` binding to trigger verification.
+Каждый раздел ниже следует одному образцу: тип с конструктором `const fn`, кодирующим
+инварианты, и проверка через `const _: () = { ... }` или привязку `const`.
 
-### Register Maps
+### Карты регистров
 
-Hardware register blocks have fixed offsets and widths. A misaligned or overlapping register definition is always a bug:
+Блоки регистров оборудования имеют фиксированные смещения и ширину. Неверное
+выравнивание или пересечение регистров всегда ошибка:
 
 ```rust
 #[derive(Debug, Clone, Copy)]
@@ -377,13 +408,13 @@ const fn disjoint(a: &Register, b: &Register) -> bool {
     a.end() <= b.offset || b.end() <= a.offset
 }
 
-// UART peripheral registers
+// Регистры периферии UART
 const DATA:   Register = Register::new(0x00, 4);
 const STATUS: Register = Register::new(0x04, 4);
 const CTRL:   Register = Register::new(0x08, 4);
 const BAUD:   Register = Register::new(0x0C, 4);
 
-// Compile-time proof: no register overlaps another
+// Доказательство при компиляции: регистры не пересекаются
 const _: () = {
     assert!(disjoint(&DATA,   &STATUS));
     assert!(disjoint(&DATA,   &CTRL));
@@ -399,25 +430,31 @@ fn main() {
 }
 ```
 
-Note the `const _: () = { ... };` idiom — an unnamed constant whose only purpose is to run compile-time assertions. If any assertion fails, the constant can't be evaluated and compilation stops.
+Обратите внимание на идиому `const _: () = { ... };`: безымянная константа, единственная
+цель которой — выполнить проверки при компиляции. Если хоть одно утверждение не пройдёт,
+константу не вычислить и компиляция остановится.
 
-#### Mini-Exercise: SPI Register Bank
+#### Малое упражнение: блок регистров SPI
 
-Given these SPI controller registers, add const fn assertions proving:
-1. Every register is naturally aligned (offset % width == 0)
-2. No two registers overlap
-3. All registers fit within a 64-byte register block
+Даны регистры контроллера SPI. Добавьте утверждения `const fn`, доказывающие:
+1. Каждый регистр выровнен естественно: `offset % width == 0`
+2. Никакие два регистра не пересекаются
+3. Все регистры помещаются в блок из 64 байт
 
 <details>
-<summary>Hint</summary>
+<summary>Подсказка</summary>
 
-Reuse the `Register` and `disjoint` functions from the UART example above. Define three or four `const Register` values (e.g., `CTRL` at offset 0x00 width 4, `STATUS` at 0x04 width 4, `TX_DATA` at 0x08 width 1, `RX_DATA` at 0x0C width 1) and assert the three properties.
+Повторите функции `Register` и `disjoint` из примера UART выше. Задайте три или четыре
+значения `const Register`. Например, `CTRL` по смещению 0x00 шириной 4 и `STATUS` по 0x04
+шириной 4. Добавьте `TX_DATA` по 0x08 шириной 1 и `RX_DATA` по 0x0C шириной 1. Докажите три
+свойства.
 
 </details>
 
-### Protocol Frame Layouts
+### Раскладка кадров протокола
 
-Network or bus protocol frames have fields at specific offsets. The `then()` method makes contiguity structural — gaps and overlaps are impossible by construction:
+У кадров сетевых и шинных протоколов поля стоят по заданным смещениям. Метод `then()`
+делает непрерывность структурной: пропуски и наложения невозможны по построению:
 
 ```rust
 #[derive(Debug, Clone, Copy)]
@@ -436,7 +473,7 @@ impl Field {
         self.offset + self.size
     }
 
-    /// Create the next field immediately after this one.
+    /// Создаёт следующее поле сразу за этим.
     pub const fn then(&self, size: usize) -> Field {
         Field::new(self.end(), size)
     }
@@ -449,7 +486,7 @@ const SEQ_NUM: Field = HEADER.then(2);
 const PAYLOAD: Field = SEQ_NUM.then(246);
 const CRC:     Field = PAYLOAD.then(4);
 
-// Compile-time proof: frame fits within maximum size
+// Доказательство при компиляции: кадр помещается в максимальный размер
 const _: () = assert!(CRC.end() <= MAX_FRAME, "frame exceeds maximum size");
 
 fn main() {
@@ -461,30 +498,38 @@ fn main() {
 }
 ```
 
-Fields are contiguous by construction — each starts exactly where the previous one ends. The final assertion proves the frame fits within the protocol's maximum size.
+Поля идут подряд по построению: каждое начинается там, где закончилось предыдущее.
+Последнее утверждение доказывает, что кадр помещается в максимальный размер протокола.
 
-### Inline Const Blocks for Generic Validation
+### Встроенные блоки const для проверки обобщённых параметров
 
-Since Rust 1.79, `const { ... }` blocks let you validate const generic parameters at the point of use — perfect for DMA buffer size constraints or alignment requirements:
+Начиная с Rust 1.79 блоки `const { ... }` проверяют константные обобщённые параметры
+в месте применения. Это удобно для ограничений на размер буфера DMA и требований
+выравнивания:
 
 ```rust,ignore
 fn dma_transfer<const N: usize>(buf: &[u8; N]) {
     const { assert!(N % 4 == 0, "DMA buffer must be 4-byte aligned in size") };
     const { assert!(N <= 65536, "DMA transfer exceeds maximum size") };
-    // ... initiate transfer ...
+    // ... запускаем передачу ...
 }
 
-dma_transfer(&[0u8; 1024]);   // ✅ 1024 is divisible by 4 and ≤ 65536
-// dma_transfer(&[0u8; 1023]); // ❌ Compile error: not 4-byte aligned
+dma_transfer(&[0u8; 1024]);   // ✅ 1024 делится на 4 и не больше 65536
+// dma_transfer(&[0u8; 1023]); // ❌ Ошибка компиляции: размер не кратен 4
 ```
 
-The assertions are evaluated when the function is monomorphized — each call site with a different `N` gets its own compile-time check.
+Утверждения вычисляются при мономорфизации функции: каждое место вызова со своим `N`
+получает собственную проверку при компиляции.
 
-### Bitfield Layouts Within a Register
+### Битовые поля внутри регистра
 
-Register maps prove that registers don't *overlap each other* — but what about the **bits within a single register**? Control registers pack multiple fields into one word. If two fields share a bit position, reads and writes silently corrupt each other. In C, this is typically caught (or not) by manual review of mask constants.
+Карты регистров доказывают, что регистры не пересекаются **друг с другом**. А что с битами
+**внутри одного регистра**? В управляющих регистрах несколько полей упакованы в одно слово.
+Если два поля занимают одну позицию, чтение и запись молча портят друг друга. В C это
+обычно ловит или не ловит ручная проверка констант масок.
 
-A `const fn` can prove that every field's mask/shift pair is disjoint from every other field in the same register:
+`const fn` может доказать, что пара маски и сдвига каждого поля не пересекается с остальными
+полями того же регистра:
 
 ```rust
 #[derive(Debug, Clone, Copy)]
@@ -497,7 +542,7 @@ impl BitField {
     pub const fn new(shift: u8, width: u8) -> Self {
         assert!(width > 0, "bit field width must be non-zero");
         assert!(shift as u32 + width as u32 <= 32, "bit field exceeds 32-bit register");
-        // Build mask: `width` ones starting at bit `shift`
+        // Строим маску: `width` единиц начиная с бита `shift`
         let mask = ((1u64 << width as u64) - 1) as u32;
         Self { mask: mask << shift as u32, shift }
     }
@@ -516,13 +561,13 @@ const fn fields_disjoint(a: &BitField, b: &BitField) -> bool {
     a.positioned_mask() & b.positioned_mask() == 0
 }
 
-// SPI Control Register fields: enable[0], mode[1:2], clock_div[4:7], irq_en[8]
-const SPI_EN:     BitField = BitField::new(0, 1);   // bit 0
-const SPI_MODE:   BitField = BitField::new(1, 2);   // bits 1–2
-const SPI_CLKDIV: BitField = BitField::new(4, 4);   // bits 4–7
-const SPI_IRQ:    BitField = BitField::new(8, 1);   // bit 8
+// Поля управляющего регистра SPI: enable[0], mode[1:2], clock_div[4:7], irq_en[8]
+const SPI_EN:     BitField = BitField::new(0, 1);   // бит 0
+const SPI_MODE:   BitField = BitField::new(1, 2);   // биты 1–2
+const SPI_CLKDIV: BitField = BitField::new(4, 4);   // биты 4–7
+const SPI_IRQ:    BitField = BitField::new(8, 1);   // бит 8
 
-// Compile-time proof: no field shares a bit position
+// Доказательство при компиляции: поля не делят позиции битов
 const _: () = {
     assert!(fields_disjoint(&SPI_EN,   &SPI_MODE));
     assert!(fields_disjoint(&SPI_EN,   &SPI_CLKDIV));
@@ -541,38 +586,44 @@ fn main() {
 }
 ```
 
-This complements the register map pattern above — register maps prove *inter-register* disjointness while bitfield layouts prove *intra-register* disjointness. Together they provide full coverage from the register block down to individual bits.
+Это дополняет приём карт регистров: карты доказывают непересечение *между регистрами*,
+а битовые поля — *внутри регистра*. Вместе они покрывают всё от блока регистров
+до отдельных битов.
 
-### Clock Tree / PLL Configuration
+### Дерево тактирования и настройка ФАПЧ
 
-Microcontrollers derive peripheral clocks through multiplier/divider chains. A PLL produces `f_vco = f_in × N / M`, and the VCO frequency must stay within a hardware-specified range. Get any parameter wrong for a specific board, and the chip outputs garbage clocks or refuses to lock. These constraints are perfect for `const fn`:
+Микроконтроллеры получают частоты периферии через цепочки умножителей и делителей.
+ФАПЧ даёт `f_vco = f_in × N / M`, и частота генератора, управляемого напряжением (ГУН),
+обязана оставаться в диапазоне, заданном оборудованием. Ошибка в любом параметре
+для конкретной платы даёт мусорные тактовые сигналы или отказ захвата. Эти ограничения
+идеальны для `const fn`:
 
 ```rust
 #[derive(Debug, Clone, Copy)]
 pub struct PllConfig {
-    pub input_khz: u32,     // external oscillator
-    pub m: u32,             // input divider
-    pub n: u32,             // VCO multiplier
-    pub p: u32,             // system clock divider
+    pub input_khz: u32,     // внешний генератор
+    pub m: u32,             // делитель входа
+    pub n: u32,             // умножитель ГУН
+    pub p: u32,             // делитель системной частоты
 }
 
 impl PllConfig {
     pub const fn verified(input_khz: u32, m: u32, n: u32, p: u32) -> Self {
-        // Input divider produces the PLL input frequency
+        // Делитель входа даёт частоту на входе ФАПЧ
         let pll_input = input_khz / m;
         assert!(pll_input >= 1_000 && pll_input <= 2_000,
             "PLL input must be 1–2 MHz");
 
-        // VCO frequency must be within hardware limits
+        // Частота ГУН должна быть в пределах оборудования
         let vco = pll_input as u64 * n as u64;
         assert!(vco >= 192_000 && vco <= 432_000,
             "VCO must be 192–432 MHz");
 
-        // System clock divider must be even (hardware constraint)
+        // Делитель системной частоты должен быть чётным (ограничение оборудования)
         assert!(p == 2 || p == 4 || p == 6 || p == 8,
             "P must be 2, 4, 6, or 8");
 
-        // Final system clock
+        // Итоговая системная частота
         let sysclk = vco / p as u64;
         assert!(sysclk <= 168_000,
             "system clock exceeds 168 MHz maximum");
@@ -589,10 +640,10 @@ impl PllConfig {
     }
 }
 
-// STM32F4 with 8 MHz HSE crystal → 168 MHz system clock
+// STM32F4 с кварцем HSE 8 МГц даёт системную частоту 168 МГц
 const PLL: PllConfig = PllConfig::verified(8_000, 8, 336, 2);
 
-// ❌ Would not compile: VCO = 480 MHz exceeds 432 MHz limit
+// ❌ Не скомпилируется: ГУН на 480 МГц выходит за предел 432 МГц
 // const BAD: PllConfig = PllConfig::verified(8_000, 8, 480, 2);
 
 fn main() {
@@ -601,7 +652,7 @@ fn main() {
 }
 ```
 
-Uncommenting the `BAD` constant produces a compile-time error that pinpoints the violated constraint:
+Если раскомментировать константу `BAD`, ошибка компиляции покажет нарушенное ограничение:
 
 ```text
 error[E0080]: evaluation of constant value failed
@@ -612,15 +663,26 @@ error[E0080]: evaluation of constant value failed
    |         the evaluated program panicked at 'VCO must be 192–432 MHz'
 ```
 
-The compiler catches the constraint violation in the *middle* of the derivation chain — not at the end. If you had instead violated the system clock limit (`sysclk > 168 MHz`), the error message would point to that assertion instead.
+Компилятор ловит нарушение в **середине** цепочки вычислений, а не в конце. Если бы
+нарушился предел системной частоты, `sysclk > 168 МГц`, сообщение указало бы на то
+утверждение.
 
-> **Derived-value constraint chains turn a single `const fn` into a multi-stage proof.** Each intermediate value has its own hardware-mandated range. Changing one parameter (e.g., swapping to a 25 MHz crystal) immediately surfaces any downstream violation.
+> **Цепочка ограничений на производные значения превращает один `const fn`
+> в многошаговое доказательство.** Каждое промежуточное значение имеет свой диапазон,
+> заданный оборудованием. Изменение одного параметра, например замена кварца на 25 МГц,
+> сразу выявляет любое нарушение дальше по цепочке.
 
-**Derived-value constraint chains** — the VCO frequency depends on `input / m × n`, and the system clock depends on `vco / p`. Each intermediate value has its own hardware-mandated range. A single `const fn` verifies the entire chain, so changing one parameter (e.g., swapping to a 25 MHz crystal) immediately surfaces any downstream violation.
+**Цепочки ограничений на производные значения**: частота ГУН зависит от `input / m × n`,
+а системная частота от `vco / p`. У каждого промежуточного значения свой диапазон из
+документации оборудования. Один `const fn` проверяет всю цепочку, поэтому смена одного
+параметра сразу показывает нарушение.
 
-### Compile-Time Lookup Tables
+### Таблицы поиска при компиляции
 
-`const fn` can compute entire lookup tables at compile time, placing them in `.rodata` with zero startup cost. This is especially valuable for CRC tables, trigonometry, encoding maps, and error-correction codes — anywhere you'd normally use a build script or code generation:
+`const fn` может вычислить целые таблицы поиска при компиляции и разместить их
+в `.rodata` без затрат на запуск. Это особенно полезно для таблиц CRC, тригонометрии,
+таблиц кодирования и кодов исправления ошибок, то есть везде, где обычно нужен
+скрипт сборки или генерация кода:
 
 ```rust
 const fn crc32_table() -> [u32; 256] {
@@ -631,7 +693,7 @@ const fn crc32_table() -> [u32; 256] {
         let mut j = 0;
         while j < 8 {
             if crc & 1 != 0 {
-                crc = (crc >> 1) ^ 0xEDB8_8320; // standard CRC-32 polynomial
+                crc = (crc >> 1) ^ 0xEDB8_8320; // стандартный полином CRC-32
             } else {
                 crc >>= 1;
             }
@@ -643,10 +705,10 @@ const fn crc32_table() -> [u32; 256] {
     table
 }
 
-/// Full CRC-32 table — computed at compile time, placed in .rodata
+/// Полная таблица CRC-32: вычислена при компиляции, лежит в .rodata
 const CRC32_TABLE: [u32; 256] = crc32_table();
 
-/// Compute CRC-32 over a byte slice at runtime using the precomputed table.
+/// Считает CRC-32 по срезу байтов при работе, используя готовую таблицу.
 fn crc32(data: &[u8]) -> u32 {
     let mut crc: u32 = !0;
     for &byte in data {
@@ -656,16 +718,16 @@ fn crc32(data: &[u8]) -> u32 {
     !crc
 }
 
-// Smoke-test: well-known CRC-32 of "123456789"
+// Быстрая проверка: известное значение CRC-32 для строки "123456789"
 const _: () = {
-    // Verify a single table entry at compile time
+    // Проверяем одну запись таблицы при компиляции
     assert!(CRC32_TABLE[0] == 0x0000_0000);
     assert!(CRC32_TABLE[1] == 0x7707_3096);
 };
 
 fn main() {
     let check = crc32(b"123456789");
-    // Known CRC-32 of "123456789" is 0xCBF43926
+    // Известное значение CRC-32 для "123456789" равно 0xCBF43926
     assert_eq!(check, 0xCBF4_3926);
     println!("CRC-32 of '123456789' = {:#010X} ✓", check);
     println!("Table size: {} entries × 4 bytes = {} bytes in .rodata",
@@ -673,48 +735,55 @@ fn main() {
 }
 ```
 
-The `crc32_table()` function runs entirely during compilation. The resulting 1 KB table is baked into the binary's read-only data section — no allocator, no initialization code, no startup cost. Compare this with a C approach that either uses a code generator or computes the table at startup. The Rust version is provably correct (the `const _` assertions verify known values) and provably complete (the compiler will reject the program if the function fails to produce a valid table).
+Функция `crc32_table()` целиком выполняется при компиляции. Полученная таблица на 1 КБ
+попадает в раздел только для чтения, без выделения памяти, без кода инициализации,
+без затрат на запуск. Сравните с подходом на C через генератор кода или вычисление
+таблицы при запуске. Версия на Rust доказанно корректна, потому что утверждения `const _`
+проверяют известные значения, и доказанно полна: если функция не сможет построить
+годную таблицу, компилятор отклонит программу.
 
-## When to Use Const Fn Proofs
+## Когда нужны доказательства через const fn
 
-| Scenario | Recommendation |
+| Сценарий | Рекомендация |
 |----------|:---:|
-| Memory maps, register offsets, partition tables | ✅ Always |
-| Protocol frame layouts with fixed fields | ✅ Always |
-| Bitfield masks within a register | ✅ Always |
-| Clock tree / PLL parameter chains | ✅ Always |
-| Lookup tables (CRC, trig, encoding) | ✅ Always — zero startup cost |
-| Constants with cross-value invariants (non-overlap, sum ≤ bound) | ✅ Always |
-| Configuration values with domain constraints | ✅ When values are known at compile time |
-| Values computed from user input or files | ❌ Use runtime validation |
-| Highly dynamic structures (trees, graphs) | ❌ Use property-based testing |
-| Single-value range checks | ⚠️  Consider newtype + `From` instead ([ch07](ch07-validated-boundaries-parse-dont-validate.md)) |
+| Карты памяти, смещения регистров, таблицы разделов | ✅ Всегда |
+| Раскладка кадров протокола с фиксированными полями | ✅ Всегда |
+| Маски битовых полей внутри регистра | ✅ Всегда |
+| Дерево тактирования и цепочки параметров ФАПЧ | ✅ Всегда |
+| Таблицы поиска: CRC, тригонометрия, кодирование | ✅ Всегда, без затрат на запуск |
+| Константы со связями между значениями: непересечение, сумма не больше предела | ✅ Всегда |
+| Значения конфигурации с ограничениями предметной области | ✅ Когда значения известны при компиляции |
+| Значения из ввода пользователя или файлов | ❌ Нужна проверка при работе |
+| Сильно динамические структуры: деревья, графы | ❌ Нужно тестирование свойств |
+| Проверка диапазона одного значения | ⚠️ Лучше newtype и `From`, [глава 7](ch07-validated-boundaries-parse-dont-validate.md) |
 
-### Cost Summary
+### Затраты
 
-| What | Runtime cost |
+| Что | Затраты при работе |
 |------|:------:|
-| `const fn` assertions (`assert!`, `panic!`) | Compile time only — 0 instructions |
-| `const _: () = { ... }` validation blocks | Compile time only — not in binary |
-| `Region`, `Register`, `Field` structs | Plain data — same layout as raw integers |
-| Inline `const { }` generic validation | Monomorphised at compile time — 0 cost |
-| Lookup tables (`crc32_table()`) | Computed at compile time — placed in `.rodata` |
-| Phantom-typed access markers (`TypedRegion<RW>`) | Zero-sized — optimised away |
+| Утверждения в `const fn`: `assert!`, `panic!` | Только при компиляции, 0 инструкций |
+| Блоки проверки `const _: () = { ... }` | Только при компиляции, в файл не попадают |
+| Структуры `Region`, `Register`, `Field` | Обычные данные, та же раскладка, что у целых |
+| Встроенная проверка `const { }` обобщённых параметров | Мономорфизация при компиляции, 0 затрат |
+| Таблицы поиска, `crc32_table()` | Вычислены при компиляции, лежат в `.rodata` |
+| Маркеры доступа на фантомных типах, `TypedRegion<RW>` | Нулевого размера, удаляются оптимизатором |
 
-Every row is **zero runtime cost** — the proofs exist only during compilation. The resulting binary contains only the verified constants and lookup tables, with no assertion-checking code.
+В каждой строке **затрат при работе нет**: доказательства существуют только при компиляции.
+В готовом файле остаются проверенные константы и таблицы поиска без кода проверок.
 
-## Exercise: Flash Partition Map
+## Упражнение: карта разделов флеш-памяти
 
-Design a verified flash partition map for a 1 MB NOR flash starting at `0x0800_0000`. Requirements:
+Спроектируйте проверенную карту разделов для NOR-флеш на 1 МБ с началом по адресу
+`0x0800_0000`. Требования:
 
-1. Four partitions: **bootloader** (64 KB), **application** (640 KB), **config** (64 KB), **OTA staging** (256 KB)
-2. Every partition must be **4 KB aligned** (flash erase granularity): both base and size must be multiples of 4096
-3. No partition may overlap another
-4. All partitions must fit within flash
-5. Add a `const fn total_used()` that returns the sum of all partition sizes and assert it equals 1 MB
+1. Четыре раздела: загрузчик 64 КБ, приложение 640 КБ, конфигурация 64 КБ, область подготовки обновления 256 КБ
+2. Каждый раздел выровнен по 4 КБ, это гранулярность стирания флеш: и начало, и размер кратны 4096
+3. Разделы не пересекаются
+4. Все разделы помещаются во флеш
+5. Добавьте `const fn total_used()`, возвращающую сумму размеров разделов, и докажите, что она равна 1 МБ
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust
 #[derive(Debug, Clone, Copy)]
@@ -783,14 +852,14 @@ impl FlashMap {
 }
 
 const FLASH: FlashMap = FlashMap::verified(
-    FlashRegion::new(0x0800_0000, 1024 * 1024),  // 1 MB total
-    FlashRegion::new(0x0800_0000,   64 * 1024),   // bootloader: 64 KB
-    FlashRegion::new(0x0801_0000,  640 * 1024),   // application: 640 KB
-    FlashRegion::new(0x080B_0000,   64 * 1024),   // config: 64 KB
-    FlashRegion::new(0x080C_0000,  256 * 1024),   // OTA staging: 256 KB
+    FlashRegion::new(0x0800_0000, 1024 * 1024),  // всего 1 МБ
+    FlashRegion::new(0x0800_0000,   64 * 1024),   // загрузчик: 64 КБ
+    FlashRegion::new(0x0801_0000,  640 * 1024),   // приложение: 640 КБ
+    FlashRegion::new(0x080B_0000,   64 * 1024),   // конфигурация: 64 КБ
+    FlashRegion::new(0x080C_0000,  256 * 1024),   // подготовка обновления: 256 КБ
 );
 
-// Every byte of flash is accounted for
+// Каждый байт флеш учтён
 const _: () = assert!(
     FLASH.total_used() == 1024 * 1024,
     "partitions must exactly fill flash"
@@ -807,16 +876,16 @@ fn main() {
 
 ```mermaid
 flowchart LR
-    subgraph compile["Compile Time — zero runtime cost"]
+    subgraph compile["Компиляция: без затрат при работе"]
         direction TB
-        RGN["Region::new()<br/>✅ size &gt; 0<br/>✅ no overflow"]
-        MAP["SramMap::verified()<br/>✅ containment<br/>✅ non-overlap"]
-        ACC["TypedRegion&lt;RW&gt;<br/>✅ access control"]
-        PROV["VerifiedAddr::new()<br/>✅ provenance"]
+        RGN["Region::new()<br/>✅ size &gt; 0<br/>✅ нет переполнения"]
+        MAP["SramMap::verified()<br/>✅ вложенность<br/>✅ непересечение"]
+        ACC["TypedRegion&lt;RW&gt;<br/>✅ контроль доступа"]
+        PROV["VerifiedAddr::new()<br/>✅ провенанс"]
     end
 
-    subgraph runtime["Runtime"]
-        HW["Hardware access<br/>No bounds checks<br/>No permission checks"]
+    subgraph runtime["Работа"]
+        HW["Доступ к оборудованию<br/>Без проверок границ<br/>Без проверок прав"]
     end
 
     RGN --> MAP --> ACC --> PROV --> HW
@@ -828,20 +897,13 @@ flowchart LR
     style HW fill:#fff3e0,color:#000
 ```
 
-## Key Takeaways
+## Главное
 
-1. **`const fn` + `assert!` = compile-time proof obligation** — if the assertion fails during const evaluation, the program does not compile. No test needed, no code review catch — the compiler proves it.
-
-2. **Memory maps are ideal candidates** — sub-region containment, overlap freedom, total-size bounds, and alignment constraints are all expressible as const fn assertions. The C `#define` approach offers none of these guarantees.
-
-3. **Phantom types layer on top** — combine const fn (value verification) with phantom-typed access markers (permission verification) for defense in depth at zero runtime cost.
-
-4. **Provenance can be established at compile time** — `VerifiedAddr` proves at compile time that an address belongs to a specific region, eliminating runtime bounds checks on every access.
-
-5. **The pattern generalizes beyond memory** — register maps, bitfield masks, protocol frames, clock trees, DMA parameters — anywhere you have compile-time-known values with structural invariants.
-
-6. **Bitfields and clock trees are ideal candidates** — intra-register bit disjointness and derived-value constraint chains (VCO range, divider limits) are exactly the kind of invariant that `const fn` proves effortlessly.
-
-7. **`const fn` replaces code generators and build scripts for lookup tables** — CRC tables, trigonometry, encoding maps — computed at compile time, placed in `.rodata`, with zero startup cost and no external tooling.
-
-8. **Inline `const { }` blocks validate generic parameters** — since Rust 1.79, you can enforce constraints on const generics at the call site, catching misuse before any code runs.
+1. **`const fn` и `assert!` дают обязательство доказательства при компиляции**: если утверждение не проходит при вычислении константы, программа не компилируется. Тест не нужен, рецензент не нужен: доказывает компилятор.
+2. **Карты памяти подходят лучше всего**: вложенность подобластей, отсутствие пересечений, пределы общего размера и требования выравнивания выражаются утверждениями `const fn`. Подход с `#define` в C не даёт ничего из этого.
+3. **Фантомные типы добавляются сверху**: соедините `const fn` с маркерами доступа на фантомных типах и получите защиту в глубину без затрат при работе.
+4. **Провенанс устанавливается при компиляции**: `VerifiedAddr` доказывает при компиляции, что адрес принадлежит конкретной области, и снимает проверку границ при каждом обращении.
+5. **Приём шире памяти**: карты регистров, маски битовых полей, кадры протоколов, деревья тактирования, параметры DMA — везде, где значения известны при компиляции и имеют структурные инварианты.
+6. **Битовые поля и деревья тактирования особенно хороши**: непересечение битов внутри регистра и цепочки ограничений на производные значения, диапазон ГУН и пределы делителей, это ровно те инварианты, которые `const fn` доказывает легко.
+7. **`const fn` заменяет генераторы кода для таблиц поиска**. Таблицы CRC, тригонометрия и таблицы кодирования вычисляются при компиляции и лежат в `.rodata`. При запуске они не стоят ничего и не требуют внешних инструментов.
+8. **Встроенные блоки `const { }` проверяют обобщённые параметры**: начиная с Rust 1.79 ограничения на константные обобщённые параметры проверяются в месте вызова, поэтому ошибка видна до выполнения любого кода.

@@ -1,30 +1,29 @@
-## Speaker Intro and General Approach
+## Об авторе и подходе к курсу
 
-- Speaker intro
-    - Principal Firmware Architect in Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) team
-    - Industry veteran with expertise in security, systems programming (firmware, operating systems, hypervisors), CPU and platform architecture, and C++ systems
-    - Started programming in Rust in 2017 (@AWS EC2), and have been in love with the language ever since
-- This course is intended to be as interactive as possible
-    - Assumption: You know Python and its ecosystem
-    - Examples deliberately map Python concepts to Rust equivalents
-    - **Please feel free to ask clarifying questions at any point of time**
+- Об авторе
+    - Ведущий архитектор встроенного программного обеспечения в команде Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering)
+    - Опытный специалист в области безопасности, системного программирования (встроенное программное обеспечение, операционные системы, гипервизоры), архитектуры процессоров и платформ, систем на C++
+    - Программирует на Rust с 2017 года (AWS EC2) и с тех пор любит этот язык
+- Курс рассчитан на активное взаимодействие
+    - Предполагается, что вы знаете Python и его экосистему
+    - Примеры намеренно сопоставляют понятия Python и Rust
+    - **Задавайте уточняющие вопросы в любой момент**
 
 ---
 
-## The Case for Rust for Python Developers
+## Почему Rust нужен разработчикам на Python
 
-> **What you'll learn:** Why Python developers are adopting Rust, real-world performance wins (Dropbox, Discord, Pydantic),
-> when Rust is the right choice vs staying with Python, and the core philosophical differences between the two languages.
+> **Что вы изучите:** почему разработчики на Python переходят на Rust, реальные выигрыши в быстродействии (Dropbox, Discord, Pydantic),
+> когда Rust — верный выбор, а когда лучше остаться на Python, и главные различия философий двух языков.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 начальный уровень
 
-### Performance: From Minutes to Milliseconds
+### Быстродействие: от минут к миллисекундам
 
-Python is famously slow for CPU-bound work. Rust provides C-level performance
-with a high-level feel.
+Python известен медленной работой на задачах, ограниченных процессором. Rust даёт быстродействие уровня C с удобством языка высокого уровня.
 
 ```python
-# Python — ~2 seconds for 10 million calls
+# Python: около 2 секунд на 10 миллионов вызовов
 import time
 
 def fibonacci(n: int) -> int:
@@ -38,11 +37,11 @@ def fibonacci(n: int) -> int:
 start = time.perf_counter()
 results = [fibonacci(n % 30) for n in range(10_000_000)]
 elapsed = time.perf_counter() - start
-print(f"Elapsed: {elapsed:.2f}s")  # ~2s on typical hardware
+print(f"Elapsed: {elapsed:.2f}s")  # Около 2 секунд на обычном оборудовании
 ```
 
 ```rust
-// Rust — ~0.07 seconds for the same 10 million calls
+// Rust: около 0,07 секунды на те же 10 миллионов вызовов
 use std::time::Instant;
 
 fn fibonacci(n: u64) -> u64 {
@@ -61,22 +60,22 @@ fn fibonacci(n: u64) -> u64 {
 fn main() {
     let start = Instant::now();
     let results: Vec<u64> = (0..10_000_000).map(|n| fibonacci(n % 30)).collect();
-    println!("Elapsed: {:.2?}", start.elapsed());  // ~0.07s
+    println!("Elapsed: {:.2?}", start.elapsed());  // Около 0,07 с
 }
 ```
-> Note: Rust should be run in release mode (`cargo run --release`) for a fair performance comparison.
-> **Why the difference?** Python dispatches every `+` through a dictionary lookup,
-> unboxes integers from heap objects, and checks types at every operation. Rust compiles
-> `fibonacci` directly to a handful of x86 `add`/`mov` instructions — the same code a
-> C compiler would produce.
+> Примечание: для честного сравнения запускайте Rust в режиме выпуска: `cargo run --release`.
+> **Причина различия.** Python выполняет каждое сложение через поиск в словаре,
+> распаковывает целые числа из объектов кучи и проверяет типы при каждой операции. Rust компилирует
+> `fibonacci` в несколько инструкций `add` и `mov` процессора x86. Такой же код
+> порождает компилятор C.
 
-### Memory Safety Without a Garbage Collector
+### Целостность памяти без сборщика мусора
 
-Python's reference-counting GC has known issues: circular references, unpredictable
-`__del__` timing, and memory fragmentation. Rust eliminates these at compile time.
+Сборка мусора по подсчёту ссылок в Python имеет известные проблемы: циклические ссылки, непредсказуемый
+момент вызова `__del__`, фрагментация памяти. Rust устраняет их при компиляции.
 
 ```python
-# Python — circular reference that CPython's ref counter can't free
+# Python: циклическая ссылка, которую счётчик ссылок CPython не освобождает
 class Node:
     def __init__(self, value):
         self.value = value
@@ -85,21 +84,21 @@ class Node:
 
     def add_child(self, child):
         self.children.append(child)
-        child.parent = self  # Circular reference!
+        child.parent = self  # Циклическая ссылка
 
-# These two nodes reference each other — ref count never reaches 0.
-# CPython's cycle detector will *eventually* clean them up,
-# but you can't control when, and it adds GC pause overhead.
+# Два узла ссылаются друг на друга: счётчик ссылок не дойдёт до нуля.
+# Сборщик циклов CPython рано или поздно их освободит,
+# но момент вызова не контролируется, а сборка даёт паузы.
 root = Node("root")
 child = Node("child")
 root.add_child(child)
 ```
 
 ```rust
-// Rust — ownership prevents circular references by design
+// Rust: владение не допускает циклических ссылок по своей природе
 struct Node {
     value: String,
-    children: Vec<Node>,  // Children are OWNED — no cycles possible
+    children: Vec<Node>,  // Дети ПРИНАДЛЕЖАТ узлу: циклы невозможны
 }
 
 impl Node {
@@ -111,7 +110,7 @@ impl Node {
     }
 
     fn add_child(&mut self, child: Node) {
-        self.children.push(child);  // Ownership transfers here
+        self.children.push(child);  // Здесь владение переходит узлу
     }
 }
 
@@ -119,40 +118,40 @@ fn main() {
     let mut root = Node::new("root");
     let child = Node::new("child");
     root.add_child(child);
-    // When root is dropped, all children are dropped too.
-    // Deterministic, zero overhead, no GC.
+    // При уничтожении root уничтожаются и все дети.
+    // Момент определён, накладных расходов нет, сборщика мусора нет.
 }
 ```
 
-> **Key insight**: In Rust, the child doesn't hold a reference back to the parent.
-> If you truly need cross-references (like a graph), you use explicit mechanisms
-> like `Rc<RefCell<T>>` or indices — making the complexity visible and intentional.
+> **Главное:** в Rust ребёнок не хранит ссылку на родителя. Если взаимные ссылки действительно нужны,
+> например для графа, применяют явные механизмы: `Rc<RefCell<T>>` или индексы. Сложность становится
+> видимой и намеренной.
 
 ***
 
-## Common Python Pain Points That Rust Addresses
+## Частые проблемы Python, которые решает Rust
 
-### 1. Runtime Type Errors
+### 1. Ошибки типов во время работы
 
-The most common Python production bug: passing the wrong type to a function.
-Type hints help, but they aren't enforced.
+Самая частая ошибка Python в рабочей системе: в функцию передают значение не того типа.
+Аннотации типов помогают, но их не проверяют.
 
 ```python
-# Python — type hints are suggestions, not rules
+# Python: аннотации типов — пожелания, а не правила
 def process_user(user_id: int, name: str) -> dict:
     return {"id": user_id, "name": name.upper()}
 
-# These all "work" at the call site — fail at runtime
-process_user("not-a-number", 42)        # TypeError: int has no .upper()
-process_user(None, "Alice")             # Silently stores None as id — bug hides until downstream code expects int
+# Все вызовы «работают» на месте вызова и падают во время работы
+process_user("not-a-number", 42)        # TypeError: у int нет .upper()
+process_user(None, "Alice")             # None молча попадает в id: ошибка проявится позже
 
-# Even with mypy, you can still bypass types:
-data = json.loads('{"id": "oops"}')     # Always returns Any
-process_user(data["id"], data["name"])  # mypy can't catch this
+# Даже с mypy типы можно обойти:
+data = json.loads('{"id": "oops"}')     # Всегда возвращает Any
+process_user(data["id"], data["name"])  # mypy этого не поймает
 ```
 
 ```rust
-// Rust — the compiler catches all of these before the program runs
+// Rust: компилятор ловит всё это до запуска программы
 fn process_user(user_id: i64, name: &str) -> User {
     User {
         id: user_id,
@@ -160,45 +159,45 @@ fn process_user(user_id: i64, name: &str) -> User {
     }
 }
 
-// process_user("not-a-number", 42);     // ❌ Compile error: expected i64, found &str
-// process_user(None, "Alice");           // ❌ Compile error: expected i64, found Option
-// Extra arguments are always a compile error.
+// process_user("not-a-number", 42);     // ❌ Ошибка компиляции: нужен i64, получен &str
+// process_user(None, "Alice");           // ❌ Ошибка компиляции: нужен i64, получен Option
+// Лишние аргументы тоже всегда дают ошибку компиляции.
 
-// Deserializing JSON is type-safe too:
+// Разбор JSON тоже проверяет типы:
 #[derive(Deserialize)]
 struct UserInput {
-    id: i64,     // Must be a number in the JSON
-    name: String, // Must be a string in the JSON
+    id: i64,     // В JSON должно быть число
+    name: String, // В JSON должна быть строка
 }
-let input: UserInput = serde_json::from_str(json_str)?; // Returns Err if types mismatch
-process_user(input.id, &input.name); // ✅ Guaranteed correct types
+let input: UserInput = serde_json::from_str(json_str)?; // Вернёт Err при несовпадении типов
+process_user(input.id, &input.name); // ✅ Типы гарантированно верны
 ```
 
-### 2. None: The Billion Dollar Mistake (Python Edition)
+### 2. None: ошибка на миллиард (версия для Python)
 
-`None` can appear anywhere a value is expected. Python has no compile-time way
-to prevent `AttributeError: 'NoneType' object has no attribute ...`.
+`None` может появиться там, где ожидается значение. В Python нет способа во время компиляции
+предотвратить ошибку `AttributeError: 'NoneType' object has no attribute ...`.
 
 ```python
-# Python — None sneaks in everywhere
+# Python: None проникает повсюду
 def find_user(user_id: int) -> dict | None:
     users = {1: {"name": "Alice"}, 2: {"name": "Bob"}}
     return users.get(user_id)
 
-user = find_user(999)         # Returns None
-print(user["name"])           # 💥 TypeError: 'NoneType' object is not subscriptable
+user = find_user(999)         # Возвращает None
+print(user["name"])           # 💥 TypeError: объект 'NoneType' не поддерживает индексацию
 
-# Even with Optional type hint, nothing enforces the check:
+# Даже с аннотацией Optional проверку никто не требует:
 from typing import Optional
 def get_name(user_id: int) -> Optional[str]:
     return None
 
 name: Optional[str] = get_name(1)
-print(name.upper())          # 💥 AttributeError — mypy warns, runtime doesn't care
+print(name.upper())          # 💥 AttributeError: mypy предупредит, среда выполнения нет
 ```
 
 ```rust
-// Rust — None is impossible unless explicitly handled
+// Rust: None невозможен, если его явно не обработать
 fn find_user(user_id: i64) -> Option<User> {
     let users = HashMap::from([
         (1, User { name: "Alice".into() }),
@@ -207,29 +206,29 @@ fn find_user(user_id: i64) -> Option<User> {
     users.get(&user_id).cloned()
 }
 
-let user = find_user(999);  // Returns None variant of Option<User>
-// println!("{}", user.name);  // ❌ Compile error: Option<User> has no field `name`
+let user = find_user(999);  // Возвращает вариант None типа Option<User>
+// println!("{}", user.name);  // ❌ Ошибка компиляции: у Option<User> нет поля name
 
-// You MUST handle the None case:
+// Случай None обрабатывать ОБЯЗАТЕЛЬНО:
 match find_user(999) {
     Some(user) => println!("{}", user.name),
     None => println!("User not found"),
 }
 
-// Or use combinators:
+// Или применяйте комбинаторы:
 let name = find_user(999)
     .map(|u| u.name)
     .unwrap_or_else(|| "Unknown".to_string());
 ```
 
-### 3. The GIL: Python's Concurrency Ceiling
+### 3. GIL: предел одновременности в Python
 
-Python's Global Interpreter Lock means threads don't run Python code in parallel.
-`threading` is only useful for I/O-bound work; CPU-bound work requires `multiprocessing`
-(with its serialization overhead) or C extensions.
+Глобальная блокировка интерпретатора (GIL) в Python не даёт потокам выполнять код Python параллельно.
+`threading` полезен только для работы с вводом-выводом. Для вычислений нужно `multiprocessing`
+с накладными расходами на сериализацию или расширения на C.
 
 ```python
-# Python — threads DON'T speed up CPU work because of the GIL
+# Python: потоки НЕ ускоряют вычисления из-за GIL
 import threading
 import time
 
@@ -246,16 +245,16 @@ for t in threads:
 for t in threads:
     t.join()
 elapsed = time.perf_counter() - start
-print(f"4 threads: {elapsed:.2f}s")  # About the SAME as 1 thread! GIL prevents parallelism.
+print(f"4 threads: {elapsed:.2f}s")  # Примерно как один поток: GIL мешает параллельной работе
 
-# multiprocessing "works" but serializes data between processes:
+# multiprocessing «работает», но сериализует данные между процессами:
 from multiprocessing import Pool
 with Pool(4) as p:
-    results = p.map(cpu_work, [10_000_000] * 4)  # ~4x faster, but pickle overhead
+    results = p.map(cpu_work, [10_000_000] * 4)  # Примерно в 4 раза быстрее, но с расходами pickle
 ```
 
 ```rust
-// Rust — true parallelism, no GIL, no serialization overhead
+// Rust: настоящее распараллеливание, без GIL и без сериализации
 use std::thread;
 
 fn cpu_work(n: u64) -> u64 {
@@ -272,31 +271,31 @@ fn main() {
         .map(|h| h.join().unwrap())
         .collect();
 
-    println!("4 threads: {:.2?}", start.elapsed());  // ~4x faster than single thread
+    println!("4 threads: {:.2?}", start.elapsed());  // Примерно в 4 раза быстрее одного потока
 }
 ```
 
-> **With Rayon** (Rust's parallel iterator library), parallelism is even simpler:
+> **С Rayon**, библиотекой параллельных итераторов Rust, распараллеливание ещё проще:
 > ```rust
 > use rayon::prelude::*;
 > let results: Vec<u64> = inputs.par_iter().map(|&n| cpu_work(n)).collect();
 > ```
 
-### 4. Deployment and Distribution Pain
+### 4. Сложности развёртывания
 
-Python deployment is notoriously difficult: venvs, system Python conflicts,
-`pip install` failures, C extension wheels, Docker images with full Python runtime.
+Развёртывание Python известно сложностью. Здесь виртуальные среды, конфликты с системным Python,
+сбои `pip install`, колёса с расширениями C и образы Docker с полной средой Python.
 
 ```python
-# Python deployment checklist:
-# 1. Which Python version? 3.9? 3.10? 3.11? 3.12?
-# 2. Virtual environment: venv, conda, poetry, pipenv?
-# 3. C extensions: need compiler? manylinux wheels?
-# 4. System dependencies: libssl, libffi, etc.?
-# 5. Docker: full python:3.12 image is 1.0 GB
-# 6. Startup time: 200-500ms for import-heavy apps
+# Контрольный список развёртывания Python:
+# 1. Какая версия Python? 3.9? 3.10? 3.11? 3.12?
+# 2. Виртуальная среда: venv, conda, poetry, pipenv?
+# 3. Расширения C: нужен компилятор? колёса manylinux?
+# 4. Системные зависимости: libssl, libffi и другие?
+# 5. Docker: полный образ python:3.12 весит 1,0 ГБ
+# 6. Запуск: 200–500 мс у приложений с большим числом импортов
 
-# Docker image: ~1 GB
+# Образ Docker: около 1 ГБ
 # FROM python:3.12-slim
 # COPY requirements.txt .
 # RUN pip install -r requirements.txt
@@ -305,112 +304,112 @@ Python deployment is notoriously difficult: venvs, system Python conflicts,
 ```
 
 ```rust
-// Rust deployment: single static binary, no runtime needed
-// cargo build --release → one binary, ~5-20 MB
-// Copy it anywhere — no Python, no venv, no dependencies
+// Развёртывание Rust: один статический двоичный файл, среда не нужна
+// cargo build --release → один файл, около 5–20 МБ
+// Копируйте куда угодно: без Python, без виртуальной среды, без зависимостей
 
-// Docker image: ~5 MB (from scratch or distroless)
+// Образ Docker: около 5 МБ, из scratch или distroless
 // FROM scratch
 // COPY target/release/my_app /my_app
 // CMD ["/my_app"]
 
-// Startup time: <1ms
-// Cross-compile: cargo build --target x86_64-unknown-linux-musl
+// Запуск: меньше 1 мс
+// Кросс-компиляция: cargo build --target x86_64-unknown-linux-musl
 ```
 
 ***
 
-## When to Choose Rust Over Python
+## Когда выбрать Rust вместо Python
 
-### Choose Rust When:
-- **Performance is critical**: Data pipelines, real-time processing, compute-heavy services
-- **Correctness matters**: Financial systems, safety-critical code, protocol implementations
-- **Deployment simplicity**: Single binary, no runtime dependencies
-- **Low-level control**: Hardware interaction, OS integration, embedded systems
-- **True concurrency**: CPU-bound parallelism without GIL workarounds
-- **Memory efficiency**: Reduce cloud costs for memory-intensive services
-- **Long-running services**: Where predictable latency matters (no GC pauses)
+### Выбирайте Rust, когда:
+- **Быстродействие критично**: конвейеры данных, обработка в реальном времени, сервисы с интенсивными вычислениями
+- **Важна корректность**: финансовые системы, код с требованиями безопасности, реализации протоколов
+- **Нужно простое развёртывание**: один двоичный файл, зависимостей времени выполнения нет
+- **Нужен низкоуровневый контроль**: работа с оборудованием, интеграция с ОС, встраиваемые системы
+- **Нужна настоящая одновременность**: параллельные вычисления без обходов GIL
+- **Важна экономия памяти**: меньше затрат на облако для сервисов с большим потреблением памяти
+- **Сервис работает долго**: важна предсказуемая задержка без пауз сборщика мусора
 
-### Stay with Python When:
-- **Rapid prototyping**: Exploratory data analysis, scripts, one-off tools
-- **ML/AI workflows**: PyTorch, TensorFlow, scikit-learn ecosystem
-- **Glue code**: Connecting APIs, data transformation scripts
-- **Team expertise**: When Rust learning curve doesn't justify benefits
-- **Time to market**: When development speed trumps execution speed
-- **Interactive work**: Jupyter notebooks, REPL-driven development
-- **Scripting**: Automation, sys-admin tasks, quick utilities
+### Оставайтесь на Python, когда:
+- **Нужен быстрый прототип**: разведочный анализ данных, сценарии, разовые инструменты
+- **Работа идёт с ML и AI**: экосистема PyTorch, TensorFlow, scikit-learn
+- **Нужен связующий код**: соединение API, сценарии преобразования данных
+- **У команды есть опыт**: когда сложность изучения Rust не оправдана выигрышем
+- **Важен срок выпуска**: когда скорость разработки важнее скорости работы
+- **Работа интерактивная**: Jupyter, разработка через REPL
+- **Нужны сценарии**: автоматизация, задачи администратора, быстрые утилиты
 
-### Consider Both (Hybrid Approach with PyO3):
-- **Compute-heavy code in Rust**: Called from Python via PyO3/maturin
-- **Business logic and orchestration in Python**: Familiar, productive
-- **Gradual migration**: Identify hotspots, replace with Rust extensions
-- **Best of both**: Python's ecosystem + Rust's performance
+### Рассмотрите оба языка (гибридный подход с PyO3):
+- **Тяжёлые вычисления на Rust**: вызов из Python через PyO3 и maturin
+- **Бизнес-логика и оркестрация на Python**: привычно и продуктивно
+- **Постепенный переход**: найдите горячие участки и замените их расширениями Rust
+- **Лучшее из двух**: экосистема Python и быстродействие Rust
 
 ***
 
-## Real-World Impact: Why Companies Choose Rust
+## Практический эффект: почему компании выбирают Rust
 
-### Dropbox: Storage Infrastructure
-- **Before (Python)**: High CPU usage, memory overhead in sync engine
-- **After (Rust)**: 10x performance improvement, 50% memory reduction
-- **Result**: Millions saved in infrastructure costs
+### Dropbox: инфраструктура хранения
+- **Было (Python)**: высокая загрузка процессора, лишний расход памяти в движке синхронизации
+- **Стало (Rust)**: быстродействие выросло в 10 раз, память меньше на 50 %
+- **Результат**: экономия миллионов на инфраструктуре
 
-### Discord: Voice/Video Backend
-- **Before (Python → Go)**: GC pauses causing audio drops
-- **After (Rust)**: Consistent low-latency performance
-- **Result**: Better user experience, reduced server costs
+### Discord: серверная часть голоса и видео
+- **Было (Python, затем Go)**: паузы сборщика мусора вызывали пропуски звука
+- **Стало (Rust)**: стабильная низкая задержка
+- **Результат**: лучшее качество для пользователей, меньше затрат на серверы
 
-### Cloudflare: Edge Workers
-- **Why Rust**: WebAssembly compilation, predictable performance at edge
-- **Result**: Workers run with microsecond cold starts
+### Cloudflare: обработчики на периферии
+- **Почему Rust**: компиляция в WebAssembly, предсказуемое быстродействие на периферии
+- **Результат**: обработчики запускаются за микросекунды
 
 ### Pydantic V2
-- **Before**: Pure Python validation — slow for large payloads
-- **After**: Rust core (via PyO3) — **5–50x faster** validation
-- **Result**: Same Python API, dramatically faster execution
+- **Было**: проверка на чистом Python, медленно на больших сообщениях
+- **Стало**: ядро на Rust через PyO3, проверка быстрее в 5–50 раз
+- **Результат**: тот же API Python, заметно быстрее работа
 
-### Why This Matters for Python Developers:
-1. **Complementary skills**: Rust and Python solve different problems
-2. **PyO3 bridge**: Write Rust extensions callable from Python
-3. **Performance understanding**: Learn why Python is slow and how to fix hotspots
-4. **Career growth**: Systems programming expertise increasingly valuable
-5. **Cloud costs**: 10x faster code = significantly lower infrastructure spend
+### Почему это важно разработчикам на Python:
+1. **Дополняющие навыки**: Rust и Python решают разные задачи
+2. **Мост PyO3**: расширения на Rust вызывают из Python
+3. **Понимание быстродействия**: вы узнаёте, почему Python медленный и как ускорить горячие участки
+4. **Рост в профессии**: опыт системного программирования ценят всё выше
+5. **Затраты на облако**: код быстрее в 10 раз заметно снижает расходы на инфраструктуру
 
 ***
 
-## Language Philosophy Comparison
+## Сравнение философий языков
 
-### Python Philosophy
-- **Readability counts**: Clean syntax, "one obvious way to do it"
-- **Batteries included**: Extensive standard library, rapid prototyping
-- **Duck typing**: "If it walks like a duck and quacks like a duck..."
-- **Developer velocity**: Optimize for writing speed, not execution speed
-- **Dynamic everything**: Modify classes at runtime, monkey-patching, metaclasses
+### Философия Python
+- **Читаемость важна**: чистый синтаксис, «один очевидный способ»
+- **Всё включено**: обширная стандартная библиотека, быстрый прототип
+- **Утиная типизация**: «если это ходит как утка и крякает как утка...»
+- **Скорость разработчика**: оптимизация скорости написания, а не работы
+- **Всё динамическое**: изменение классов во время работы, подмена методов, метаклассы
 
-### Rust Philosophy
-- **Performance without sacrifice**: Zero-cost abstractions, no runtime overhead
-- **Correctness first**: If it compiles, entire categories of bugs are impossible
-- **Explicit over implicit**: No hidden behavior, no implicit conversions
-- **Ownership**: Resources have exactly one owner — memory, files, sockets
-- **Fearless concurrency**: The type system prevents data races at compile time
+### Философия Rust
+- **Быстродействие без потерь**: абстракции без накладных расходов, накладных расходов времени выполнения нет
+- **Сначала корректность**: если код компилируется, целые классы ошибок невозможны
+- **Явное важнее неявного**: скрытого поведения и неявных преобразований нет
+- **Владение**: у ресурса ровно один владелец: память, файлы, сокеты
+- **Одновременность без страха**: система типов предотвращает гонки данных при компиляции
 
 ```mermaid
 graph LR
     subgraph PY["🐍 Python"]
         direction TB
-        PY_CODE["Your Code"] --> PY_INTERP["Interpreter — CPython VM"]
-        PY_INTERP --> PY_GC["Garbage Collector — ref count + GC"]
-        PY_GC --> PY_GIL["GIL — no true parallelism"]
-        PY_GIL --> PY_OS["OS / Hardware"]
+        PY_CODE["Ваш код"] --> PY_INTERP["Интерпретатор: виртуальная машина CPython"]
+        PY_INTERP --> PY_GC["Сборщик мусора: счётчик ссылок и циклы"]
+        PY_GC --> PY_GIL["GIL: настоящей параллельной работы нет"]
+        PY_GIL --> PY_OS["ОС и оборудование"]
     end
 
     PY ~~~ RS
     subgraph RS["🦀 Rust"]
         direction TB
-        RS_CODE["Your Code"] --> RS_NONE["No runtime overhead"]
-        RS_NONE --> RS_OWN["Ownership — compile-time, zero-cost"]
-        RS_OWN --> RS_THR["Native threads — true parallelism"]
-        RS_THR --> RS_OS["OS / Hardware"]
+        RS_CODE["Ваш код"] --> RS_NONE["Накладных расходов нет"]
+        RS_NONE --> RS_OWN["Владение: при компиляции, без затрат"]
+        RS_OWN --> RS_THR["Родные потоки: настоящая параллельная работа"]
+        RS_THR --> RS_OS["ОС и оборудование"]
     end
 
     style PY_INTERP fill:#fff3e0,color:#000,stroke:#e65100
@@ -423,48 +422,46 @@ graph LR
 
 ***
 
-## Quick Reference: Rust vs Python
+## Кратко: Rust и Python
 
-| **Concept** | **Python** | **Rust** | **Key Difference** |
+| **Понятие** | **Python** | **Rust** | **Главное различие** |
 |-------------|-----------|----------|-------------------|
-| Typing | Dynamic (`duck typing`) | Static (compile-time) | Errors caught before runtime |
-| Memory | Garbage collected (ref counting + cycle GC) | Ownership system | Zero-cost, deterministic cleanup |
-| None/null | `None` anywhere | `Option<T>` | Compile-time None safety |
-| Error handling | `raise`/`try`/`except` | `Result<T, E>` | Explicit, no hidden control flow |
-| Mutability | Everything mutable | Immutable by default | Opt-in to mutation |
-| Speed | Interpreted (~10–100x slower) | Compiled (C/C++ speed) | Orders of magnitude faster |
-| Concurrency | GIL limits threads | No GIL, `Send`/`Sync` traits | True parallelism by default |
-| Dependencies | `pip install` / `poetry add` | `cargo add` | Built-in dependency management |
-| Build system | setuptools/poetry/hatch | Cargo | Single unified tool |
-| Packaging | `pyproject.toml` | `Cargo.toml` | Similar declarative config |
-| REPL | `python` interactive | No REPL (use tests/`cargo run`) | Compile-first workflow |
-| Type hints | Optional, not enforced | Required, compiler-enforced | Types are not decorative |
+| Типизация | Динамическая, утиная | Статическая, при компиляции | Ошибки находятся до запуска |
+| Память | Сборка мусора: счётчик ссылок и циклы | Система владения | Очистка без затрат и с определённым моментом |
+| None и null | `None` в любом месте | `Option<T>` | Безопасность None при компиляции |
+| Обработка ошибок | `raise`, `try`, `except` | `Result<T, E>` | Явно, без скрытого хода выполнения |
+| Изменяемость | Всё изменяемо | По умолчанию неизменяемо | Изменяемость включают явно |
+| Быстродействие | Интерпретация, в 10–100 раз медленнее | Компиляция, скорость C и C++ | На порядки быстрее |
+| Одновременность | GIL ограничивает потоки | Без GIL, трейты `Send` и `Sync` | Настоящая параллельная работа |
+| Зависимости | `pip install`, `poetry add` | `cargo add` | Управление встроено |
+| Система сборки | setuptools, poetry, hatch | Cargo | Один инструмент |
+| Упаковка | `pyproject.toml` | `Cargo.toml` | Похожий декларативный формат |
+| REPL | Интерактивный `python` | REPL нет: тесты или `cargo run` | Сначала компиляция |
+| Аннотации типов | Необязательны, не проверяются | Обязательны, проверяет компилятор | Типы не украшение |
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Mental Model Check</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: проверка модели мышления</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: For each Python snippet, predict what Rust would require differently. Don't write code — just describe the constraint.
+**Задача:** для каждого фрагмента Python предскажите, что Rust потребует иначе. Код писать не нужно: опишите ограничение.
 
-1. `x = [1, 2, 3]; y = x; x.append(4)` — What happens in Rust?
-2. `data = None; print(data.upper())` — How does Rust prevent this?
-3. `import threading; shared = []; threading.Thread(target=shared.append, args=(1,)).start()` — What does Rust demand?
+1. `x = [1, 2, 3]; y = x; x.append(4)` — что произойдёт в Rust?
+2. `data = None; print(data.upper())` — как Rust предотвращает это?
+3. `import threading; shared = []; threading.Thread(target=shared.append, args=(1,)).start()` — что потребует Rust?
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
-1. **Ownership move**: `let y = x;` moves `x` — `x.push(4)` is a compile error. You'd need `let y = x.clone();` or borrow with `let y = &x;`.
-2. **No null**: `data` can't be `None` unless it's `Option<String>`. You must `match` or use `.unwrap()` / `if let` — no surprise `NoneType` errors.
-3. **Send + Sync**: The compiler requires `shared` to be wrapped in `Arc<Mutex<Vec<i32>>>`. Forgetting the lock = compile error, not a race condition.
+1. **Перемещение владения**: `let y = x;` перемещает `x`, поэтому `x.push(4)` даёт ошибку компиляции. Нужно `let y = x.clone();` или заимствование `let y = &x;`.
+2. **Нет null**: `data` не может быть `None`, если это не `Option<String>`. Нужен `match`, `.unwrap()` или `if let`: неожиданной ошибки `NoneType` не будет.
+3. **Send и Sync**: компилятор требует обернуть `shared` в `Arc<Mutex<Vec<i32>>>`. Пропущенная блокировка даёт ошибку компиляции, а не гонку.
 
-**Key takeaway**: Rust shifts runtime failures to compile-time errors. The "friction" you feel is the compiler catching real bugs.
+**Главное**: Rust переводит ошибки времени выполнения в ошибки компиляции. «Трение», которое вы чувствуете, — это компилятор, который ловит настоящие ошибки.
 
 </details>
 </details>
 
 ***
-
-

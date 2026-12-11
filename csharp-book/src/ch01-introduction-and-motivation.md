@@ -1,89 +1,89 @@
-## Speaker Intro and General Approach
+## О докладчике и общий подход
 
-- Speaker intro
-    - Principal Firmware Architect in Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) team
-    - Industry veteran with expertise in security, systems programming (firmware, operating systems, hypervisors), CPU and platform architecture, and C++ systems
-    - Started programming in Rust in 2017 (@AWS EC2), and have been in love with the language ever since
-- This course is intended to be as interactive as possible
-    - Assumption: You know C# and .NET development
-    - Examples deliberately map C# concepts to Rust equivalents
-    - **Please feel free to ask clarifying questions at any point of time**
+- О докладчике
+    - Ведущий архитектор встроенного программного обеспечения в команде SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) компании Microsoft
+    - Опытный специалист с экспертизой в безопасности, системном программировании (встроенное программное обеспечение, операционные системы, гипервизоры), архитектуре процессоров и платформ, а также в системах на C++
+    - Начал программировать на Rust в 2017 году в @AWS EC2 и с тех пор любит этот язык
+- Курс рассчитан на максимальное взаимодействие
+    - Предположение: вы знаете C# и разработку на .NET
+    - Примеры намеренно сопоставляют понятия C# с аналогами в Rust
+    - **Задавайте уточняющие вопросы в любой момент**
 
 ---
 
-## The Case for Rust for C# Developers
+## Зачем Rust разработчику на C#
 
-> **What you'll learn:** Why Rust matters for C# developers — the performance gap between managed and native code,
-> how Rust eliminates null-reference exceptions and hidden control flow at compile time,
-> and the key scenarios where Rust complements or replaces C#.
+> **Что вы изучите:** почему Rust важен для разработчиков на C#: разрыв в производительности между управляемым и машинным кодом,
+> как Rust исключает исключения из-за null-ссылок и скрытые переходы управления при компиляции,
+> а также ключевые сценарии, где Rust дополняет C# или заменяет его.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 Начальный уровень
 
-### Performance Without the Runtime Tax
+### Производительность без платы за среду выполнения
 ```csharp
-// C# - Great productivity, runtime overhead
+// C#: высокая продуктивность, накладные расходы среды выполнения
 public class DataProcessor
 {
     private List<int> data = new List<int>();
     
     public void ProcessLargeDataset()
     {
-        // Allocations trigger GC
+        // Выделения памяти вызывают сборку мусора
         for (int i = 0; i < 10_000_000; i++)
         {
-            data.Add(i * 2); // GC pressure
+            data.Add(i * 2); // Давление на сборщик мусора
         }
-        // Unpredictable GC pauses during processing
+        // Непредсказуемые паузы сборщика мусора при обработке
     }
 }
-// Runtime: Variable (50-200ms due to GC)
-// Memory: ~80MB (including GC overhead)
-// Predictability: Low (GC pauses)
+// Время работы: переменное (50-200 мс из-за сборки мусора)
+// Память: около 80 МБ (включая накладные расходы сборщика)
+// Предсказуемость: низкая (паузы сборщика мусора)
 ```
 
 ```rust
-// Rust - Same expressiveness, zero runtime overhead
+// Rust: та же выразительность, нулевые накладные расходы
 struct DataProcessor {
     data: Vec<i32>,
 }
 
 impl DataProcessor {
     fn process_large_dataset(&mut self) {
-        // Zero-cost abstractions
+        // Абстракции нулевой стоимости
         for i in 0..10_000_000 {
-            self.data.push(i * 2); // No GC pressure
+            self.data.push(i * 2); // Без давления на сборщик мусора
         }
-        // Deterministic performance
+        // Детерминированная производительность
     }
 }
-// Runtime: Consistent (~30ms)
-// Memory: ~40MB (exact allocation)
-// Predictability: High (no GC)
+// Время работы: стабильное (около 30 мс)
+// Память: около 40 МБ (точное выделение)
+// Предсказуемость: высокая (сборщика мусора нет)
 ```
 
-### Memory Safety Without Runtime Checks
+### Безопасность памяти без проверок при работе
 ```csharp
-// C# - Runtime safety with overhead
+// C#: безопасность при работе с накладными расходами
 public class RuntimeCheckedOperations
 {
     public string? ProcessArray(int[] array)
     {
-        // Runtime bounds checking on every access
+        // Проверка границ при каждом обращении во время работы
         if (array.Length > 0)
         {
-            return array[0].ToString(); // Safe — int is a value type, never null
+            return array[0].ToString(); // Безопасно: int это значимый тип, null быть не может
         }
-        return null; // Nullable return (string? with C# 8+ nullable reference types)
+        return null; // Возврат допускает null (string? с ссылочными типами C# 8+)
     }
     
     public void ProcessConcurrently()
     {
         var list = new List<int>();
         
-        // Data races possible, requires careful locking
+        // Гонки данных возможны, нужна аккуратная блокировка
         Parallel.For(0, 1000, i =>
         {
-            lock (list) // Runtime overhead
+            lock (list) // Накладные расходы при работе
             {
                 list.Add(i);
             }
@@ -93,15 +93,15 @@ public class RuntimeCheckedOperations
 ```
 
 ```rust
-// Rust - Compile-time safety with zero runtime cost
+// Rust: безопасность при компиляции без затрат при работе
 struct SafeOperations;
 
 impl SafeOperations {
-    // Compile-time null safety, no runtime checks
+    // Безопасность при компиляции, проверок при работе нет
     fn process_array(array: &[i32]) -> Option<String> {
         array.first().map(|x| x.to_string())
-        // No null references possible
-        // Bounds checking optimized away when provably safe
+        // Null-ссылок быть не может
+        // Проверку границ оптимизатор убирает, когда безопасность доказана
     }
     
     fn process_concurrently() {
@@ -110,7 +110,7 @@ impl SafeOperations {
         
         let data = Arc::new(Mutex::new(Vec::new()));
         
-        // Data races prevented at compile time
+        // Гонки данных предотвращены при компиляции
         let handles: Vec<_> = (0..1000).map(|i| {
             let data = Arc::clone(&data);
             thread::spawn(move || {
@@ -127,33 +127,33 @@ impl SafeOperations {
 
 ***
 
-## Common C# Pain Points That Rust Addresses
+## Частые проблемы C#, которые решает Rust
 
-### 1. The Billion Dollar Mistake: Null References
+### 1. Ошибка на миллиард: null-ссылки
 ```csharp
-// C# - Null reference exceptions are runtime bombs
+// C#: исключения из-за null-ссылок это мины замедленного действия
 public class UserService
 {
     public string GetUserDisplayName(User user)
     {
-        // Any of these could throw NullReferenceException
+        // Любое из этих обращений может дать NullReferenceException
         return user.Profile.DisplayName.ToUpper();
         //     ^^^^^ ^^^^^^^ ^^^^^^^^^^^ ^^^^^^^
-        //     Could be null at runtime
+        //     В момент выполнения может быть null
     }
     
-    // Nullable reference types (C# 8+) help, but nulls can still slip through
+    // Ссылочные типы, допускающие null (C# 8+), помогают, но null всё равно просачивается
     public string GetDisplayName(User? user)
     {
         return user?.Profile?.DisplayName?.ToUpper() ?? "Unknown";
-        // This specific line is null-safe thanks to ?. and ??,
-        // but NRTs are advisory — the compiler can be overridden with `!`
+        // Эта конкретная строка безопасна благодаря ?. и ??,
+        // но пометки о null носят рекомендательный характер: компилятор можно обойти через `!`
     }
 }
 ```
 
 ```rust
-// Rust - Null safety guaranteed at compile time
+// Rust: безопасность при null гарантирована при компиляции
 struct UserService;
 
 impl UserService {
@@ -161,8 +161,8 @@ impl UserService {
         user.profile.as_ref()?
             .display_name.as_ref()
             .map(|name| name.to_uppercase())
-        // Compiler forces you to handle None case
-        // Impossible to have null pointer exceptions
+        // Компилятор заставляет обработать случай None
+        // Исключения из-за null-указателя невозможны
     }
     
     fn get_display_name_safe(user: Option<&User>) -> String {
@@ -170,28 +170,28 @@ impl UserService {
             .and_then(|p| p.display_name.as_ref())
             .map(|name| name.to_uppercase())
             .unwrap_or_else(|| "Unknown".to_string())
-        // Explicit handling, no surprises
+        // Явная обработка, никаких сюрпризов
     }
 }
 ```
 
-### 2. Hidden Exceptions and Control Flow
+### 2. Скрытые исключения и переходы управления
 ```csharp
-// C# - Exceptions can be thrown from anywhere
+// C#: исключение может возникнуть в любом месте
 public async Task<UserData> GetUserDataAsync(int userId)
 {
-    // Each of these might throw different exceptions
+    // Каждый вызов может дать своё исключение
     var user = await userRepository.GetAsync(userId);        // SqlException
     var permissions = await permissionService.GetAsync(user); // HttpRequestException  
     var preferences = await preferenceService.GetAsync(user); // TimeoutException
     
     return new UserData(user, permissions, preferences);
-    // Caller has no idea what exceptions to expect
+    // Вызывающий не знает, каких исключений ждать
 }
 ```
 
 ```rust
-// Rust - All errors explicit in function signatures
+// Rust: все ошибки явны в сигнатуре функции
 #[derive(Debug)]
 enum UserDataError {
     DatabaseError(String),
@@ -201,7 +201,7 @@ enum UserDataError {
 }
 
 async fn get_user_data(user_id: i32) -> Result<UserData, UserDataError> {
-    // All errors explicit and handled
+    // Все ошибки явны и обработаны
     let user = user_repository.get(user_id).await
         .map_err(UserDataError::DatabaseError)?;
     
@@ -212,19 +212,20 @@ async fn get_user_data(user_id: i32) -> Result<UserData, UserDataError> {
         .map_err(|_| UserDataError::Timeout)?;
     
     Ok(UserData::new(user, permissions, preferences))
-    // Caller knows exactly what errors are possible
+    // Вызывающий точно знает, какие ошибки возможны
 }
 ```
 
-### 3. Correctness: The Type System as a Proof Engine
+### 3. Корректность: система типов как средство доказательства
 
-Rust's type system catches entire categories of logic bugs at compile time that C# can only catch at runtime — or not at all.
+Система типов Rust ловит целые категории логических ошибок при компиляции, которые C#
+ловит только при работе или не ловит вовсе.
 
-#### ADTs vs Sealed-Class Workarounds
+#### Алгебраические типы и обходные пути через закрытые классы
 ```csharp
-// C# — Discriminated unions require sealed-class boilerplate.
-// The compiler warns about missing cases (CS8524) ONLY when there's no _ catch-all.
-// In practice, most C# code uses _ as a default, which silences the warning.
+// C#: размеченные объединения требуют шаблонного кода с закрытыми классами.
+// Компилятор предупреждает о пропущенных случаях (CS8524) ТОЛЬКО когда нет ветви _ .
+// На практике в большинстве кода C# есть ветвь _ по умолчанию, и она снимает предупреждение.
 public abstract record Shape;
 public sealed record Circle(double Radius)   : Shape;
 public sealed record Rectangle(double W, double H) : Shape;
@@ -234,15 +235,15 @@ public static double Area(Shape shape) => shape switch
 {
     Circle c    => Math.PI * c.Radius * c.Radius,
     Rectangle r => r.W * r.H,
-    // Forgot Triangle? The _ catch-all silences any compiler warning.
+    // Забыли Triangle? Ветвь _ снимает любое предупреждение компилятора.
     _           => throw new ArgumentException("Unknown shape")
 };
-// Add a new variant six months later — the _ pattern hides the missing case.
-// No compiler warning tells you about the 47 switch expressions you need to update.
+// Добавили новый вариант через полгода: шаблон _ скрывает пропущенный случай.
+// Ни одно предупреждение компилятора не скажет про 47 выражений switch, которые надо обновить.
 ```
 
 ```rust
-// Rust — ADTs + exhaustive matching = compile-time proof
+// Rust: алгебраические типы и полное сопоставление дают доказательство при компиляции
 enum Shape {
     Circle { radius: f64 },
     Rectangle { w: f64, h: f64 },
@@ -253,36 +254,36 @@ fn area(shape: &Shape) -> f64 {
     match shape {
         Shape::Circle { radius }    => std::f64::consts::PI * radius * radius,
         Shape::Rectangle { w, h }   => w * h,
-        // Forget Triangle? ERROR: non-exhaustive pattern
+        // Забыли Triangle? ОШИБКА: сопоставление неполное
         Shape::Triangle { a, b, c } => {
             let s = (a + b + c) / 2.0;
             (s * (s - a) * (s - b) * (s - c)).sqrt()
         }
     }
 }
-// Add a new variant → compiler shows you EVERY match that needs updating.
+// Новый вариант: компилятор покажет КАЖДЫЙ match, который нужно обновить.
 ```
 
-#### Immutability by Default vs Opt-In Immutability
+#### Неизменяемость по умолчанию и неизменяемость по выбору
 ```csharp
-// C# — Everything is mutable by default
+// C#: всё изменяемо по умолчанию
 public class Config
 {
-    public string Host { get; set; }   // Mutable by default
+    public string Host { get; set; }   // Изменяемо по умолчанию
     public int Port { get; set; }
 }
 
-// "readonly" and "record" help, but don't prevent deep mutation:
+// "readonly" и "record" помогают, но не мешают глубокому изменению:
 public record ServerConfig(string Host, int Port, List<string> AllowedOrigins);
 
 var config = new ServerConfig("localhost", 8080, new List<string> { "*.example.com" });
-// Records are "immutable" but reference-type fields are NOT:
-config.AllowedOrigins.Add("*.evil.com"); // Compiles and mutates! ← bug
-// The compiler gives you no warning.
+// Записи «неизменяемы», но поля ссылочных типов НЕТ:
+config.AllowedOrigins.Add("*.evil.com"); // Компилируется и изменяет данные! ← ошибка
+// Компилятор не даёт ни одного предупреждения.
 ```
 
 ```rust
-// Rust — Immutable by default, mutation is explicit and visible
+// Rust: неизменяемость по умолчанию, изменение явное и заметное
 struct Config {
     host: String,
     port: u16,
@@ -295,57 +296,57 @@ let config = Config {
     allowed_origins: vec!["*.example.com".into()],
 };
 
-// config.allowed_origins.push("*.evil.com".into()); // ERROR: cannot borrow as mutable
+// config.allowed_origins.push("*.evil.com".into()); // ОШИБКА: нельзя заимствовать как изменяемое
 
-// Mutation requires explicit opt-in:
+// Изменение требует явного разрешения:
 let mut config = config;
-config.allowed_origins.push("*.safe.com".into()); // OK — visibly mutable
+config.allowed_origins.push("*.safe.com".into()); // Можно: изменяемость видна
 
-// "mut" in the signature tells every reader: "this function modifies data"
+// "mut" в сигнатуре говорит каждому читателю: «эта функция изменяет данные»
 fn add_origin(config: &mut Config, origin: String) {
     config.allowed_origins.push(origin);
 }
 ```
 
-#### Functional Programming: First-Class vs Afterthought
+#### Функциональное программирование: полноценное и приделанное
 ```csharp
-// C# — FP bolted on; LINQ is expressive but the language fights you
+// C#: функциональный стиль приделан; LINQ выразителен, но язык мешает
 public IEnumerable<Order> GetHighValueOrders(IEnumerable<Order> orders)
 {
     return orders
-        .Where(o => o.Total > 1000)   // Func<Order, bool> — heap-allocated delegate
-        .Select(o => new OrderSummary  // Anonymous type or extra class
+        .Where(o => o.Total > 1000)   // Func<Order, bool>: делегат в куче
+        .Select(o => new OrderSummary  // Анонимный тип или лишний класс
         {
             Id = o.Id,
             Total = o.Total
         })
         .OrderByDescending(o => o.Total);
-    // No exhaustive matching on results
-    // Null can sneak in anywhere in the pipeline
-    // Can't enforce purity — any lambda might have side effects
+    // Полного сопоставления результатов нет
+    // null может появиться в любом месте конвейера
+    // Чистоту не проверить: любая лямбда может иметь побочные эффекты
 }
 ```
 
 ```rust
-// Rust — FP is a first-class citizen
+// Rust: функциональный стиль полноценный
 fn get_high_value_orders(orders: &[Order]) -> Vec<OrderSummary> {
     orders.iter()
-        .filter(|o| o.total > 1000)      // Zero-cost closure, no heap allocation
-        .map(|o| OrderSummary {           // Type-checked struct
+        .filter(|o| o.total > 1000)      // Замыкание нулевой стоимости, без выделения в куче
+        .map(|o| OrderSummary {           // Структура, проверенная типами
             id: o.id,
             total: o.total,
         })
         .sorted_by(|a, b| b.total.cmp(&a.total)) // itertools
         .collect()
-    // No nulls anywhere in the pipeline
-    // Closures are monomorphized — zero overhead vs hand-written loops
-    // Purity enforced: &[Order] means the function CAN'T modify orders
+    // null в конвейере нет нигде
+    // Замыкания мономорфизируются: накладных расходов нет по сравнению с ручным циклом
+    // Чистота обеспечена: &[Order] значит, что функция НЕ МОЖЕТ изменять orders
 }
 ```
 
-#### Inheritance: Elegant in Theory, Fragile in Practice
+#### Наследование: изящное в теории, хрупкое на практике
 ```csharp
-// C# — The fragile base class problem
+// C#: проблема хрупкого базового класса
 public class Animal
 {
     public virtual string Speak() => "...";
@@ -359,20 +360,20 @@ public class Dog : Animal
 
 public class RobotDog : Dog
 {
-    // Which Speak() does Greet() call? What if Dog changes?
-    // Diamond problem with interfaces + default methods
-    // Tight coupling: changing Animal can break RobotDog silently
+    // Какой Speak() вызовет Greet()? А если Dog изменится?
+    // Ромбовидная проблема с интерфейсами и методами по умолчанию
+    // Жёсткая связанность: изменение Animal может молча сломать RobotDog
 }
 
-// Common C# anti-patterns:
-// - God base classes with 20 virtual methods
-// - Deep hierarchies (5+ levels) nobody can reason about
-// - "protected" fields creating hidden coupling
-// - Base class changes silently altering derived behavior
+// Частые антиприёмы C#:
+// - Базовые классы на всё с 20 виртуальными методами
+// - Глубокие иерархии в 5+ уровней, которые никто не может осмыслить
+// - Поля "protected", создающие скрытую связанность
+// - Изменения базового класса молча меняют поведение наследников
 ```
 
 ```rust
-// Rust — Composition over inheritance, enforced by the language
+// Rust: композиция вместо наследования, это обеспечивает язык
 trait Speaker {
     fn speak(&self) -> &str;
 }
@@ -387,149 +388,149 @@ struct Dog;
 impl Speaker for Dog {
     fn speak(&self) -> &str { "Woof!" }
 }
-impl Greeter for Dog {} // Uses default greet()
+impl Greeter for Dog {} // Использует greet() по умолчанию
 
 struct RobotDog {
-    voice: String, // Composition: owns its own data
+    voice: String, // Композиция: владеет своими данными
 }
 impl Speaker for RobotDog {
     fn speak(&self) -> &str { &self.voice }
 }
-impl Greeter for RobotDog {} // Clear, explicit behavior
+impl Greeter for RobotDog {} // Поведение ясное и явное
 
-// No fragile base class problem — no base classes at all
-// No hidden coupling — traits are explicit contracts
-// No diamond problem — trait coherence rules prevent ambiguity
-// Adding a method to Speaker? Compiler tells you everywhere to implement it.
+// Проблемы хрупкого базового класса нет: базовых классов нет вовсе
+// Скрытой связанности нет: трейты это явные контракты
+// Ромбовидной проблемы нет: правила согласованности трейтов не дают неоднозначности
+// Добавили метод в Speaker? Компилятор скажет везде, где его надо реализовать.
 ```
 
-> **Key insight**: In C#, correctness is a discipline — you hope developers
-> follow conventions, write tests, and catch edge cases in code review.
-> In Rust, correctness is a **property of the type system** — entire
-> categories of bugs (null derefs, forgotten variants, accidental mutation,
-> data races) are structurally impossible.
+> **Главное:** в C# корректность держится на дисциплине: вы надеетесь, что разработчики
+> следуют соглашениям, пишут тесты и ловят крайние случаи на рецензии.
+> В Rust корректность становится **свойством системы типов**: целые
+> категории ошибок (обращение к null, забытые варианты, случайное изменение,
+> гонки данных) структурно невозможны.
 
 ***
 
-### 4. Unpredictable Performance Due to GC
+### 4. Непредсказуемая производительность из-за сборщика мусора
 ```csharp
-// C# - GC can pause at any time
+// C#: сборщик мусора может приостановить работу в любой момент
 public class HighFrequencyTrader
 {
     private List<Trade> trades = new List<Trade>();
     
     public void ProcessMarketData(MarketTick tick)
     {
-        // Allocations can trigger GC at worst possible moment
+        // Выделения памяти могут вызвать сборку мусора в худший момент
         var analysis = new MarketAnalysis(tick);
         trades.Add(new Trade(analysis.Signal, tick.Price));
         
-        // GC might pause here during critical market moment
-        // Pause duration: 1-100ms depending on heap size
+        // Здесь сборщик мусора может приостановить работу в критический момент рынка
+        // Длительность паузы: от 1 до 100 мс в зависимости от размера кучи
     }
 }
 ```
 
 ```rust
-// Rust - Predictable, deterministic performance
+// Rust: предсказуемая, детерминированная производительность
 struct HighFrequencyTrader {
     trades: Vec<Trade>,
 }
 
 impl HighFrequencyTrader {
     fn process_market_data(&mut self, tick: MarketTick) {
-        // Extract Copy field before moving `tick` into analysis
+        // Извлекаем поле Copy до перемещения `tick` в analysis
         let price = tick.price;
 
-        // Zero allocations, predictable performance
+        // Нулевые выделения, предсказуемая производительность
         let analysis = MarketAnalysis::from(tick);
         self.trades.push(Trade::new(analysis.signal(), price));
         
-        // No GC pauses, consistent sub-microsecond latency
-        // Performance guaranteed by type system
+        // Пауз сборщика мусора нет, стабильная задержка меньше микросекунды
+        // Производительность гарантирована системой типов
     }
 }
 ```
 
 ***
 
-## When to Choose Rust Over C#
+## Когда выбирать Rust вместо C#
 
-### ✅ Choose Rust When:
-- **Correctness matters**: State machines, protocol implementations, financial logic — where a missed case is a production incident, not a test failure
-- **Performance is critical**: Real-time systems, high-frequency trading, game engines
-- **Memory usage matters**: Embedded systems, cloud costs, mobile applications
-- **Predictability required**: Medical devices, automotive, financial systems
-- **Security is paramount**: Cryptography, network security, system-level code
-- **Long-running services**: Where GC pauses cause issues
-- **Resource-constrained environments**: IoT, edge computing
-- **System programming**: CLI tools, databases, web servers, operating systems
+### ✅ Выбирайте Rust, когда:
+- **Корректность важна**: конечные автоматы, реализации протоколов, финансовая логика, где пропущенный случай даёт инцидент в работе, а не падение теста
+- **Производительность критична**: системы реального времени, высокочастотная торговля, игровые движки
+- **Расход памяти важен**: встроенные системы, расходы на облако, мобильные приложения
+- **Нужна предсказуемость**: медицинские приборы, автомобильные системы, финансовые системы
+- **Безопасность на первом месте**: криптография, сетевая безопасность, системный код
+- **Службы работают долго**: там, где паузы сборщика мусора мешают
+- **Ресурсы ограничены**: интернет вещей, вычисления на периферии
+- **Системное программирование**: утилиты командной строки, базы данных, веб-серверы, операционные системы
 
-### ✅ Stay with C# When:
-- **Rapid application development**: Business applications, CRUD applications
-- **Large existing codebase**: When migration cost is prohibitive
-- **Team expertise**: When Rust learning curve doesn't justify benefits
-- **Enterprise integrations**: Heavy .NET Framework/Windows dependencies
-- **GUI applications**: WPF, WinUI, Blazor ecosystems
-- **Time to market**: When development speed trumps performance
+### ✅ Оставайтесь на C#, когда:
+- **Нужна быстрая разработка приложений**: бизнес-приложения, приложения с операциями создания, чтения, изменения и удаления данных
+- **Есть большой существующий код**: когда стоимость перехода слишком велика
+- **Опыт команды решает**: когда выгоды не оправдывают затрат на изучение Rust
+- **Нужны корпоративные интеграции**: сильная зависимость от .NET Framework и Windows
+- **Нужны оконные приложения**: экосистемы WPF, WinUI, Blazor
+- **Важен срок выхода на рынок**: когда скорость разработки важнее производительности
 
-### 🔄 Consider Both (Hybrid Approach):
-- **Performance-critical components in Rust**: Called from C# via P/Invoke
-- **Business logic in C#**: Familiar, productive development
-- **Gradual migration**: Start with new services in Rust
-
-***
-
-## Real-World Impact: Why Companies Choose Rust
-
-### Dropbox: Storage Infrastructure
-- **Before (Python)**: High CPU usage, memory overhead
-- **After (Rust)**: 10x performance improvement, 50% memory reduction
-- **Result**: Millions saved in infrastructure costs
-
-### Discord: Voice/Video Backend  
-- **Before (Go)**: GC pauses causing audio drops
-- **After (Rust)**: Consistent low-latency performance
-- **Result**: Better user experience, reduced server costs
-
-### Microsoft: Windows Components
-- **Rust in Windows**: File system, networking stack components
-- **Benefit**: Memory safety without performance cost
-- **Impact**: Fewer security vulnerabilities, same performance
-
-### Why This Matters for C# Developers:
-1. **Complementary skills**: Rust and C# solve different problems
-2. **Career growth**: Systems programming expertise increasingly valuable
-3. **Performance understanding**: Learn zero-cost abstractions
-4. **Safety mindset**: Apply ownership thinking to any language
-5. **Cloud costs**: Performance directly impacts infrastructure spend
+### 🔄 Рассмотрите оба языка вместе:
+- **Критичные по производительности части на Rust**: вызов из C# через P/Invoke
+- **Бизнес-логика на C#**: привычная и продуктивная разработка
+- **Постепенный переход**: новые службы сразу на Rust
 
 ***
 
-## Language Philosophy Comparison
+## Практический результат: почему компании выбирают Rust
 
-### C# Philosophy
-- **Productivity first**: Rich tooling, extensive framework, "pit of success"
-- **Managed runtime**: Garbage collection handles memory automatically
-- **Enterprise-focused**: Strong typing with reflection, extensive standard library
-- **Object-oriented**: Classes, inheritance, interfaces as primary abstractions
+### Dropbox: инфраструктура хранения
+- **До, Python**: высокий расход процессора, накладные расходы памяти
+- **После, Rust**: рост производительности в 10 раз, сокращение памяти вдвое
+- **Результат**: экономия миллионов на инфраструктуре
 
-### Rust Philosophy
-- **Performance without sacrifice**: Zero-cost abstractions, no runtime overhead
-- **Memory safety**: Compile-time guarantees prevent crashes and security vulnerabilities
-- **Systems programming**: Direct hardware access with high-level abstractions
-- **Functional + systems**: Immutability by default, ownership-based resource management
+### Discord: серверная часть голоса и видео
+- **До, Go**: паузы сборщика мусора вызывали провалы звука
+- **После, Rust**: стабильно низкая задержка
+- **Результат**: лучше опыт пользователей, ниже расходы на серверы
+
+### Microsoft: компоненты Windows
+- **Rust в Windows**: компоненты файловой системы и сетевого стека
+- **Выгода**: безопасность памяти без потери производительности
+- **Результат**: меньше уязвимостей, та же производительность
+
+### Почему это важно разработчику на C#:
+1. **Дополняющие навыки**: Rust и C# решают разные задачи
+2. **Рост в карьере**: экспертиза в системном программировании ценится всё выше
+3. **Понимание производительности**: изучите абстракции нулевой стоимости
+4. **Мышление о безопасности**: применяйте подход через владение в любом языке
+5. **Расходы на облако**: производительность прямо влияет на инфраструктурные затраты
+
+***
+
+## Сравнение философии языков
+
+### Философия C#
+- **Продуктивность прежде всего**: богатые инструменты, обширная платформа, «яма успеха»
+- **Управляемая среда выполнения**: сборка мусора освобождает память автоматически
+- **Ориентация на предприятия**: строгая типизация с рефлексией, обширная стандартная библиотека
+- **Объектно-ориентированный**: классы, наследование и интерфейсы как основные абстракции
+
+### Философия Rust
+- **Производительность без жертв**: абстракции нулевой стоимости, без накладных расходов
+- **Безопасность памяти**: гарантии при компиляции не дают падений и уязвимостей
+- **Системное программирование**: прямой доступ к оборудованию с высокоуровневыми абстракциями
+- **Функциональный и системный**: неизменяемость по умолчанию, управление ресурсами через владение
 
 ```mermaid
 graph TD
-    subgraph "C# Development Model"
-        CS_CODE["C# Source Code<br/>Classes, Methods, Properties"]
-        CS_COMPILE["C# Compiler<br/>(csc.exe)"]
-        CS_IL["Intermediate Language<br/>(IL bytecode)"]
-        CS_RUNTIME[".NET Runtime<br/>(CLR)"]
-        CS_JIT["Just-In-Time Compiler"]
-        CS_NATIVE["Native Machine Code"]
-        CS_GC["Garbage Collector<br/>(Memory management)"]
+    subgraph "Модель разработки на C#"
+        CS_CODE["Исходный код C#<br/>классы, методы, свойства"]
+        CS_COMPILE["Компилятор C#<br/>(csc.exe)"]
+        CS_IL["Промежуточный язык<br/>(байт-код IL)"]
+        CS_RUNTIME["Среда .NET<br/>(CLR)"]
+        CS_JIT["Компилятор точно в срок"]
+        CS_NATIVE["Машинный код"]
+        CS_GC["Сборщик мусора<br/>(управление памятью)"]
         
         CS_CODE --> CS_COMPILE
         CS_COMPILE --> CS_IL
@@ -538,20 +539,20 @@ graph TD
         CS_JIT --> CS_NATIVE
         CS_RUNTIME --> CS_GC
         
-        CS_BENEFITS["[OK] Fast development<br/>[OK] Rich ecosystem<br/>[OK] Automatic memory management<br/>[ERROR] Runtime overhead<br/>[ERROR] GC pauses<br/>[ERROR] Platform dependency"]
+        CS_BENEFITS["[OK] Быстрая разработка<br/>[OK] Богатая экосистема<br/>[OK] Автоматическое управление памятью<br/>[ERROR] Накладные расходы при работе<br/>[ERROR] Паузы сборщика мусора<br/>[ERROR] Зависимость от платформы"]
     end
     
-    subgraph "Rust Development Model"
-        RUST_CODE["Rust Source Code<br/>Structs, Enums, Functions"]
-        RUST_COMPILE["Rust Compiler<br/>(rustc)"]
-        RUST_NATIVE["Native Machine Code<br/>(Direct compilation)"]
-        RUST_ZERO["Zero Runtime<br/>(No VM, No GC)"]
+    subgraph "Модель разработки на Rust"
+        RUST_CODE["Исходный код Rust<br/>структуры, перечисления, функции"]
+        RUST_COMPILE["Компилятор Rust<br/>(rustc)"]
+        RUST_NATIVE["Машинный код<br/>(прямая компиляция)"]
+        RUST_ZERO["Без среды выполнения<br/>(нет виртуальной машины и сборщика мусора)"]
         
         RUST_CODE --> RUST_COMPILE
         RUST_COMPILE --> RUST_NATIVE
         RUST_NATIVE --> RUST_ZERO
         
-        RUST_BENEFITS["[OK] Maximum performance<br/>[OK] Memory safety<br/>[OK] No runtime dependencies<br/>[ERROR] Steeper learning curve<br/>[ERROR] Longer compile times<br/>[ERROR] More explicit code"]
+        RUST_BENEFITS["[OK] Максимальная производительность<br/>[OK] Безопасность памяти<br/>[OK] Нет зависимостей среды выполнения<br/>[ERROR] Крутая кривая обучения<br/>[ERROR] Долгая компиляция<br/>[ERROR] Более явный код"]
     end
     
     style CS_BENEFITS fill:#e3f2fd,color:#000
@@ -562,22 +563,20 @@ graph TD
 
 ***
 
-## Quick Reference: Rust vs C#
+## Краткий справочник: Rust и C#
 
-| **Concept** | **C#** | **Rust** | **Key Difference** |
+| **Понятие** | **C#** | **Rust** | **Главное различие** |
 |-------------|--------|----------|-------------------|
-| Memory management | Garbage collector | Ownership system | Zero-cost, deterministic cleanup |
-| Null references | `null` everywhere | `Option<T>` | Compile-time null safety |
-| Error handling | Exceptions | `Result<T, E>` | Explicit, no hidden control flow |
-| Mutability | Mutable by default | Immutable by default | Opt-in to mutation |
-| Type system | Reference/value types | Ownership types | Move semantics, borrowing |
-| Assemblies | GAC, app domains (.NET Framework); side-by-side (.NET 5+) | Crates | Static linking, no runtime |
-| Namespaces | `using System.IO` | `use std::fs` | Module system |
-| Interfaces | `interface IFoo` | `trait Foo` | Default implementations |
-| Generics | `List<T>` (optional constraints via `where`) | `Vec<T>` (trait bounds like `T: Clone`) | Zero-cost abstractions |
-| Threading | locks, async/await | Ownership + Send/Sync | Data race prevention |
-| Performance | JIT compilation | AOT compilation | Predictable, no GC pauses |
+| Управление памятью | Сборщик мусора | Система владения | Освобождение без затрат и детерминированное |
+| Null-ссылки | `null` повсюду | `Option<T>` | Безопасность при null при компиляции |
+| Обработка ошибок | Исключения | `Result<T, E>` | Явно, без скрытых переходов управления |
+| Изменяемость | Изменяемо по умолчанию | Неизменяемо по умолчанию | Изменение по явному разрешению |
+| Система типов | Ссылочные и значимые типы | Типы владения | Семантика перемещения, заимствование |
+| Сборки | GAC и домены приложений в .NET Framework; параллельные версии в .NET 5+ | Крейты | Статическая компоновка, без среды выполнения |
+| Пространства имён | `using System.IO` | `use std::fs` | Система модулей |
+| Интерфейсы | `interface IFoo` | `trait Foo` | Реализации по умолчанию |
+| Обобщённые типы | `List<T>` с необязательными ограничениями через `where` | `Vec<T>` с границами трейтов вроде `T: Clone` | Абстракции нулевой стоимости |
+| Работа с потоками | блокировки, async/await | Владение и Send/Sync | Предотвращение гонок данных |
+| Производительность | Компиляция точно в срок | Компиляция заранее | Предсказуемо, без пауз сборщика мусора |
 
 ***
-
-

@@ -1,13 +1,13 @@
-## Common Python Patterns in Rust
+## Частые приёмы Python в Rust
 
-> **What you'll learn:** How to translate dict→struct, class→struct+impl, list comprehension→iterator chain,
-> decorator→trait, and context manager→Drop/RAII. Plus essential crates and an incremental adoption strategy.
+> **Что вы изучите:** как переводить dict в структуру, класс в структуру с impl, генератор списка в цепочку итераторов,
+> декоратор в трейт, менеджер контекста в Drop и RAII. А также основные крейты и порядок постепенного перехода.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 средний уровень
 
-### Dictionary → Struct
+### Словарь и структура
 ```python
-# Python — dict as data container (very common)
+# Python: словарь как контейнер данных, очень часто
 user = {
     "name": "Alice",
     "age": 30,
@@ -18,7 +18,7 @@ print(user["name"])
 ```
 
 ```rust
-// Rust — struct with named fields
+// Rust: структура с именованными полями
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 struct User {
     name: String,
@@ -36,9 +36,9 @@ let user = User {
 println!("{}", user.name);
 ```
 
-### Context Manager → RAII (Drop)
+### Менеджер контекста и RAII (Drop)
 ```python
-# Python — context manager for resource cleanup
+# Python: менеджер контекста для очистки ресурса
 class FileManager:
     def __init__(self, path):
         self.file = open(path, 'w')
@@ -51,11 +51,11 @@ class FileManager:
 
 with FileManager("output.txt") as f:
     f.write("hello")
-# File automatically closed when exiting `with`
+# Файл закрывается автоматически при выходе из with
 ```
 
 ```rust
-// Rust — RAII: Drop trait runs when value goes out of scope
+// Rust: RAII. Трейт Drop срабатывает при выходе значения из области видимости
 use std::fs::File;
 use std::io::Write;
 
@@ -63,14 +63,14 @@ fn write_file() -> std::io::Result<()> {
     let mut file = File::create("output.txt")?;
     file.write_all(b"hello")?;
     Ok(())
-    // File automatically closed when `file` goes out of scope
-    // No `with` needed — RAII handles it!
+    // Файл закрывается автоматически при выходе file из области видимости.
+    // with не нужен: очистку делает RAII.
 }
 ```
 
-### Decorator → Higher-Order Function or Macro
+### Декоратор и функция высшего порядка либо макрос
 ```python
-# Python — decorator for timing
+# Python: декоратор для измерения времени
 import functools, time
 
 def timed(func):
@@ -89,7 +89,7 @@ def slow_function():
 ```
 
 ```rust
-// Rust — no decorators, use wrapper functions or macros
+// Rust: декораторов нет. Применяйте функции-обёртки или макросы
 use std::time::Instant;
 
 fn timed<F, R>(name: &str, f: F) -> R
@@ -102,16 +102,16 @@ where
     result
 }
 
-// Usage:
+// Применение:
 let result = timed("slow_function", || {
     std::thread::sleep(std::time::Duration::from_secs(1));
     42
 });
 ```
 
-### Iterator Pipeline (Data Processing)
+### Конвейер итераторов для обработки данных
 ```python
-# Python — chain of transformations
+# Python: цепочка преобразований
 import csv
 from collections import Counter
 
@@ -128,7 +128,7 @@ def analyze_sales(filename):
 ```
 
 ```rust
-// Rust — iterator chains with strong types
+// Rust: цепочки итераторов со строгими типами
 use std::collections::HashMap;
 
 #[derive(Debug, serde::Deserialize)]
@@ -155,9 +155,9 @@ fn analyze_sales(filename: &str) -> Vec<(String, usize)> {
 }
 ```
 
-### Global Config / Singleton
+### Глобальная конфигурация и единственный экземпляр
 ```python
-# Python — module-level singleton (common pattern)
+# Python: единственный экземпляр уровня модуля, частый приём
 # config.py
 import json
 
@@ -171,11 +171,11 @@ class Config:
                 cls._instance.data = json.load(f)
         return cls._instance
 
-config = Config()  # Module-level singleton
+config = Config()  # Единственный экземпляр уровня модуля
 ```
 
 ```rust
-// Rust — OnceLock for lazy static initialization (Rust 1.70+)
+// Rust: OnceLock для ленивой статической инициализации, Rust 1.70+
 use std::sync::OnceLock;
 use serde_json::Value;
 
@@ -190,74 +190,74 @@ fn get_config() -> &'static Value {
     })
 }
 
-// Usage anywhere:
+// Применение где угодно:
 let db_host = get_config()["database"]["host"].as_str().unwrap();
 ```
 
 ***
 
-## Essential Crates for Python Developers
+## Основные крейты для разработчиков на Python
 
-### Data Processing & Serialization
+### Обработка данных и сериализация
 
-| Task | Python | Rust Crate | Notes |
+| Задача | Python | Крейт Rust | Примечание |
 |------|--------|-----------|-------|
-| JSON | `json` | `serde_json` | Type-safe serialization |
-| CSV | `csv`, `pandas` | `csv` | Streaming, low memory |
-| YAML | `pyyaml` | `serde_yaml` | Config files |
-| TOML | `tomllib` | `toml` | Config files |
-| Data validation | `pydantic` | `serde` + custom | Compile-time validation |
-| Date/time | `datetime` | `chrono` | Full timezone support |
-| Regex | `re` | `regex` | Very fast |
-| UUID | `uuid` | `uuid` | Same concept |
+| JSON | `json` | `serde_json` | Безопасная по типам сериализация |
+| CSV | `csv`, `pandas` | `csv` | Потоковая обработка, мало памяти |
+| YAML | `pyyaml` | `serde_yaml` | Файлы конфигурации |
+| TOML | `tomllib` | `toml` | Файлы конфигурации |
+| Проверка данных | `pydantic` | `serde` и своя логика | Проверка при компиляции |
+| Дата и время | `datetime` | `chrono` | Полная поддержка часовых поясов |
+| Регулярные выражения | `re` | `regex` | Очень быстро |
+| UUID | `uuid` | `uuid` | То же понятие |
 
-### Web & Network
+### Веб и сеть
 
-| Task | Python | Rust Crate | Notes |
+| Задача | Python | Крейт Rust | Примечание |
 |------|--------|-----------|-------|
-| HTTP client | `requests` | `reqwest` | Async-first |
-| Web framework | `FastAPI`/`Flask` | `axum` / `actix-web` | Very fast |
-| WebSocket | `websockets` | `tokio-tungstenite` | Async |
-| gRPC | `grpcio` | `tonic` | Full support |
-| Database (SQL) | `sqlalchemy` | `sqlx` / `diesel` | Compile-time checked SQL |
-| Redis | `redis-py` | `redis` | Async support |
+| Клиент HTTP | `requests` | `reqwest` | Асинхронный по умолчанию |
+| Веб-каркас | `FastAPI`, `Flask` | `axum`, `actix-web` | Очень быстро |
+| WebSocket | `websockets` | `tokio-tungstenite` | Асинхронно |
+| gRPC | `grpcio` | `tonic` | Полная поддержка |
+| База данных SQL | `sqlalchemy` | `sqlx`, `diesel` | SQL проверяется при компиляции |
+| Redis | `redis-py` | `redis` | Асинхронная поддержка |
 
-### CLI & System
+### Командная строка и система
 
-| Task | Python | Rust Crate | Notes |
+| Задача | Python | Крейт Rust | Примечание |
 |------|--------|-----------|-------|
-| CLI args | `argparse`/`click` | `clap` | Derive macros |
-| Colored output | `colorama` | `colored` | Terminal colors |
-| Progress bar | `tqdm` | `indicatif` | Same UX |
-| File watching | `watchdog` | `notify` | Cross-platform |
-| Logging | `logging` | `tracing` | Structured, async-ready |
-| Env vars | `os.environ` | `std::env` + `dotenvy` | .env support |
-| Subprocess | `subprocess` | `std::process::Command` | Built-in |
-| Temp files | `tempfile` | `tempfile` | Same name! |
+| Аргументы | `argparse`, `click` | `clap` | Макросы derive |
+| Цветной вывод | `colorama` | `colored` | Цвета терминала |
+| Индикатор хода | `tqdm` | `indicatif` | Тот же вид |
+| Наблюдение за файлами | `watchdog` | `notify` | Все платформы |
+| Журналирование | `logging` | `tracing` | Структурировано, готово к асинхронности |
+| Переменные окружения | `os.environ` | `std::env` и `dotenvy` | Поддержка .env |
+| Подпроцессы | `subprocess` | `std::process::Command` | Встроено |
+| Временные файлы | `tempfile` | `tempfile` | То же имя |
 
-### Testing
+### Тестирование
 
-| Task | Python | Rust Crate | Notes |
+| Задача | Python | Крейт Rust | Примечание |
 |------|--------|-----------|-------|
-| Test framework | `pytest` | Built-in + `rstest` | `cargo test` |
-| Mocking | `unittest.mock` | `mockall` | Trait-based |
-| Property testing | `hypothesis` | `proptest` | Similar API |
-| Snapshot testing | `syrupy` | `insta` | Snapshot approval |
-| Benchmarking | `pytest-benchmark` | `criterion` | Statistical |
-| Code coverage | `coverage.py` | `cargo-tarpaulin` | LLVM-based |
+| Каркас тестов | `pytest` | Встроенный и `rstest` | `cargo test` |
+| Подмена | `unittest.mock` | `mockall` | Через трейты |
+| Тестирование свойств | `hypothesis` | `proptest` | Похожий API |
+| Тестирование снимками | `syrupy` | `insta` | Утверждение снимков |
+| Измерение быстродействия | `pytest-benchmark` | `criterion` | Статистика |
+| Покрытие кода | `coverage.py` | `cargo-tarpaulin` | На основе LLVM |
 
 ***
 
-## Incremental Adoption Strategy
+## Порядок постепенного перехода
 
 ```mermaid
 flowchart TB
-    A["1️⃣ Profile Python<br/>(find hotspots)"] --> B["2️⃣ Write Rust Extension<br/>(PyO3 + maturin)"]
-    B --> C["3️⃣ Replace Python Call<br/>(same API)"]
-    C --> D["4️⃣ Expand Gradually<br/>(more functions)"]
-    D --> E{"Full rewrite<br/>worth it?"}
-    E -->|Yes| F["Pure Rust🦀"]
-    E -->|No| G["Hybrid🐍+🦀"]
+    A["1️⃣ Профилируйте Python:<br/>найдите горячие участки"] --> B["2️⃣ Напишите расширение Rust<br/>PyO3 и maturin"]
+    B --> C["3️⃣ Замените вызов Python<br/>тот же API"]
+    C --> D["4️⃣ Расширяйте постепенно<br/>новые функции"]
+    D --> E{"Полная перепись<br/>оправдана?"}
+    E -->|Да| F["Только Rust 🦀"]
+    E -->|Нет| G["Гибрид 🐍 и 🦀"]
     style A fill:#ffeeba
     style B fill:#fff3cd
     style C fill:#d4edda
@@ -266,64 +266,65 @@ flowchart TB
     style G fill:#c3e6cb
 ```
 
-> 📌 **See also**: [Ch. 14 — Unsafe Rust and FFI](ch14-unsafe-rust-and-ffi.md) covers the low-level FFI details needed for PyO3 bindings.
+> 📌 **См. также**: [глава 14 — небезопасный Rust и FFI](ch14-unsafe-rust-and-ffi.md) разбирает низкоуровневые детали FFI, нужные для привязок PyO3.
 
-### Step 1: Identify Hotspots
+### Шаг 1. Найдите горячие участки
 
 ```python
-# Profile your Python code first
+# Сначала профилируйте код Python
 import cProfile
-cProfile.run('main()')  # Find the CPU-intensive functions
+cProfile.run('main()')  # Найдите функции, нагружающие процессор
 
-# Or use py-spy for sampling profiler:
+# Или применяйте выборочный профилировщик py-spy:
 # py-spy top --pid <python-pid>
 # py-spy record -o profile.svg -- python main.py
 ```
 
-### Step 2: Write Rust Extension for Hotspot
+### Шаг 2. Напишите расширение Rust для горячего участка
 
 ```bash
-# Create a Rust extension with maturin
+# Создайте расширение Rust через maturin
 cd my_python_project
 maturin init --bindings pyo3
 
-# Write the hot function in Rust (see PyO3 section above)
-# Build and install:
+# Напишите горячую функцию на Rust, см. раздел о PyO3
+# Сборка и установка:
 maturin develop --release
 ```
 
-### Step 3: Replace Python Call with Rust Call
+### Шаг 3. Замените вызов Python на вызов Rust
 
 ```python
-# Before:
-result = python_hot_function(data)  # Slow
+# Было:
+result = python_hot_function(data)  # Медленно
 
-# After:
+# Стало:
 import my_rust_extension
-result = my_rust_extension.hot_function(data)  # Fast!
+result = my_rust_extension.hot_function(data)  # Быстро
 
-# Same API, same tests, 10-100x faster
+# Тот же API, те же тесты, в 10–100 раз быстрее
 ```
 
-### Step 4: Expand Gradually
+### Шаг 4. Расширяйте постепенно
 
-```rust
-Week 1-2: Replace one CPU-bound function with Rust
-Week 3-4: Replace data parsing/validation layer
-Month 2:  Replace core data pipeline
-Month 3+: Consider full Rust rewrite if benefits justify it
+```text
+Недели 1–2: одну функцию на процессоре замените на Rust
+Недели 3–4: замените слой разбора и проверки данных
+Месяц 2:   замените основной конвейер данных
+Месяц 3+:  рассмотрите полную перепись на Rust, если выигрыш оправдан
 
-Key principle: keep Python for orchestration, use Rust for computation.
+Главный принцип: Python для оркестрации, Rust для вычислений.
 ```
 
 ---
 
-## 💼 Case Study: Accelerating a Data Pipeline with PyO3
+## 💼 Разбор: ускорение конвейера данных через PyO3
 
-A fintech startup has a Python data pipeline that processes 2GB of daily transaction CSV files. The critical bottleneck is a validation + transformation step:
+У финтех-стартапа конвейер Python обрабатывает 2 ГБ файлов транзакций в день.
+Узкое место — проверка и преобразование данных:
 
 ```python
-# Python — the slow part (~12 minutes for 2GB)
+# Python: медленная часть, около 12 минут на 2 ГБ
 import csv
 from decimal import Decimal
 from datetime import datetime
@@ -333,12 +334,12 @@ def validate_and_transform(filepath: str) -> list[dict]:
     with open(filepath) as f:
         reader = csv.DictReader(f)
         for row in reader:
-            # Parse and validate each field
+            # Разбор и проверка каждого поля
             amount = Decimal(row["amount"])
             if amount < 0:
                 raise ValueError(f"Negative amount: {amount}")
             date = datetime.strptime(row["date"], "%Y-%m-%d")
-            category = categorize(row["merchant"])  # String matching, ~50 rules
+            category = categorize(row["merchant"])  # Сопоставление строк, около 50 правил
 
             results.append({
                 "amount_cents": int(amount * 100),
@@ -347,15 +348,17 @@ def validate_and_transform(filepath: str) -> list[dict]:
                 "merchant": row["merchant"].strip().lower(),
             })
     return results
-# ~12 minutes for 15M rows. Tried pandas — got to ~8 minutes but 6GB RAM.
+# Около 12 минут на 15 миллионов строк. Пробовали pandas:
+# около 8 минут, но 6 ГБ памяти.
 ```
 
-**Step 1**: Profile and identify the hotspot (CSV parsing + Decimal conversion + string matching = 95% of time).
+**Шаг 1**: профилирование показало узкое место: разбор CSV, преобразование Decimal
+и сопоставление строк дают 95 % времени.
 
-**Step 2**: Write the Rust extension:
+**Шаг 2**: расширение на Rust:
 
 ```rust
-// src/lib.rs — PyO3 extension
+// src/lib.rs: расширение PyO3
 use pyo3::prelude::*;
 use pyo3::types::PyList;
 use std::fs::File;
@@ -370,7 +373,7 @@ struct Transaction {
 }
 
 fn categorize(merchant: &str) -> &'static str {
-    // Aho-Corasick or simple rules — compiled once, blazing fast
+    // Aho-Corasick или простые правила: компилируются один раз, работают быстро
     if merchant.contains("amazon") { "shopping" }
     else if merchant.contains("uber") || merchant.contains("lyft") { "transport" }
     else if merchant.contains("starbucks") { "food" }
@@ -382,13 +385,13 @@ fn process_transactions(path: &str) -> PyResult<Vec<(i64, String, String, String
     let file = File::open(path).map_err(|e| pyo3::exceptions::PyIOError::new_err(e.to_string()))?;
     let mut reader = csv::Reader::from_reader(BufReader::new(file));
 
-    let mut results = Vec::with_capacity(15_000_000); // Pre-allocate
+    let mut results = Vec::with_capacity(15_000_000); // Заранее выделяем память
 
     for record in reader.records() {
         let record = record.map_err(|e| pyo3::exceptions::PyValueError::new_err(e.to_string()))?;
         let amount_str = &record[0];
-        let amount_cents = parse_amount_cents(amount_str)?;  // Your custom parser (no Decimal needed)
-        let date = &record[1];  // Already in ISO format, just validate
+        let amount_cents = parse_amount_cents(amount_str)?;  // Свой разбор без Decimal
+        let date = &record[1];  // Уже в формате ISO, нужна только проверка
         let merchant = record[2].trim().to_lowercase();
         let category = categorize(&merchant).to_string();
 
@@ -404,62 +407,62 @@ fn fast_pipeline(m: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 ```
 
-**Step 3**: Replace one line in Python:
+**Шаг 3**: в Python заменена одна строка:
 
 ```python
-# Before:
-results = validate_and_transform("transactions.csv")  # 12 minutes
+# Было:
+results = validate_and_transform("transactions.csv")  # 12 минут
 
-# After:
+# Стало:
 import fast_pipeline
-results = fast_pipeline.process_transactions("transactions.csv")  # 45 seconds
+results = fast_pipeline.process_transactions("transactions.csv")  # 45 секунд
 
-# Same Python orchestration, same tests, same deployment
-# Just one function replaced
+# Та же оркестрация Python, те же тесты, то же развёртывание.
+# Заменена одна функция.
 ```
 
-**Results**:
-| Metric | Python (csv + Decimal) | Rust (PyO3 + csv crate) |
+**Результаты**:
+| Метрика | Python: csv и Decimal | Rust: PyO3 и крейт csv |
 |--------|----------------------|------------------------|
-| Time (2GB / 15M rows) | 12 minutes | 45 seconds |
-| Peak memory | 6GB (pandas) / 2GB (csv) | 200MB |
-| Lines changed in Python | — | 1 (import + call) |
-| Rust code written | — | ~60 lines |
-| Tests passing | 47/47 | 47/47 (unchanged) |
+| Время на 2 ГБ и 15 миллионов строк | 12 минут | 45 секунд |
+| Пиковая память | 6 ГБ на pandas, 2 ГБ на csv | 200 МБ |
+| Изменено строк Python | — | 1: импорт и вызов |
+| Написано кода Rust | — | Около 60 строк |
+| Тесты | 47 из 47 | 47 из 47, без изменений |
 
-> **Key lesson**: You don't need to rewrite your whole application. Find the 5% of code that takes 95% of the time, rewrite that in Rust with PyO3, and keep everything else in Python. The team went from "we need to add more servers" to "one server is enough."
+> **Главный вывод**: переписывать всё приложение не нужно. Найдите 5 % кода, которые
+> занимают 95 % времени, перепишите их на Rust через PyO3, остальное оставьте на Python.
+> Команда перешла от «нужно больше серверов» к «хватает одного сервера».
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Migration Decision Matrix</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: матрица решений о переходе</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: You have a Python web application with these components. For each one, decide: **Keep in Python**, **Rewrite in Rust**, or **PyO3 bridge**. Justify each choice.
+**Задача:** у вас веб-приложение на Python со следующими компонентами. Для каждого решите: **оставить на Python**, **переписать на Rust** или **мост PyO3**. Обоснуйте выбор.
 
-1. Flask route handlers (request parsing, JSON responses)
-2. Image thumbnail generation (CPU-bound, processes 10k images/day)
-3. Database ORM queries (SQLAlchemy)
-4. CSV parser for 2GB financial files (runs nightly)
-5. Admin dashboard (Jinja2 templates)
+1. Обработчики маршрутов Flask: разбор запросов, ответы JSON
+2. Создание миниатюр изображений: работа на процессоре, 10 тысяч изображений в день
+3. Запросы ORM к базе данных, SQLAlchemy
+4. Разбор CSV-файлов на 2 ГБ с финансовыми данными, запуск раз в ночь
+5. Панель администратора на шаблонах Jinja2
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
-| Component | Decision | Rationale |
+| Компонент | Решение | Обоснование |
 |---|---|---|
-| Flask route handlers | 🐍 Keep Python | I/O-bound, framework-heavy, low benefit from Rust |
-| Image thumbnail generation | 🦀 PyO3 bridge | CPU-bound hot path, keep Python API, Rust internals |
-| Database ORM queries | 🐍 Keep Python | SQLAlchemy is mature, queries are I/O-bound |
-| CSV parser (2GB) | 🦀 PyO3 bridge or full Rust | CPU + memory bound, Rust's zero-copy parsing shines |
-| Admin dashboard | 🐍 Keep Python | UI/template code, no performance concern |
+| Обработчики Flask | 🐍 Оставить Python | Работа с вводом-выводом, много кода каркаса, выигрыш от Rust мал |
+| Миниатюры изображений | 🦀 Мост PyO3 | Горячий путь на процессоре. API Python сохраняется, внутри Rust |
+| Запросы ORM | 🐍 Оставить Python | SQLAlchemy зрелая, запросы ограничены вводом-выводом |
+| Разбор CSV на 2 ГБ | 🦀 Мост PyO3 или полностью Rust | Ограничение и процессором, и памятью. Разбор без копирования в Rust даёт большой выигрыш |
+| Панель администратора | 🐍 Оставить Python | Код интерфейса и шаблонов, быстродействие не критично |
 
-**Key takeaway**: The migration sweet spot is CPU-bound, performance-critical code that has a clean boundary. Don't rewrite glue code or I/O-bound handlers — the gains don't justify the cost.
+**Главное**: удачный кандидат на переход — код на процессоре, важный для быстродействия, с чистой границей. Связующий код и обработчики с вводом-выводом переписывать не нужно: выигрыш не оправдает затрат.
 
 </details>
 </details>
 
 ***
-
-

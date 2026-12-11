@@ -1,44 +1,44 @@
-# Phantom Types for Resource Tracking 🟡
+# Фантомные типы для учёта ресурсов 🟡
 
-> **What you'll learn:** How `PhantomData` markers encode register width, DMA direction, and file-descriptor state at the type level — preventing an entire class of resource-mismatch bugs at zero runtime cost.
+> **Что вы изучите:** как маркеры `PhantomData` кодируют ширину регистра, направление DMA и состояние файлового дескриптора на уровне типов. Это предотвращает целый класс ошибок с ресурсами без затрат при работе.
 >
-> **Cross-references:** [ch05](ch05-protocol-state-machines-type-state-for-r.md) (type-state), [ch06](ch06-dimensional-analysis-making-the-compiler.md) (dimensional types), [ch08](ch08-capability-mixins-compile-time-hardware-.md) (mixins), [ch10](ch10-putting-it-all-together-a-complete-diagn.md) (integration)
+> **Связанные главы:** [глава 5](ch05-protocol-state-machines-type-state-for-r.md) о типовом состоянии, [глава 6](ch06-dimensional-analysis-making-the-compiler.md) о типах размерностей, [глава 8](ch08-capability-mixins-compile-time-hardware-.md) о примесях, [глава 10](ch10-putting-it-all-together-a-complete-diagn.md) об интеграции
 
-## The Problem: Mixing Up Resources
+## Проблема: путаница ресурсов
 
-Hardware resources look alike in code but aren't interchangeable:
+Ресурсы оборудования выглядят в коде одинаково, но взаимозаменяемыми не являются:
 
-- A 32-bit register and a 16-bit register are both "registers"
-- A DMA buffer for read and a DMA buffer for write both look like `*mut u8`
-- An open file descriptor and a closed one are both `i32`
+- 32-битный регистр и 16-битный регистр оба «регистры»
+- Буфер DMA на чтение и буфер DMA на запись оба выглядят как `*mut u8`
+- Открытый файловый дескриптор и закрытый оба имеют тип `i32`
 
-In C:
+В C:
 
 ```c
-// C — all registers look the same
+// C: все регистры выглядят одинаково
 uint32_t read_reg32(volatile void *base, uint32_t offset);
 uint16_t read_reg16(volatile void *base, uint32_t offset);
 
-// Bug: reading a 16-bit register with the 32-bit function
-uint32_t status = read_reg32(pcie_bar, LINK_STATUS_REG);  // should be reg16!
+// Ошибка: 16-битный регистр читают 32-битной функцией
+uint32_t status = read_reg32(pcie_bar, LINK_STATUS_REG);  // нужен reg16!
 ```
 
-## Phantom Type Parameters
+## Параметры фантомных типов
 
-A **phantom type** is a type parameter that appears in the struct definition but
-not in any field. It exists purely to carry type-level information:
+**Фантомный тип** — параметр типа, который есть в объявлении структуры, но не в полях.
+Он существует только как носитель сведений уровня типов:
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// Register width markers — zero-sized
+// Маркеры ширины регистра: нулевого размера
 pub struct Width8;
 pub struct Width16;
 pub struct Width32;
 pub struct Width64;
 
-/// A register handle parameterised by its width.
-/// PhantomData<W> costs zero bytes — it's a compile-time-only marker.
+/// Дескриптор регистра, параметризованный шириной.
+/// PhantomData<W> занимает ноль байт: это маркер только для компиляции.
 pub struct Register<W> {
     base: usize,
     offset: usize,
@@ -47,35 +47,35 @@ pub struct Register<W> {
 
 impl Register<Width8> {
     pub fn read(&self) -> u8 {
-        // ... read 1 byte from base + offset ...
-        0 // stub
+        // ... читаем 1 байт из base + offset ...
+        0 // заглушка
     }
     pub fn write(&self, _value: u8) {
-        // ... write 1 byte ...
+        // ... пишем 1 байт ...
     }
 }
 
 impl Register<Width16> {
     pub fn read(&self) -> u16 {
-        // ... read 2 bytes from base + offset ...
-        0 // stub
+        // ... читаем 2 байта из base + offset ...
+        0 // заглушка
     }
     pub fn write(&self, _value: u16) {
-        // ... write 2 bytes ...
+        // ... пишем 2 байта ...
     }
 }
 
 impl Register<Width32> {
     pub fn read(&self) -> u32 {
-        // ... read 4 bytes from base + offset ...
-        0 // stub
+        // ... читаем 4 байта из base + offset ...
+        0 // заглушка
     }
     pub fn write(&self, _value: u32) {
-        // ... write 4 bytes ...
+        // ... пишем 4 байта ...
     }
 }
 
-/// PCIe config space register definitions.
+/// Описания регистров пространства конфигурации PCIe.
 pub struct PcieConfig {
     base: usize,
 }
@@ -105,80 +105,80 @@ impl PcieConfig {
 fn pcie_example() {
     let cfg = PcieConfig { base: 0xFE00_0000 };
 
-    let vid: u16 = cfg.vendor_id().read();    // returns u16 ✅
-    let bar: u32 = cfg.bar0().read();         // returns u32 ✅
+    let vid: u16 = cfg.vendor_id().read();    // возвращает u16 ✅
+    let bar: u32 = cfg.bar0().read();         // возвращает u32 ✅
 
-    // Can't mix them up:
-    // let bad: u32 = cfg.vendor_id().read(); // ❌ ERROR: expected u16
-    // cfg.bar0().write(0u16);                // ❌ ERROR: expected u32
+    // Перепутать нельзя:
+    // let bad: u32 = cfg.vendor_id().read(); // ❌ ОШИБКА: нужен u16
+    // cfg.bar0().write(0u16);                // ❌ ОШИБКА: нужен u32
 }
 ```
 
-## DMA Buffer Access Control
+## Управление доступом к буферам DMA
 
-DMA buffers have direction: some are for **device-to-host** (read), others for
-**host-to-device** (write). Using the wrong direction corrupts data or causes
-bus errors:
+У буферов DMA есть направление: одни для передачи от устройства к хосту, то есть
+на чтение, другие от хоста к устройству, то есть на запись. Неверное направление
+повреждает данные или даёт ошибки шины:
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// Direction markers
-pub struct ToDevice;     // host writes, device reads
-pub struct FromDevice;   // device writes, host reads
+// Маркеры направления
+pub struct ToDevice;     // хост пишет, устройство читает
+pub struct FromDevice;   // устройство пишет, хост читает
 
-/// A DMA buffer with direction enforcement.
+/// Буфер DMA с проверкой направления.
 pub struct DmaBuffer<Dir> {
     ptr: *mut u8,
     len: usize,
-    dma_addr: u64,  // physical address for the device
+    dma_addr: u64,  // физический адрес для устройства
     _dir: PhantomData<Dir>,
 }
 
 impl DmaBuffer<ToDevice> {
-    /// Fill the buffer with data to send to the device.
+    /// Заполняет буфер данными для устройства.
     pub fn write_data(&mut self, data: &[u8]) {
         assert!(data.len() <= self.len);
-        // SAFETY: ptr is valid for self.len bytes (allocated at construction),
-        // and data.len() <= self.len (asserted above).
+        // БЕЗОПАСНОСТЬ: ptr действителен для self.len байт (выделен при создании),
+        // а data.len() <= self.len (проверено выше).
         unsafe { std::ptr::copy_nonoverlapping(data.as_ptr(), self.ptr, data.len()) }
     }
 
-    /// Get the DMA address for the device to read from.
+    /// Адрес DMA, по которому устройство читает данные.
     pub fn device_addr(&self) -> u64 {
         self.dma_addr
     }
 }
 
 impl DmaBuffer<FromDevice> {
-    /// Read data that the device wrote into the buffer.
+    /// Читает данные, которые устройство записало в буфер.
     pub fn read_data(&self) -> &[u8] {
-        // SAFETY: ptr is valid for self.len bytes, and the device
-        // has finished writing (caller ensures DMA transfer is complete).
+        // БЕЗОПАСНОСТЬ: ptr действителен для self.len байт, устройство
+        // закончило запись (вызывающий гарантирует завершение передачи DMA).
         unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
     }
 
-    /// Get the DMA address for the device to write to.
+    /// Адрес DMA, по которому устройство пишет данные.
     pub fn device_addr(&self) -> u64 {
         self.dma_addr
     }
 }
 
-// Can't write to a FromDevice buffer:
+// В буфер FromDevice писать нельзя:
 // fn oops(buf: &mut DmaBuffer<FromDevice>) {
-//     buf.write_data(&[1, 2, 3]);  // ❌ no method `write_data` on DmaBuffer<FromDevice>
+//     buf.write_data(&[1, 2, 3]);  // ❌ у DmaBuffer<FromDevice> нет метода write_data
 // }
 
-// Can't read from a ToDevice buffer:
+// Из буфера ToDevice читать нельзя:
 // fn oops2(buf: &DmaBuffer<ToDevice>) {
-//     let data = buf.read_data();  // ❌ no method `read_data` on DmaBuffer<ToDevice>
+//     let data = buf.read_data();  // ❌ у DmaBuffer<ToDevice> нет метода read_data
 // }
 ```
 
-## File Descriptor Ownership
+## Владение файловым дескриптором
 
-A common bug: using a file descriptor after it's been closed. Phantom types can
-track open/closed state:
+Частая ошибка: применить файловый дескриптор после закрытия. Фантомные типы
+отслеживают состояние открыт и закрыт:
 
 ```rust,ignore
 use std::marker::PhantomData;
@@ -186,7 +186,7 @@ use std::marker::PhantomData;
 pub struct Open;
 pub struct Closed;
 
-/// A file descriptor with state tracking.
+/// Файловый дескриптор с отслеживанием состояния.
 pub struct Fd<State> {
     raw: i32,
     _state: PhantomData<State>,
@@ -194,31 +194,31 @@ pub struct Fd<State> {
 
 impl Fd<Open> {
     pub fn open(path: &str) -> Result<Self, String> {
-        // ... open the file ...
-        Ok(Fd { raw: 3, _state: PhantomData }) // stub
+        // ... открываем файл ...
+        Ok(Fd { raw: 3, _state: PhantomData }) // заглушка
     }
 
     pub fn read(&self, buf: &mut [u8]) -> Result<usize, String> {
-        // ... read from fd ...
-        Ok(0) // stub
+        // ... читаем из fd ...
+        Ok(0) // заглушка
     }
 
     pub fn write(&self, data: &[u8]) -> Result<usize, String> {
-        // ... write to fd ...
-        Ok(data.len()) // stub
+        // ... пишем в fd ...
+        Ok(data.len()) // заглушка
     }
 
-    /// Close the fd — returns a Closed handle.
-    /// The Open handle is consumed, preventing use-after-close.
+    /// Закрывает fd и возвращает дескриптор Closed.
+    /// Дескриптор Open расходуется: применить его после закрытия нельзя.
     pub fn close(self) -> Fd<Closed> {
-        // ... close the fd ...
+        // ... закрываем fd ...
         Fd { raw: self.raw, _state: PhantomData }
     }
 }
 
 impl Fd<Closed> {
-    // No read() or write() methods — they don't exist on Fd<Closed>.
-    // This makes use-after-close a compile error.
+    // Методов read() и write() нет: у Fd<Closed> они не существуют.
+    // Поэтому использование после закрытия даёт ошибку компиляции.
 
     pub fn raw_fd(&self) -> i32 {
         self.raw
@@ -232,16 +232,16 @@ fn fd_example() -> Result<(), String> {
 
     let closed = fd.close();
 
-    // closed.read(&mut buf)?;  // ❌ no method `read` on Fd<Closed>
-    // closed.write(&[1])?;     // ❌ no method `write` on Fd<Closed>
+    // closed.read(&mut buf)?;  // ❌ у Fd<Closed> нет метода read
+    // closed.write(&[1])?;     // ❌ у Fd<Closed> нет метода write
 
     Ok(())
 }
 ```
 
-## Combining Phantom Types with Earlier Patterns
+## Сочетание с предыдущими приёмами
 
-Phantom types compose with everything we've seen:
+Фантомные типы складываются со всем, что мы уже разобрали:
 
 ```rust,ignore
 # use std::marker::PhantomData;
@@ -253,43 +253,43 @@ Phantom types compose with everything we've seen:
 # #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 # pub struct Celsius(pub f64);
 
-/// Combine phantom types (register width) with dimensional types (Celsius).
+/// Фантомный тип ширины регистра вместе с типом размерности Celsius.
 fn read_temp_sensor(reg: &Register<Width16>) -> Celsius {
-    let raw = reg.read();  // guaranteed u16 by phantom type
-    Celsius(raw as f64 * 0.0625)  // guaranteed Celsius by return type
+    let raw = reg.read();  // гарантированно u16 благодаря фантомному типу
+    Celsius(raw as f64 * 0.0625)  // гарантированно Celsius по типу возврата
 }
 
-// The compiler enforces:
-// 1. The register is 16-bit (phantom type)
-// 2. The result is Celsius (newtype)
-// Both at zero runtime cost.
+// Компилятор проверяет:
+// 1. Регистр 16-битный: фантомный тип
+// 2. Результат в градусах Цельсия: newtype
+// И то, и другое без затрат при работе.
 ```
 
-### When to Use Phantom Types
+### Когда нужны фантомные типы
 
-| Scenario | Use phantom parameter? |
+| Сценарий | Фантомный параметр? |
 |----------|:------:|
-| Register width encoding | ✅ Always — prevents width mismatch |
-| DMA buffer direction | ✅ Always — prevents data corruption |
-| File descriptor state | ✅ Always — prevents use-after-close |
-| Memory region permissions (R/W/X) | ✅ Always — enforces access control |
-| Generic container (Vec, HashMap) | ❌ No — use concrete type parameters |
-| Runtime-variable attributes | ❌ No — phantom types are compile-time only |
+| Кодирование ширины регистра | ✅ Всегда: не даёт перепутать ширину |
+| Направление буфера DMA | ✅ Всегда: не даёт повредить данные |
+| Состояние файлового дескриптора | ✅ Всегда: не даёт применить после закрытия |
+| Права области памяти: чтение, запись, исполнение | ✅ Всегда: обеспечивает контроль доступа |
+| Обобщённый контейнер (Vec, HashMap) | ❌ Нет: применяйте конкретные параметры типа |
+| Свойства, меняющиеся при работе | ❌ Нет: фантомные типы существуют только при компиляции |
 
-## Phantom Type Resource Matrix
+## Матрица фантомных типов ресурсов
 
 ```mermaid
 flowchart TD
-    subgraph "Width Markers"
-        W8["Width8"] 
+    subgraph "Маркеры ширины"
+        W8["Width8"]
         W16["Width16"]
         W32["Width32"]
     end
-    subgraph "Direction Markers"
+    subgraph "Маркеры направления"
         RD["Read"]
         WR["Write"]
     end
-    subgraph "Typed Resources"
+    subgraph "Типизированные ресурсы"
         R1["Register<Width16>"]
         R2["DmaBuffer<Read>"]
         R3["DmaBuffer<Write>"]
@@ -297,7 +297,7 @@ flowchart TD
     W16 --> R1
     RD --> R2
     WR --> R3
-    R2 -.->|"write attempt"| ERR["❌ Compile Error"]
+    R2 -.->|"попытка записи"| ERR["❌ Ошибка компиляции"]
     style W8 fill:#e1f5fe,color:#000
     style W16 fill:#e1f5fe,color:#000
     style W32 fill:#e1f5fe,color:#000
@@ -309,16 +309,16 @@ flowchart TD
     style ERR fill:#ffcdd2,color:#000
 ```
 
-## Exercise: Memory Region Permissions
+## Упражнение: права области памяти
 
-Design phantom types for memory regions with read, write, and execute permissions:
-- `MemRegion<ReadOnly>` has `fn read(&self, offset: usize) -> u8`
-- `MemRegion<ReadWrite>` has both `read` and `write`
-- `MemRegion<Executable>` has `read` and `fn execute(&self)`
-- Writing to `ReadOnly` or executing `ReadWrite` should not compile.
+Спроектируйте фантомные типы для областей памяти с правами чтения, записи и исполнения:
+- `MemRegion<ReadOnly>` имеет `fn read(&self, offset: usize) -> u8`
+- `MemRegion<ReadWrite>` имеет и `read`, и `write`
+- `MemRegion<Executable>` имеет `read` и `fn execute(&self)`
+- Запись в `ReadOnly` и исполнение `ReadWrite` не должны компилироваться.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust,ignore
 use std::marker::PhantomData;
@@ -333,11 +333,12 @@ pub struct MemRegion<Perm> {
     _perm: PhantomData<Perm>,
 }
 
-// Read available on all permission types
+// Чтение доступно при всех правах
 impl<P> MemRegion<P> {
     pub fn read(&self, offset: usize) -> u8 {
         assert!(offset < self.len);
-        // SAFETY: offset < self.len (asserted above), base is valid for len bytes.
+        // БЕЗОПАСНОСТЬ: offset < self.len (проверено выше), base действителен
+        // для len байт.
         unsafe { *self.base.add(offset) }
     }
 }
@@ -345,31 +346,30 @@ impl<P> MemRegion<P> {
 impl MemRegion<ReadWrite> {
     pub fn write(&mut self, offset: usize, val: u8) {
         assert!(offset < self.len);
-        // SAFETY: offset < self.len (asserted above), base is valid for len bytes,
-        // and &mut self ensures exclusive access.
+        // БЕЗОПАСНОСТЬ: offset < self.len (проверено выше), base действителен
+        // для len байт, а &mut self даёт исключительный доступ.
         unsafe { *self.base.add(offset) = val; }
     }
 }
 
 impl MemRegion<Executable> {
     pub fn execute(&self) {
-        // Jump to base address (conceptual)
+        // Переход по базовому адресу: условно
     }
 }
 
-// ❌ region_ro.write(0, 0xFF);  // Compile error: no method `write`
-// ❌ region_rw.execute();       // Compile error: no method `execute`
+// ❌ region_ro.write(0, 0xFF);  // Ошибка компиляции: нет метода write
+// ❌ region_rw.execute();       // Ошибка компиляции: нет метода execute
 ```
 
 </details>
 
-## Key Takeaways
+## Главное
 
-1. **PhantomData carries type-level information at zero size** — the marker exists only for the compiler.
-2. **Register width mismatches become compile errors** — `Register<Width16>` returns `u16`, not `u32`.
-3. **DMA direction is enforced structurally** — `DmaBuffer<Read>` has no `write()` method.
-4. **Combine with dimensional types (ch06)** — `Register<Width16>` can return `Celsius` via the parse step.
-5. **Phantom types are compile-time only** — they don't work for runtime-variable attributes; use enums for those.
+1. **PhantomData передаёт сведения уровня типов, занимая ноль байт**: маркер существует только для компилятора.
+2. **Несовпадение ширины регистра становится ошибкой компиляции**: `Register<Width16>` возвращает `u16`, а не `u32`.
+3. **Направление DMA проверяется структурно**: у `DmaBuffer<Read>` нет метода `write()`.
+4. **Сочетайте с типами размерностей, глава 6**: `Register<Width16>` возвращает `Celsius` после шага разбора.
+5. **Фантомные типы работают только при компиляции**: для свойств, меняющихся при работе, применяйте перечисления.
 
 ---
-

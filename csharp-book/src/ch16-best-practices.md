@@ -1,39 +1,39 @@
-## Best Practices for C# Developers
+## Лучшие практики для разработчиков на C#
 
-> **What you'll learn:** Five critical mindset shifts (GC→ownership, exceptions→Results, inheritance→composition),
-> idiomatic project organization, error handling strategy, testing patterns, and the most common
-> mistakes C# developers make in Rust.
+> **Что вы изучите:** пять важнейших сдвигов в мышлении (от сборщика мусора к владению, от исключений к Result, от наследования к композиции),
+> идиоматичную организацию проекта, стратегию обработки ошибок, приёмы тестирования и самые частые
+> ошибки разработчиков на C# в Rust.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
-### 1. **Mindset Shifts**
-- **From GC to Ownership**: Think about who owns data and when it's freed
-- **From Exceptions to Results**: Make error handling explicit and visible
-- **From Inheritance to Composition**: Use traits to compose behavior
-- **From Null to Option**: Make absence of values explicit in the type system
+### 1. **Сдвиги в мышлении**
+- **От сборщика мусора к владению**: думайте, кому принадлежат данные и когда они освобождаются
+- **От исключений к Result**: делайте обработку ошибок явной и видимой
+- **От наследования к композиции**: соединяйте поведение через трейты
+- **От null к Option**: делайте отсутствие значения явным в системе типов
 
-### 2. **Code Organization**
+### 2. **Организация кода**
 ```rust
-// Structure projects like C# solutions
+// Структура проекта похожа на решение C#
 src/
-├── main.rs          // Program.cs equivalent
-├── lib.rs           // Library entry point
-├── models/          // Like Models/ folder in C#
+├── main.rs          // аналог Program.cs
+├── lib.rs           // точка входа библиотеки
+├── models/          // как папка Models/ в C#
 │   ├── mod.rs
 │   ├── user.rs
 │   └── product.rs
-├── services/        // Like Services/ folder
+├── services/        // как папка Services/
 │   ├── mod.rs
 │   ├── user_service.rs
 │   └── product_service.rs
-├── controllers/     // Like Controllers/ (for web apps)
-├── repositories/    // Like Repositories/
-└── utils/          // Like Utilities/
+├── controllers/     // как Controllers/, для веб-приложений
+├── repositories/    // как Repositories/
+└── utils/          // как Utilities/
 ```
 
-### 3. **Error Handling Strategy**
+### 3. **Стратегия обработки ошибок**
 ```rust
-// Create a common Result type for your application
+// Объявите общий тип Result для приложения
 pub type AppResult<T> = Result<T, AppError>;
 
 #[derive(Error, Debug)]
@@ -51,21 +51,21 @@ pub enum AppError {
     Business { message: String },
 }
 
-// Use throughout your application
+// Применяйте по всему приложению
 pub async fn create_user(data: CreateUserRequest) -> AppResult<User> {
-    validate_user_data(&data)?;  // Returns AppError::Validation
-    let user = repository.create_user(data).await?;  // Returns AppError::Database
+    validate_user_data(&data)?;  // Возвращает AppError::Validation
+    let user = repository.create_user(data).await?;  // Возвращает AppError::Database
     Ok(user)
 }
 ```
 
-### 4. **Testing Patterns**
+### 4. **Приёмы тестирования**
 ```rust
-// Structure tests like C# unit tests
+// Структура тестов похожа на модульные тесты C#
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rstest::*;  // For parameterized tests like C# [Theory]
+    use rstest::*;  // Параметризованные тесты, как [Theory] в C#
     
     #[test]
     fn test_basic_functionality() {
@@ -87,7 +87,7 @@ mod tests {
         assert_eq!(add(a, b), expected);
     }
     
-    #[tokio::test]  // For async tests
+    #[tokio::test]  // Для асинхронных тестов
     async fn test_async_functionality() {
         let result = async_function().await;
         assert!(result.is_ok());
@@ -95,13 +95,13 @@ mod tests {
 }
 ```
 
-### 5. **Common Mistakes to Avoid**
+### 5. **Частые ошибки, которых стоит избегать**
 ```rust
-// [ERROR] Don't try to implement inheritance
-// Instead of:
-// struct Manager : Employee  // This doesn't exist in Rust
+// [ERROR] Не пытайтесь реализовать наследование
+// Вместо:
+// struct Manager : Employee  // В Rust такого нет
 
-// [OK] Use composition with traits
+// [OK] Применяйте композицию через трейты
 trait Employee {
     fn get_salary(&self) -> u32;
 }
@@ -110,10 +110,10 @@ trait Manager: Employee {
     fn get_team_size(&self) -> usize;
 }
 
-// [ERROR] Don't use unwrap() everywhere (like ignoring exceptions)
-let value = might_fail().unwrap();  // Can panic!
+// [ERROR] Не применяйте unwrap() везде, это как игнорировать исключения
+let value = might_fail().unwrap();  // Может дать панику!
 
-// [OK] Handle errors properly
+// [OK] Обрабатывайте ошибки правильно
 let value = match might_fail() {
     Ok(v) => v,
     Err(e) => {
@@ -122,109 +122,116 @@ let value = match might_fail() {
     }
 };
 
-// [ERROR] Don't clone everything (like copying objects unnecessarily)
-let data = expensive_data.clone();  // Expensive!
+// [ERROR] Не клонируйте всё подряд, это как копировать объекты без нужды
+let data = expensive_data.clone();  // Дорого!
 
-// [OK] Use borrowing when possible
-let data = &expensive_data;  // Just a reference
+// [OK] Применяйте заимствование, когда возможно
+let data = &expensive_data;  // Просто ссылка
 
-// [ERROR] Don't use RefCell everywhere (like making everything mutable)
+// [ERROR] Не применяйте RefCell везде, это как делать всё изменяемым
 struct Data {
-    value: RefCell<i32>,  // Interior mutability - use sparingly
+    value: RefCell<i32>,  // Внутренняя изменяемость: применяйте редко
 }
 
-// [OK] Prefer owned or borrowed data
+// [OK] Предпочитайте владеемые или заимствованные данные
 struct Data {
-    value: i32,  // Simple and clear
+    value: i32,  // Просто и ясно
 }
 ```
 
-This guide provides C# developers with a comprehensive understanding of how their existing knowledge translates to Rust, highlighting both the similarities and the fundamental differences in approach. The key is understanding that Rust's constraints (like ownership) are designed to prevent entire classes of bugs that are possible in C#, at the cost of some initial complexity.
+Этот материал даёт разработчику на C# целостное понимание переноса знаний на Rust.
+Он показывает как сходства, так и принципиальные различия подходов. Главное: ограничения
+Rust, например владение, существуют, чтобы не дать появиться целым классам ошибок. Цена —
+некоторая начальная сложность.
 
 ---
 
-### 6. **Avoiding Excessive `clone()`** 🟡
+### 6. **Как избегать лишних вызовов `clone()`** 🟡
 
-C# developers instinctively clone data because the GC handles the cost. In Rust, every `.clone()` is an explicit allocation. Most can be eliminated with borrowing.
+Разработчик на C# клонирует данные по привычке, потому что платит за это сборщик мусора.
+В Rust каждый `.clone()` это явное выделение памяти. Большинство из них можно убрать
+заимствованием.
 
 ```rust
-// [ERROR] C# habit: cloning strings to pass around
+// [ERROR] Привычка из C#: клонировать строки при передаче
 fn greet(name: String) {
     println!("Hello, {name}");
 }
 
 let user_name = String::from("Alice");
-greet(user_name.clone());  // unnecessary allocation
-greet(user_name.clone());  // and again
+greet(user_name.clone());  // лишнее выделение
+greet(user_name.clone());  // и ещё раз
 
-// [OK] Borrow instead — zero allocation
+// [OK] Заимствуйте: выделения нет
 fn greet(name: &str) {
     println!("Hello, {name}");
 }
 
 let user_name = String::from("Alice");
-greet(&user_name);  // borrows
-greet(&user_name);  // borrows again — no cost
+greet(&user_name);  // заимствование
+greet(&user_name);  // снова заимствование, без затрат
 ```
 
-**When clone is appropriate:**
-- Moving data into a thread or `'static` closure (`Arc::clone` is cheap — it bumps a counter)
-- Caching: you genuinely need an independent copy
-- Prototyping: get it working, then remove clones later
+**Когда клонирование уместно:**
+- Данные перемещаются в поток или в замыкание `'static`; `Arc::clone` дёшев, он увеличивает счётчик
+- Кэширование: вам действительно нужна независимая копия
+- Прототип: сначала пусть работает, клоны уберёте позже
 
-**Decision checklist:**
-1. Can you pass `&T` or `&str` instead? → Do that
-2. Does the callee need ownership? → Pass by move, not clone
-3. Is it shared across threads? → Use `Arc<T>` (clone is just a reference count bump)
-4. None of the above? → `clone()` is justified
+**Список решений:**
+1. Можно передать `&T` или `&str`? Тогда так и делайте
+2. Вызывающему нужно владение? Передавайте перемещением, а не копией
+3. Данные общие между потоками? Берите `Arc<T>`, его клонирование только увеличивает счётчик
+4. Ничего из перечисленного? Тогда `clone()` оправдан
 
 ---
 
-### 7. **Avoiding `unwrap()` in Production Code** 🟡
+### 7. **Как избегать `unwrap()` в рабочем коде** 🟡
 
-C# developers who ignore exceptions write `.unwrap()` everywhere in Rust. Both are equally dangerous.
+Разработчик на C#, игнорирующий исключения, в Rust пишет `.unwrap()` повсюду. И то, и другое
+одинаково опасно.
 
 ```rust
-// [ERROR] The "I'll fix this later" trap
+// [ERROR] Ловушка «потом исправлю»
 let config = std::fs::read_to_string("config.toml").unwrap();
 let port: u16 = config_value.parse().unwrap();
 let conn = db_pool.get().await.unwrap();
 
-// [OK] Propagate with ? in application code
+// [OK] Передавайте ошибку через ? в коде приложения
 let config = std::fs::read_to_string("config.toml")?;
 let port: u16 = config_value.parse()?;
 let conn = db_pool.get().await?;
 
-// [OK] Use expect() only when failure is truly a bug
+// [OK] Применяйте expect() только когда отказ действительно ошибка программы
 let home = std::env::var("HOME")
-    .expect("HOME environment variable must be set");  // documents the invariant
+    .expect("HOME environment variable must be set");  // документирует инвариант
 ```
 
-**Rule of thumb:**
-| Method | When to use |
+**Практическое правило:**
+| Метод | Когда применять |
 |--------|------------|
-| `?` | Application/library code — propagate to caller |
-| `expect("reason")` | Startup assertions, invariants that *must* hold |
-| `unwrap()` | Tests only, or after an `is_some()`/`is_ok()` check |
-| `unwrap_or(default)` | When you have a sensible fallback |
-| `unwrap_or_else(|| ...)` | When the fallback is expensive to compute |
+| `?` | Код приложения и библиотеки: передать ошибку вызывающему |
+| `expect("причина")` | Проверки при запуске, инварианты, которые обязаны выполняться |
+| `unwrap()` | Только в тестах или после проверки `is_some()` и `is_ok()` |
+| `unwrap_or(значение)` | Когда есть разумное значение по умолчанию |
+| `unwrap_or_else(\|\| ...)` | Когда значение по умолчанию вычислять дорого |
 
 ---
 
-### 8. **Fighting the Borrow Checker (and How to Stop)** 🟡
+### 8. **Борьба с проверкой заимствований и как её прекратить** 🟡
 
-Every C# developer hits a phase where the borrow checker rejects valid-seeming code. The fix is usually a structural change, not a workaround.
+Каждый разработчик на C# проходит этап, когда проверка заимствований отклоняет код, который
+кажется верным. Исправление обычно структурное, а не обходное.
 
 ```rust
-// [ERROR] Trying to mutate while iterating (C# foreach + modify pattern)
+// [ERROR] Попытка изменять во время перебора, шаблон foreach с изменением из C#
 let mut items = vec![1, 2, 3, 4, 5];
 for item in &items {
     if *item > 3 {
-        items.push(*item * 2);  // ERROR: can't borrow items as mutable
+        items.push(*item * 2);  // ОШИБКА: нельзя заимствовать items как изменяемое
     }
 }
 
-// [OK] Collect first, then mutate
+// [OK] Сначала соберите, потом изменяйте
 let extras: Vec<i32> = items.iter()
     .filter(|&&x| x > 3)
     .map(|&x| x * 2)
@@ -233,36 +240,37 @@ items.extend(extras);
 ```
 
 ```rust
-// [ERROR] Returning a reference to a local (C# returns references freely via GC)
+// [ERROR] Возврат ссылки на локальное значение, в C# ссылки возвращать можно благодаря сборщику мусора
 fn get_greeting() -> &str {
     let s = String::from("hello");
-    &s  // ERROR: s is dropped at end of function
+    &s  // ОШИБКА: s уничтожается в конце функции
 }
 
-// [OK] Return owned data
+// [OK] Возвращайте значение во владении
 fn get_greeting() -> String {
-    String::from("hello")  // caller owns it
+    String::from("hello")  // им владеет вызывающий
 }
 ```
 
-**Common patterns that resolve borrow checker conflicts:**
+**Частые приёмы, снимающие конфликты с проверкой заимствований:**
 
-| C# habit | Rust solution |
+| Привычка C# | Решение в Rust |
 |----------|--------------|
-| Store references in structs | Use owned data, or add lifetime parameters |
-| Mutate shared state freely | Use `Arc<Mutex<T>>` or restructure to avoid sharing |
-| Return references to locals | Return owned values |
-| Modify collection while iterating | Collect changes, then apply |
-| Multiple mutable references | Split struct into independent parts |
+| Хранить ссылки в структурах | Берите владеемые данные или добавьте параметры времени жизни |
+| Свободно изменять общее состояние | Берите `Arc<Mutex<T>>` или перестройте код без общего состояния |
+| Возвращать ссылки на локальные значения | Возвращайте владеемые значения |
+| Изменять коллекцию во время перебора | Соберите изменения, затем примените |
+| Несколько изменяемых ссылок | Разделите структуру на независимые части |
 
 ---
 
-### 9. **Collapsing Assignment Pyramids** 🟢
+### 9. **Как разбирать пирамиды проверок** 🟢
 
-C# developers write chains of `if (x != null) { if (x.Value > 0) { ... } }`. Rust's `match`, `if let`, and `?` flatten these.
+Разработчик на C# пишет цепочки вида `if (x != null) { if (x.Value > 0) { ... } }`. В Rust
+`match`, `if let` и `?` разбирают их в плоский вид.
 
 ```rust
-// [ERROR] Nested null-checking style from C#
+// [ERROR] Вложенные проверки в стиле C#
 fn process(input: Option<String>) -> Option<usize> {
     match input {
         Some(s) => {
@@ -285,7 +293,7 @@ fn process(input: Option<String>) -> Option<usize> {
     }
 }
 
-// [OK] Flatten with combinators
+// [OK] Плоская запись через комбинаторы
 fn process(input: Option<String>) -> Option<usize> {
     input
         .filter(|s| !s.is_empty())
@@ -295,16 +303,13 @@ fn process(input: Option<String>) -> Option<usize> {
 }
 ```
 
-**Key combinators every C# developer should know:**
+**Комбинаторы, которые стоит знать каждому разработчику на C#:**
 
-| Combinator | What it does | C# equivalent |
+| Комбинатор | Что делает | Аналог в C# |
 |-----------|-------------|---------------|
-| `map` | Transform the inner value | `Select` / null-conditional `?.` |
-| `and_then` | Chain operations that return Option/Result | `SelectMany` / `?.Method()` |
-| `filter` | Keep value only if predicate passes | `Where` |
-| `unwrap_or` | Provide default | `?? defaultValue` |
-| `ok()` | Convert `Result` to `Option` (discard error) | — |
-| `transpose` | Flip `Option<Result>` to `Result<Option>` | — |
-
-
-
+| `map` | Преобразует внутреннее значение | `Select` и условный оператор `?.` |
+| `and_then` | Соединяет операции, возвращающие Option или Result | `SelectMany` и `?.Method()` |
+| `filter` | Оставляет значение, только если условие выполняется | `Where` |
+| `unwrap_or` | Даёт значение по умолчанию | `?? defaultValue` |
+| `ok()` | Преобразует `Result` в `Option`, отбрасывая ошибку | Нет аналога |
+| `transpose` | Меняет `Option<Result>` на `Result<Option>` | Нет аналога |

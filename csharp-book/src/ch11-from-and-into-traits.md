@@ -1,33 +1,34 @@
-## Type Conversions in Rust
+## Преобразование типов в Rust
 
-> **What you'll learn:** `From`/`Into` traits vs C#'s implicit/explicit operators, `TryFrom`/`TryInto`
-> for fallible conversions, `FromStr` for parsing, and idiomatic string conversion patterns.
+> **Что вы изучите:** трейты `From` и `Into` в сравнении с неявными и явными операторами C#, `TryFrom` и `TryInto`
+> для преобразований с возможным отказом, `FromStr` для разбора и идиоматичные приёмы работы со строками.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
-C# uses implicit/explicit conversions and casting operators. Rust uses the `From` and `Into` traits for safe, explicit conversions.
+В C# есть неявные и явные преобразования и операторы приведения. В Rust для безопасных
+явных преобразований служат трейты `From` и `Into`.
 
-### C# Conversion Patterns
+### Приёмы преобразования в C#
 ```csharp
-// C# implicit/explicit conversions
+// Неявные и явные преобразования C#
 public class Temperature
 {
     public double Celsius { get; }
     
     public Temperature(double celsius) { Celsius = celsius; }
     
-    // Implicit conversion
+    // Неявное преобразование
     public static implicit operator double(Temperature t) => t.Celsius;
     
-    // Explicit conversion
+    // Явное преобразование
     public static explicit operator Temperature(double d) => new Temperature(d);
 }
 
-double temp = new Temperature(100.0);  // implicit
-Temperature t = (Temperature)37.5;     // explicit
+double temp = new Temperature(100.0);  // неявно
+Temperature t = (Temperature)37.5;     // явно
 ```
 
-### Rust From and Into
+### From и Into в Rust
 ```rust
 #[derive(Debug)]
 struct Temperature {
@@ -50,10 +51,10 @@ fn main() {
     // From
     let temp = Temperature::from(100.0);
     
-    // Into (automatically available when From is implemented)
+    // Into: доступно автоматически, когда реализован From
     let temp2: Temperature = 37.5.into();
     
-    // Works in function arguments too
+    // Работает и в аргументах функций
     fn process_temp(temp: impl Into<Temperature>) {
         let t: Temperature = temp.into();
         println!("Temperature: {:.1}°C", t.celsius);
@@ -66,18 +67,19 @@ fn main() {
 
 ```mermaid
 graph LR
-    A["impl From&lt;f64&gt; for Temperature"] -->|"auto-generates"| B["impl Into&lt;Temperature&gt; for f64"]
-    C["Temperature::from(37.5)"] -->|"explicit"| D["Temperature"]
-    E["37.5.into()"] -->|"implicit via Into"| D
-    F["fn process(t: impl Into&lt;Temperature&gt;)"] -->|"accepts both"| D
+    A["impl From&lt;f64&gt; for Temperature"] -->|"создаёт автоматически"| B["impl Into&lt;Temperature&gt; for f64"]
+    C["Temperature::from(37.5)"] -->|"явно"| D["Temperature"]
+    E["37.5.into()"] -->|"неявно через Into"| D
+    F["fn process(t: impl Into&lt;Temperature&gt;)"] -->|"принимает оба варианта"| D
 
     style A fill:#c8e6c9,color:#000
     style B fill:#bbdefb,color:#000
 ```
 
-> **Rule of thumb**: Implement `From`, and you get `Into` for free. Callers can use whichever reads better.
+> **Практическое правило**: реализуйте `From`, и `Into` появится сам. Вызывающий выбирает
+> ту запись, которая читается лучше.
 
-### TryFrom for Fallible Conversions
+### TryFrom для преобразований с отказом
 ```rust
 use std::convert::TryFrom;
 
@@ -101,19 +103,19 @@ fn main() {
 }
 ```
 
-### String Conversions
+### Преобразования строк
 ```rust
-// ToString via Display trait
+// to_string через трейт Display
 impl std::fmt::Display for Temperature {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{:.1}°C", self.celsius)
     }
 }
 
-// Now .to_string() works automatically
+// Теперь .to_string() работает автоматически
 let s = Temperature::from(100.0).to_string(); // "100.0°C"
 
-// FromStr for parsing
+// FromStr для разбора
 use std::str::FromStr;
 
 impl FromStr for Temperature {
@@ -131,22 +133,22 @@ let t: Temperature = "100.0°C".parse().unwrap();
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Currency Converter</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: конвертер валют</strong> (нажмите, чтобы раскрыть)</summary>
 
-Create a `Money` struct that demonstrates the full conversion ecosystem:
+Создайте структуру `Money`, показывающую всю экосистему преобразований:
 
-1. `Money { cents: i64 }` (stores value in cents to avoid floating-point issues)
-2. Implement `From<i64>` (treats input as whole dollars → `cents = dollars * 100`)
-3. Implement `TryFrom<f64>` — reject negative amounts, round to nearest cent
-4. Implement `Display` to show `"$1.50"` format
-5. Implement `FromStr` to parse `"$1.50"` or `"1.50"` back into `Money`
-6. Write a function `fn total(items: &[impl Into<Money> + Copy]) -> Money` that sums values
+1. `Money { cents: i64 }`: значение хранится в центах, чтобы избежать ошибок дробных чисел
+2. Реализуйте `From<i64>`: вход считается целыми долларами, то есть `cents = dollars * 100`
+3. Реализуйте `TryFrom<f64>`: отрицательные суммы отклоняются, значение округляется до цента
+4. Реализуйте `Display` для вывода в формате `"$1.50"`
+5. Реализуйте `FromStr` для разбора `"$1.50"` или `"1.50"` обратно в `Money`
+6. Напишите функцию `fn total(items: &[impl Into<Money> + Copy]) -> Money`, суммирующую значения
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::fmt;
@@ -199,5 +201,3 @@ fn main() {
 </details>
 
 ***
-
-

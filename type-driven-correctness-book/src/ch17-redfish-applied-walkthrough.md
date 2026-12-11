@@ -1,31 +1,31 @@
-# Applied Walkthrough — Type-Safe Redfish Client 🟡
+# Разбор на практике: типобезопасный клиент Redfish 🟡
 
-> **What you'll learn:** How to compose type-state sessions, capability tokens, phantom-typed resource navigation, dimensional analysis, validated boundaries, builder type-state, and single-use types into a complete, zero-overhead Redfish client — where every protocol violation is a compile error.
+> **Что вы изучите:** как соединить сессии с типовым состоянием, токены полномочий, навигацию по ресурсам с фантомными типами, анализ размерностей, проверенные границы, типовое состояние сборщика и одноразовые типы в полный клиент Redfish без затрат при работе. Каждое нарушение протокола даёт ошибку компиляции.
 >
-> **Cross-references:** [ch02](ch02-typed-command-interfaces-request-determi.md) (typed commands), [ch03](ch03-single-use-types-cryptographic-guarantee.md) (single-use types), [ch04](ch04-capability-tokens-zero-cost-proof-of-aut.md) (capability tokens), [ch05](ch05-protocol-state-machines-type-state-for-r.md) (type-state), [ch06](ch06-dimensional-analysis-making-the-compiler.md) (dimensional types), [ch07](ch07-validated-boundaries-parse-dont-validate.md) (validated boundaries), [ch09](ch09-phantom-types-for-resource-tracking.md) (phantom types), [ch10](ch10-putting-it-all-together-a-complete-diagn.md) (IPMI integration), [ch11](ch11-fourteen-tricks-from-the-trenches.md) (trick 4 — builder type-state)
+> **Связанные главы:** [глава 2](ch02-typed-command-interfaces-request-determi.md) о типизированных командах, [глава 3](ch03-single-use-types-cryptographic-guarantee.md) об одноразовых типах, [глава 4](ch04-capability-tokens-zero-cost-proof-of-aut.md) о токенах полномочий, [глава 5](ch05-protocol-state-machines-type-state-for-r.md) о типовом состоянии, [глава 6](ch06-dimensional-analysis-making-the-compiler.md) о типах размерностей, [глава 7](ch07-validated-boundaries-parse-dont-validate.md) о проверенных границах, [глава 9](ch09-phantom-types-for-resource-tracking.md) о фантомных типах, [глава 10](ch10-putting-it-all-together-a-complete-diagn.md) об интеграции с IPMI, [глава 11](ch11-fourteen-tricks-from-the-trenches.md) о приёме 4, сборщике с типовым состоянием
 
-## Why Redfish Deserves Its Own Chapter
+## Почему Redfish заслуживает своей главы
 
-Chapter 10 composes the core patterns around IPMI — a byte-level protocol. But
-most BMC platforms now expose a **Redfish** REST API alongside (or instead of)
-IPMI, and Redfish introduces its own category of correctness hazards:
+Глава 10 соединяет основные приёмы вокруг IPMI, протокола на уровне байтов. Но большинство
+платформ BMC теперь дают **Redfish** REST API вместе с IPMI или вместо него. А Redfish
+приносит свои источники ошибок:
 
-| Hazard | Example | Consequence |
+| Опасность | Пример | Последствие |
 |--------|---------|-------------|
-| Malformed URI | `GET /redfish/v1/Chassis/1/Processors` (wrong parent) | 404 or wrong data silently returned |
-| Action on wrong power state | `Reset(ForceOff)` on an already-off system | BMC returns error, or worse, races with another operation |
-| Missing privilege | Operator-level code calls `Manager.ResetToDefaults` | 403 in production, security audit finding |
-| Incomplete PATCH | Omit a required BIOS attribute from a PATCH body | Silent no-op or partial config corruption |
-| Unverified firmware apply | `SimpleUpdate` invoked before image integrity check | Bricked BMC |
-| Schema version mismatch | Access `LastResetTime` on a v1.5 BMC (added in v1.13) | `null` field → runtime panic |
-| Unit confusion in telemetry | Compare inlet temperature (°C) to power draw (W) | Nonsensical threshold decisions |
+| Неверный URI | `GET /redfish/v1/Chassis/1/Processors`, неверный родитель | Ответ 404 или молча неверные данные |
+| Действие не в том состоянии питания | `Reset(ForceOff)` у уже выключенной системы | BMC вернёт ошибку или, хуже, столкнётся с другой операцией |
+| Нет прав | Код уровня оператора вызывает `Manager.ResetToDefaults` | Ответ 403 в рабочей среде и замечание аудита безопасности |
+| Неполный PATCH | В теле PATCH нет обязательного атрибута BIOS | Молчаливое отсутствие эффекта или частичная порча конфигурации |
+| Непроверенная прошивка | `SimpleUpdate` вызван до проверки целостности образа | BMC выведен из строя |
+| Несовпадение версии схемы | Обращение к `LastResetTime` на BMC версии 1.5, поле появилось в 1.13 | Поле `null` и паника при работе |
+| Путаница единиц в телеметрии | Сравнение температуры на входе в °C с потреблением в Вт | Бессмысленные решения по порогам |
 
-In C, Python, or untyped Rust, every one of these is prevented by discipline and
-testing alone. This chapter makes them **compile errors**.
+В C, Python или Rust без типов всё это предотвращают только дисциплина и тесты.
+Эта глава превращает нарушения в **ошибки компиляции**.
 
-## The Untyped Redfish Client
+## Клиент Redfish без типов
 
-A typical Redfish client looks like this:
+Типичный клиент Redfish выглядит так:
 
 ```rust,ignore
 use std::collections::HashMap;
@@ -38,36 +38,36 @@ struct RedfishClient {
 impl RedfishClient {
     fn get(&self, path: &str) -> Result<serde_json::Value, String> {
         // ... HTTP GET ...
-        Ok(serde_json::json!({})) // stub
+        Ok(serde_json::json!({})) // заглушка
     }
 
     fn patch(&self, path: &str, body: &serde_json::Value) -> Result<(), String> {
         // ... HTTP PATCH ...
-        Ok(()) // stub
+        Ok(()) // заглушка
     }
 
     fn post_action(&self, path: &str, body: &serde_json::Value) -> Result<(), String> {
         // ... HTTP POST ...
-        Ok(()) // stub
+        Ok(()) // заглушка
     }
 }
 
 fn check_thermal(client: &RedfishClient) -> Result<(), String> {
     let resp = client.get("/redfish/v1/Chassis/1/Thermal")?;
 
-    // 🐛 Is this field always present? What if the BMC returns null?
+    // 🐛 А это поле всегда есть? Что если BMC вернёт null?
     let cpu_temp = resp["Temperatures"][0]["ReadingCelsius"]
         .as_f64().unwrap();
 
     let fan_rpm = resp["Fans"][0]["Reading"]
         .as_f64().unwrap();
 
-    // 🐛 Comparing °C to RPM — both are f64
+    // 🐛 Сравнение °C с оборотами: оба значения f64
     if cpu_temp > fan_rpm {
         println!("thermal issue");
     }
 
-    // 🐛 Is this the right path? No compile-time check.
+    // 🐛 Это правильный путь? Проверки при компиляции нет.
     client.post_action(
         "/redfish/v1/Systems/1/Actions/ComputerSystem.Reset",
         &serde_json::json!({"ResetType": "ForceOff"})
@@ -77,15 +77,15 @@ fn check_thermal(client: &RedfishClient) -> Result<(), String> {
 }
 ```
 
-This "works" — until it doesn't. Every `unwrap()` is a potential panic, every
-string path is an unchecked assumption, and unit confusion is invisible.
+Код «работает», пока не перестанет. Каждый `unwrap()` может дать панику, каждый строковый
+путь — непроверенное допущение, а путаницу единиц не видно вовсе.
 
 ---
 
-## Section 1 — Session Lifecycle (Type-State, ch05)
+## Раздел 1. Жизненный цикл сессии, типовое состояние из главы 5
 
-A Redfish session has a strict lifecycle: connect → authenticate → use → close.
-Encode each state as a distinct type.
+У сессии Redfish строгий жизненный цикл: подключение, аутентификация, работа, закрытие.
+Кодируйте каждое состояние отдельным типом.
 
 ```mermaid
 stateDiagram-v2
@@ -96,14 +96,14 @@ stateDiagram-v2
     Authenticated --> Closed : logout()
     Closed --> [*]
 
-    note right of Authenticated : API calls only exist here
-    note right of Connected : get() → compile error
+    note right of Authenticated : вызовы API есть только здесь
+    note right of Connected : get() даёт ошибку компиляции
 ```
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// ──── Session States ────
+// ──── Состояния сессии ────
 
 pub struct Disconnected;
 pub struct Connected;
@@ -124,10 +124,10 @@ impl RedfishSession<Disconnected> {
         }
     }
 
-    /// Transition: Disconnected → Connected.
-    /// Verifies the service root is reachable.
+    /// Переход Disconnected → Connected.
+    /// Проверяет доступность корня службы.
     pub fn connect(self) -> Result<RedfishSession<Connected>, RedfishError> {
-        // GET /redfish/v1 — verify service root
+        // GET /redfish/v1: проверяем корень службы
         println!("Connecting to {}/redfish/v1", self.base_url);
         Ok(RedfishSession {
             base_url: self.base_url,
@@ -138,8 +138,8 @@ impl RedfishSession<Disconnected> {
 }
 
 impl RedfishSession<Connected> {
-    /// Transition: Connected → Authenticated.
-    /// Creates a session via POST /redfish/v1/SessionService/Sessions.
+    /// Переход Connected → Authenticated.
+    /// Создаёт сессию через POST /redfish/v1/SessionService/Sessions.
     pub fn login(
         self,
         user: &str,
@@ -160,11 +160,11 @@ impl RedfishSession<Connected> {
 }
 
 impl RedfishSession<Authenticated> {
-    /// Only available on Authenticated sessions.
+    /// Доступно только у аутентифицированной сессии.
     fn http_get(&self, path: &str) -> Result<serde_json::Value, RedfishError> {
         let _url = format!("{}{}", self.base_url, path);
-        // ... HTTP GET with auth_token header ...
-        Ok(serde_json::json!({})) // stub
+        // ... HTTP GET с заголовком auth_token ...
+        Ok(serde_json::json!({})) // заглушка
     }
 
     fn http_patch(
@@ -174,7 +174,7 @@ impl RedfishSession<Authenticated> {
     ) -> Result<serde_json::Value, RedfishError> {
         let _url = format!("{}{}", self.base_url, path);
         let _ = body;
-        Ok(serde_json::json!({})) // stub
+        Ok(serde_json::json!({})) // заглушка
     }
 
     fn http_post(
@@ -184,22 +184,22 @@ impl RedfishSession<Authenticated> {
     ) -> Result<serde_json::Value, RedfishError> {
         let _url = format!("{}{}", self.base_url, path);
         let _ = body;
-        Ok(serde_json::json!({})) // stub
+        Ok(serde_json::json!({})) // заглушка
     }
 
-    /// Transition: Authenticated → Closed (session consumed).
+    /// Переход Authenticated → Closed: сессия расходуется.
     pub fn logout(self) {
         // DELETE /redfish/v1/SessionService/Sessions/{id}
         println!("Session closed");
-        // self is consumed — can't use the session after logout
+        // self израсходован: применить сессию после закрытия нельзя
     }
 }
 
-// Attempting to call http_get on a non-Authenticated session:
+// Вызов http_get у неаутентифицированной сессии:
 //
 //   let session = RedfishSession::new("bmc01").connect()?;
 //   session.http_get("/redfish/v1/Systems");
-//   ❌ ERROR: method `http_get` not found for `RedfishSession<Connected>`
+//   ❌ ОШИБКА: метод `http_get` не найден у `RedfishSession<Connected>`
 
 #[derive(Debug)]
 pub enum RedfishError {
@@ -222,35 +222,35 @@ impl std::fmt::Display for RedfishError {
 }
 ```
 
-**Bug class eliminated:** sending requests on a disconnected or unauthenticated
-session. The method simply doesn't exist — no runtime check to forget.
+**Устранённый класс ошибок:** запросы в отключённой или неаутентифицированной сессии.
+Метода просто нет, и проверку при работе забыть нельзя.
 
 ---
 
-## Section 2 — Privilege Tokens (Capability Tokens, ch04)
+## Раздел 2. Токены прав, токены полномочий из главы 4
 
-Redfish defines four privilege levels: `Login`, `ConfigureComponents`,
-`ConfigureManager`, `ConfigureSelf`. Rather than checking permissions at
-runtime, encode them as zero-sized proof tokens.
+Redfish определяет четыре уровня прав: `Login`, `ConfigureComponents`, `ConfigureManager`
+и `ConfigureSelf`. Вместо проверки прав при работе кодируйте их типами-доказательствами
+нулевого размера.
 
 ```rust,ignore
-// ──── Privilege Tokens (zero-sized) ────
+// ──── Токены прав нулевого размера ────
 
-/// Proof the caller has Login privilege.
-/// Returned by successful login — the only way to obtain one.
+/// Доказательство права Login.
+/// Выдаётся при успешном входе: это единственный способ его получить.
 pub struct LoginToken { _private: () }
 
-/// Proof the caller has ConfigureComponents privilege.
-/// Only obtainable by admin-level authentication.
+/// Доказательство права ConfigureComponents.
+/// Получить можно только при аутентификации уровня администратора.
 pub struct ConfigureComponentsToken { _private: () }
 
-/// Proof the caller has ConfigureManager privilege (firmware updates, etc.).
+/// Доказательство права ConfigureManager: обновление прошивки и подобное.
 pub struct ConfigureManagerToken { _private: () }
 
-// Extend login to return privilege tokens based on role:
+// Расширим вход так, чтобы он возвращал токены прав по роли:
 
 impl RedfishSession<Connected> {
-    /// Admin login — returns all privilege tokens.
+    /// Вход администратора: возвращает все токены прав.
     pub fn login_admin(
         self,
         user: &str,
@@ -270,7 +270,7 @@ impl RedfishSession<Connected> {
         ))
     }
 
-    /// Operator login — returns Login + ConfigureComponents only.
+    /// Вход оператора: возвращает только Login и ConfigureComponents.
     pub fn login_operator(
         self,
         user: &str,
@@ -288,7 +288,7 @@ impl RedfishSession<Connected> {
         ))
     }
 
-    /// Read-only login — returns Login token only.
+    /// Вход только на чтение: возвращает только токен Login.
     pub fn login_readonly(
         self,
         user: &str,
@@ -299,7 +299,7 @@ impl RedfishSession<Connected> {
 }
 ```
 
-Now privilege requirements are part of the function signature:
+Теперь требования к правам входят в сигнатуру функции:
 
 ```rust,ignore
 # use std::marker::PhantomData;
@@ -310,16 +310,16 @@ Now privilege requirements are part of the function signature:
 # pub struct ConfigureManagerToken { _private: () }
 # #[derive(Debug)] pub enum RedfishError { HttpError { status: u16, message: String } }
 
-/// Anyone with Login can read thermal data.
+/// Тепловые данные читает любой с правом Login.
 fn get_thermal(
     session: &RedfishSession<Authenticated>,
     _proof: &LoginToken,
 ) -> Result<serde_json::Value, RedfishError> {
     // GET /redfish/v1/Chassis/1/Thermal
-    Ok(serde_json::json!({})) // stub
+    Ok(serde_json::json!({})) // заглушка
 }
 
-/// Changing boot order requires ConfigureComponents.
+/// Смена порядка загрузки требует ConfigureComponents.
 fn set_boot_order(
     session: &RedfishSession<Authenticated>,
     _proof: &ConfigureComponentsToken,
@@ -330,7 +330,7 @@ fn set_boot_order(
     Ok(())
 }
 
-/// Factory reset requires ConfigureManager.
+/// Сброс к заводским настройкам требует ConfigureManager.
 fn reset_to_defaults(
     session: &RedfishSession<Authenticated>,
     _proof: &ConfigureManagerToken,
@@ -339,23 +339,23 @@ fn reset_to_defaults(
     Ok(())
 }
 
-// Operator code calling reset_to_defaults:
+// Код оператора вызывает reset_to_defaults:
 //
 //   let (session, login, configure) = session.login_operator("op", "pass")?;
 //   reset_to_defaults(&session, &???);
-//   ❌ ERROR: no ConfigureManagerToken available — operator can't do this
+//   ❌ ОШИБКА: ConfigureManagerToken нет, оператору это недоступно
 ```
 
-**Bug class eliminated:** privilege escalation. An operator-level login physically
-cannot produce a `ConfigureManagerToken` — the compiler won't let the code reference
-one. Zero runtime cost: for the compiled binary, these tokens don't exist.
+**Устранённый класс ошибок:** повышение прав. Вход уровня оператора физически не может
+породить `ConfigureManagerToken`, и компилятор не даст сослаться на него.
+Затрат при работе нет: в скомпилированном файле этих токенов не существует.
 
 ---
 
-## Section 3 — Typed Resource Navigation (Phantom Types, ch09)
+## Раздел 3. Навигация по ресурсам с типами, фантомные типы из главы 9
 
-Redfish resources form a tree. Encoding the hierarchy as types prevents constructing
-illegal URIs:
+Ресурсы Redfish образуют дерево. Кодирование иерархии типами не даёт собрать
+недопустимый URI:
 
 ```mermaid
 graph TD
@@ -376,7 +376,7 @@ graph TD
 ```rust,ignore
 use std::marker::PhantomData;
 
-// ──── Resource Type Markers ────
+// ──── Маркеры видов ресурсов ────
 
 pub struct ServiceRoot;
 pub struct SystemsCollection;
@@ -390,7 +390,7 @@ pub struct ManagersCollection;
 pub struct ManagerInstance;
 pub struct UpdateServiceResource;
 
-// ──── Typed Resource Path ────
+// ──── Типизированный путь к ресурсу ────
 
 pub struct RedfishPath<R> {
     uri: String,
@@ -492,44 +492,44 @@ impl<R> RedfishPath<R> {
     }
 }
 
-// ── Usage ──
+// ── Применение ──
 
 fn build_paths() {
     let root = RedfishPath::root();
 
-    // ✅ Valid navigation
+    // ✅ Допустимая навигация
     let thermal = root.chassis().instance("1").thermal();
     assert_eq!(thermal.uri(), "/redfish/v1/Chassis/1/Thermal");
 
     let bios = root.systems().system("1").bios();
     assert_eq!(bios.uri(), "/redfish/v1/Systems/1/Bios");
 
-    // ❌ Compile error: ServiceRoot has no .thermal() method
+    // ❌ Ошибка компиляции: у ServiceRoot нет метода .thermal()
     // root.thermal();
 
-    // ❌ Compile error: SystemsCollection has no .bios() method
+    // ❌ Ошибка компиляции: у SystemsCollection нет метода .bios()
     // root.systems().bios();
 
-    // ❌ Compile error: ChassisInstance has no .bios() method
+    // ❌ Ошибка компиляции: у ChassisInstance нет метода .bios()
     // root.chassis().instance("1").bios();
 }
 ```
 
-**Bug class eliminated:** malformed URIs, navigating to a child resource that
-doesn't exist under the given parent. The hierarchy is enforced structurally —
-you can only reach `Thermal` through `Chassis → Instance → Thermal`.
+**Устранённый класс ошибок:** неверные URI, переход к дочернему ресурсу, которого нет
+под данным родителем. Иерархия проверяется структурно: к `Thermal` ведёт только путь
+`Chassis` → экземпляр → `Thermal`.
 
 ---
 
-## Section 4 — Typed Telemetry Reads (Typed Commands + Dimensional Analysis, ch02 + ch06)
+## Раздел 4. Типизированное чтение телеметрии, типизированные команды и анализ размерностей из глав 2 и 6
 
-Combine typed resource paths with dimensional return types so the compiler knows
-what unit every reading carries:
+Соедините типизированные пути с типами размерностей, чтобы компилятор знал единицу
+каждого показания:
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// ──── Dimensional Types (ch06) ────
+// ──── Типы размерностей, глава 6 ────
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Celsius(pub f64);
@@ -543,15 +543,15 @@ pub struct Watts(pub f64);
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Volts(pub f64);
 
-// ──── Typed Redfish GET (ch02 pattern applied to REST) ────
+// ──── Типизированный GET в Redfish: приём главы 2 для REST ────
 
-/// A Redfish resource type determines its parsed response.
+/// Вид ресурса Redfish определяет тип разобранного ответа.
 pub trait RedfishResource {
     type Response;
     fn parse(json: &serde_json::Value) -> Result<Self::Response, RedfishError>;
 }
 
-// ──── Validated Thermal Response (ch07) ────
+// ──── Проверенный тепловой ответ, глава 7 ────
 
 #[derive(Debug)]
 pub struct ValidThermalResponse {
@@ -562,7 +562,7 @@ pub struct ValidThermalResponse {
 #[derive(Debug)]
 pub struct TemperatureReading {
     pub name: String,
-    pub reading: Celsius,           // ← dimensional type, not f64
+    pub reading: Celsius,           // ← тип размерности, а не f64
     pub upper_critical: Celsius,
     pub status: HealthStatus,
 }
@@ -570,7 +570,7 @@ pub struct TemperatureReading {
 #[derive(Debug)]
 pub struct FanReading {
     pub name: String,
-    pub reading: Rpm,               // ← dimensional type, not u32
+    pub reading: Rpm,               // ← тип размерности, а не u32
     pub status: HealthStatus,
 }
 
@@ -581,7 +581,7 @@ impl RedfishResource for ThermalResource {
     type Response = ValidThermalResponse;
 
     fn parse(json: &serde_json::Value) -> Result<ValidThermalResponse, RedfishError> {
-        // Parse and validate in one pass — boundary validation (ch07)
+        // Разбор и проверка за один проход: проверка на границе, глава 7
         let temps = json["Temperatures"]
             .as_array()
             .ok_or_else(|| RedfishError::ValidationError(
@@ -606,7 +606,7 @@ impl RedfishResource for ThermalResource {
                     upper_critical: Celsius(
                         t["UpperThresholdCritical"]
                             .as_f64()
-                            .unwrap_or(105.0), // safe default for missing threshold
+                            .unwrap_or(105.0), // безопасное значение по умолчанию
                     ),
                     status: parse_health(
                         t["Status"]["Health"]
@@ -659,7 +659,7 @@ fn parse_health(s: &str) -> HealthStatus {
     }
 }
 
-// ──── Typed GET on Authenticated Session ────
+// ──── Типизированный GET у аутентифицированной сессии ────
 
 impl RedfishSession<Authenticated> {
     pub fn get_resource<R: RedfishResource>(
@@ -671,7 +671,7 @@ impl RedfishSession<Authenticated> {
     }
 }
 
-// ── Usage ──
+// ── Применение ──
 
 fn read_thermal(
     session: &RedfishSession<Authenticated>,
@@ -679,19 +679,19 @@ fn read_thermal(
 ) -> Result<(), RedfishError> {
     let path = RedfishPath::root().chassis().instance("1").thermal();
 
-    // Response type is inferred: ValidThermalResponse
+    // Тип ответа выводится: ValidThermalResponse
     let thermal = session.get_resource(&path)?;
 
     for t in &thermal.temperatures {
-        // t.reading is Celsius — can only compare with Celsius
+        // t.reading имеет тип Celsius: сравнить можно только с Celsius
         if t.reading > t.upper_critical {
             println!("CRITICAL: {} at {:?}", t.name, t.reading);
         }
 
-        // ❌ Compile error: cannot compare Celsius with Rpm
+        // ❌ Ошибка компиляции: Celsius с Rpm не сравнить
         // if t.reading > thermal.fans[0].reading { }
 
-        // ❌ Compile error: cannot compare Celsius with Watts
+        // ❌ Ошибка компиляции: Celsius с Watts не сравнить
         // if t.reading > Watts(350.0) { }
     }
 
@@ -699,29 +699,28 @@ fn read_thermal(
 }
 ```
 
-**Bug classes eliminated:**
-- **Unit confusion:** `Celsius` ≠ `Rpm` ≠ `Watts` — the compiler rejects comparisons.
-- **Missing field panics:** `parse()` validates at the boundary; `ValidThermalResponse`
-  guarantees all fields are present.
-- **Wrong response type:** `get_resource(&thermal_path)` returns `ValidThermalResponse`,
-  not raw JSON. The resource type determines the response type at compile time.
+**Устранённые классы ошибок:**
+- **Путаница единиц:** `Celsius`, `Rpm` и `Watts` несовместимы, компилятор отклоняет сравнение.
+- **Паники из-за отсутствующих полей:** `parse()` проверяет на границе, а `ValidThermalResponse` гарантирует наличие всех полей.
+- **Неверный тип ответа:** `get_resource(&thermal_path)` возвращает `ValidThermalResponse`, а не сырой JSON. Тип ресурса определяет тип ответа при компиляции.
 
 ---
 
-## Section 5 — PATCH with Builder Type-State (ch11, Trick 4)
+## Раздел 5. PATCH со сборщиком и типовым состоянием, приём 4 из главы 11
 
-Redfish PATCH payloads must contain specific fields. A builder that gates
-`.apply()` on required fields being set prevents incomplete or empty patches:
+Тело PATCH в Redfish должно содержать определённые поля. Сборщик, который открывает
+`.apply()` только после заполнения обязательных полей, не даёт отправить неполный
+или пустой запрос:
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// ──── Type-level booleans for required fields ────
+// ──── Логические значения уровня типов для обязательных полей ────
 
 pub struct FieldUnset;
 pub struct FieldSet;
 
-// ──── BIOS Settings PATCH Builder ────
+// ──── Сборщик PATCH настроек BIOS ────
 
 pub struct BiosPatchBuilder<BootOrder, TpmState> {
     boot_order: Option<Vec<String>>,
@@ -740,7 +739,7 @@ impl BiosPatchBuilder<FieldUnset, FieldUnset> {
 }
 
 impl<T> BiosPatchBuilder<FieldUnset, T> {
-    /// Set boot order — transitions the BootOrder marker to FieldSet.
+    /// Задаёт порядок загрузки: маркер BootOrder переходит в FieldSet.
     pub fn boot_order(self, order: Vec<String>) -> BiosPatchBuilder<FieldSet, T> {
         BiosPatchBuilder {
             boot_order: Some(order),
@@ -751,7 +750,7 @@ impl<T> BiosPatchBuilder<FieldUnset, T> {
 }
 
 impl<B> BiosPatchBuilder<B, FieldUnset> {
-    /// Set TPM state — transitions the TpmState marker to FieldSet.
+    /// Задаёт состояние TPM: маркер TpmState переходит в FieldSet.
     pub fn tpm_enabled(self, enabled: bool) -> BiosPatchBuilder<B, FieldSet> {
         BiosPatchBuilder {
             boot_order: self.boot_order,
@@ -762,7 +761,7 @@ impl<B> BiosPatchBuilder<B, FieldUnset> {
 }
 
 impl BiosPatchBuilder<FieldSet, FieldSet> {
-    /// .apply() only exists when ALL required fields are set.
+    /// .apply() есть только при заполнении ВСЕХ обязательных полей.
     pub fn apply(
         self,
         session: &RedfishSession<Authenticated>,
@@ -785,7 +784,7 @@ impl BiosPatchBuilder<FieldSet, FieldSet> {
     }
 }
 
-// ── Usage ──
+// ── Применение ──
 
 fn configure_bios(
     session: &RedfishSession<Authenticated>,
@@ -793,18 +792,18 @@ fn configure_bios(
 ) -> Result<(), RedfishError> {
     let system = RedfishPath::root().systems().system("1");
 
-    // ✅ Both required fields set — .apply() is available
+    // ✅ Оба обязательных поля заданы: .apply() доступен
     BiosPatchBuilder::new()
         .boot_order(vec!["Pxe".into(), "Hdd".into()])
         .tpm_enabled(true)
         .apply(session, configure, &system)?;
 
-    // ❌ Compile error: .apply() not found on BiosPatchBuilder<FieldSet, FieldUnset>
+    // ❌ Ошибка компиляции: у BiosPatchBuilder<FieldSet, FieldUnset> нет .apply()
     // BiosPatchBuilder::new()
     //     .boot_order(vec!["Pxe".into()])
     //     .apply(session, configure, &system)?;
 
-    // ❌ Compile error: .apply() not found on BiosPatchBuilder<FieldUnset, FieldUnset>
+    // ❌ Ошибка компиляции: у BiosPatchBuilder<FieldUnset, FieldUnset> нет .apply()
     // BiosPatchBuilder::new()
     //     .apply(session, configure, &system)?;
 
@@ -812,38 +811,38 @@ fn configure_bios(
 }
 ```
 
-**Bug classes eliminated:**
-- **Empty PATCH:** Can't call `.apply()` without setting every required field.
-- **Missing privilege:** `.apply()` requires `&ConfigureComponentsToken`.
-- **Wrong resource:** Takes a `&RedfishPath<ComputerSystem>`, not a raw string.
+**Устранённые классы ошибок:**
+- **Пустой PATCH:** `.apply()` не вызвать, не заполнив каждое обязательное поле.
+- **Нет прав:** `.apply()` требует `&ConfigureComponentsToken`.
+- **Не тот ресурс:** принимается `&RedfishPath<ComputerSystem>`, а не строка.
 
 ---
 
-## Section 6 — Firmware Update Lifecycle (Single-Use + Type-State, ch03 + ch05)
+## Раздел 6. Жизненный цикл обновления прошивки, одноразовость и типовое состояние из глав 3 и 5
 
-The Redfish `UpdateService` has a strict sequence: push image → verify →
-apply → reboot. Each phase must happen exactly once, in order.
+У `UpdateService` в Redfish строгая последовательность: загрузить образ, проверить,
+применить, перезагрузить. Каждая фаза выполняется ровно один раз и по порядку.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle
     Idle --> Uploading : push_image()
-    Uploading --> Uploaded : upload completes
+    Uploading --> Uploaded : загрузка завершена
     Uploaded --> Verified : verify() ✓
     Uploaded --> Failed : verify() ✗
-    Verified --> Applying : apply() — consumes Verified
-    Applying --> NeedsReboot : apply completes
+    Verified --> Applying : apply() расходует Verified
+    Applying --> NeedsReboot : применение завершено
     NeedsReboot --> [*] : reboot()
     Failed --> [*]
 
-    note right of Verified : apply() consumes this state —
-    note right of Verified : can't apply twice
+    note right of Verified : apply() расходует это состояние,
+    note right of Verified : применить дважды нельзя
 ```
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// ──── Firmware Update States ────
+// ──── Состояния обновления прошивки ────
 
 pub struct FwIdle;
 pub struct FwUploaded;
@@ -864,7 +863,7 @@ impl FirmwareUpdate<FwIdle> {
         image: &[u8],
     ) -> Result<FirmwareUpdate<FwUploaded>, RedfishError> {
         // POST /redfish/v1/UpdateService/Actions/UpdateService.SimpleUpdate
-        // or multipart push to /redfish/v1/UpdateService/upload
+        // или загрузка multipart в /redfish/v1/UpdateService/upload
         let _ = image;
         println!("Image uploaded ({} bytes)", image.len());
         Ok(FirmwareUpdate {
@@ -876,9 +875,9 @@ impl FirmwareUpdate<FwIdle> {
 }
 
 impl FirmwareUpdate<FwUploaded> {
-    /// Verify image integrity. Returns FwVerified on success.
+    /// Проверяет целостность образа. При успехе возвращает FwVerified.
     pub fn verify(self) -> Result<FirmwareUpdate<FwVerified>, RedfishError> {
-        // Poll task until verification complete
+        // Опрашиваем задачу до завершения проверки
         println!("Image verified: {}", self.image_hash);
         Ok(FirmwareUpdate {
             task_uri: self.task_uri,
@@ -889,12 +888,12 @@ impl FirmwareUpdate<FwUploaded> {
 }
 
 impl FirmwareUpdate<FwVerified> {
-    /// Apply the update. Consumes self — can't apply twice.
-    /// This is the single-use pattern from ch03.
+    /// Применяет обновление. Расходует self: применить дважды нельзя.
+    /// Это приём одноразовых типов из главы 3.
     pub fn apply(self) -> Result<FirmwareUpdate<FwNeedsReboot>, RedfishError> {
-        // PATCH /redfish/v1/UpdateService — set ApplyTime
+        // PATCH /redfish/v1/UpdateService: задаём ApplyTime
         println!("Firmware applied from {}", self.task_uri);
-        // self is moved — calling apply() again is a compile error
+        // self перемещён: повторный вызов apply() даёт ошибку компиляции
         Ok(FirmwareUpdate {
             task_uri: self.task_uri,
             image_hash: self.image_hash,
@@ -904,7 +903,7 @@ impl FirmwareUpdate<FwVerified> {
 }
 
 impl FirmwareUpdate<FwNeedsReboot> {
-    /// Reboot to activate the new firmware.
+    /// Перезагрузка для включения новой прошивки.
     pub fn reboot(
         self,
         session: &RedfishSession<Authenticated>,
@@ -917,67 +916,66 @@ impl FirmwareUpdate<FwNeedsReboot> {
     }
 }
 
-// ── Usage ──
+// ── Применение ──
 
 fn update_bmc_firmware(
     session: &RedfishSession<Authenticated>,
     manager_proof: &ConfigureManagerToken,
     image: &[u8],
 ) -> Result<(), RedfishError> {
-    // Each step returns the next state — the old state is consumed
+    // Каждый шаг возвращает следующее состояние, старое расходуется
     let uploaded = FirmwareUpdate::push_image(session, manager_proof, image)?;
     let verified = uploaded.verify()?;
     let needs_reboot = verified.apply()?;
     needs_reboot.reboot(session, manager_proof)?;
 
-    // ❌ Compile error: use of moved value `verified`
+    // ❌ Ошибка компиляции: применение перемещённого значения `verified`
     // verified.apply()?;
 
-    // ❌ Compile error: FirmwareUpdate<FwUploaded> has no .apply() method
-    // uploaded.apply()?;      // must verify first!
+    // ❌ Ошибка компиляции: у FirmwareUpdate<FwUploaded> нет метода .apply()
+    // uploaded.apply()?;      // сначала нужна проверка!
 
-    // ❌ Compile error: push_image requires &ConfigureManagerToken
+    // ❌ Ошибка компиляции: push_image требует &ConfigureManagerToken
     // FirmwareUpdate::push_image(session, &login_token, image)?;
 
     Ok(())
 }
 ```
 
-**Bug classes eliminated:**
-- **Applying unverified firmware:** `.apply()` only exists on `FwVerified`.
-- **Double apply:** `apply()` consumes `self` — moved value can't be reused.
-- **Skipping reboot:** `FwNeedsReboot` is a distinct type; you can't accidentally
-  continue normal operations while firmware is staged.
-- **Unauthorized update:** `push_image()` requires `&ConfigureManagerToken`.
+**Устранённые классы ошибок:**
+- **Применение непроверенной прошивки:** `.apply()` есть только у `FwVerified`.
+- **Двойное применение:** `apply()` расходует `self`, перемещённое значение повторно не применить.
+- **Пропуск перезагрузки:** `FwNeedsReboot` — отдельный тип, продолжить обычные операции с подготовленной прошивкой случайно нельзя.
+- **Обновление без прав:** `push_image()` требует `&ConfigureManagerToken`.
 
 ---
 
-## Section 7 — Putting It All Together
+## Раздел 7. Всё вместе
 
-Here's the full diagnostic workflow composing all six sections:
+Полный диагностический сценарий, соединяющий все шесть разделов:
 
 ```rust,ignore
 fn full_redfish_diagnostic() -> Result<(), RedfishError> {
-    // ── 1. Session lifecycle (Section 1) ──
+    // ── 1. Жизненный цикл сессии, раздел 1 ──
     let session = RedfishSession::new("bmc01.lab.local");
     let session = session.connect()?;
 
-    // ── 2. Privilege tokens (Section 2) ──
-    // Admin login — receives all capability tokens
+    // ── 2. Токены прав, раздел 2 ──
+    // Вход администратора: получаем все токены возможностей
     let (session, _login, configure, manager) =
         session.login_admin("admin", "p@ssw0rd")?;
 
-    // ── 3. Typed navigation (Section 3) ──
+    // ── 3. Типизированная навигация, раздел 3 ──
     let thermal_path = RedfishPath::root()
         .chassis()
         .instance("1")
         .thermal();
 
-    // ── 4. Typed telemetry read (Section 4) ──
+    // ── 4. Типизированное чтение телеметрии, раздел 4 ──
     let thermal: ValidThermalResponse = session.get_resource(&thermal_path)?;
 
     for t in &thermal.temperatures {
-        // Celsius can only compare with Celsius — dimensional safety
+        // Celsius сравнивается только с Celsius: безопасность размерностей
         if t.reading > t.upper_critical {
             println!("🔥 {} is critical: {:?}", t.name, t.reading);
         }
@@ -989,7 +987,7 @@ fn full_redfish_diagnostic() -> Result<(), RedfishError> {
         }
     }
 
-    // ── 5. Type-safe PATCH (Section 5) ──
+    // ── 5. Типобезопасный PATCH, раздел 5 ──
     let system_path = RedfishPath::root().systems().system("1");
 
     BiosPatchBuilder::new()
@@ -997,13 +995,13 @@ fn full_redfish_diagnostic() -> Result<(), RedfishError> {
         .tpm_enabled(true)
         .apply(&session, &configure, &system_path)?;
 
-    // ── 6. Firmware update lifecycle (Section 6) ──
+    // ── 6. Жизненный цикл обновления прошивки, раздел 6 ──
     let firmware_image = include_bytes!("bmc_firmware.bin");
     let uploaded = FirmwareUpdate::push_image(&session, &manager, firmware_image)?;
     let verified = uploaded.verify()?;
     let needs_reboot = verified.apply()?;
 
-    // ── 7. Clean shutdown ──
+    // ── 7. Аккуратное завершение ──
     needs_reboot.reboot(&session, &manager)?;
     session.logout();
 
@@ -1011,60 +1009,53 @@ fn full_redfish_diagnostic() -> Result<(), RedfishError> {
 }
 ```
 
-### What the Compiler Proves
+### Что доказывает компилятор
 
-| # | Bug class | How it's prevented | Pattern (Section) |
+| # | Класс ошибок | Как предотвращён | Приём, раздел |
 |---|-----------|-------------------|-------------------|
-| 1 | Request on unauthenticated session | `http_get()` only exists on `Session<Authenticated>` | Type-state (§1) |
-| 2 | Privilege escalation | `ConfigureManagerToken` not returned by operator login | Capability tokens (§2) |
-| 3 | Malformed Redfish URI | Navigation methods enforce parent→child hierarchy | Phantom types (§3) |
-| 4 | Unit confusion (°C vs RPM vs W) | `Celsius`, `Rpm`, `Watts` are distinct types | Dimensional analysis (§4) |
-| 5 | Missing JSON field → panic | `ValidThermalResponse` validates at parse boundary | Validated boundaries (§4) |
-| 6 | Wrong response type | `RedfishResource::Response` is fixed per resource | Typed commands (§4) |
-| 7 | Incomplete PATCH payload | `.apply()` only exists when all fields are `FieldSet` | Builder type-state (§5) |
-| 8 | Missing privilege for PATCH | `.apply()` requires `&ConfigureComponentsToken` | Capability tokens (§5) |
-| 9 | Applying unverified firmware | `.apply()` only exists on `FwVerified` | Type-state (§6) |
-| 10 | Double firmware apply | `apply()` consumes `self` — value is moved | Single-use types (§6) |
-| 11 | Firmware update without authority | `push_image()` requires `&ConfigureManagerToken` | Capability tokens (§6) |
-| 12 | Use-after-logout | `logout()` consumes the session | Ownership (§1) |
+| 1 | Запрос в неаутентифицированной сессии | `http_get()` есть только у `Session<Authenticated>` | Типовое состояние, раздел 1 |
+| 2 | Повышение прав | `ConfigureManagerToken` не выдаётся при входе оператора | Токены полномочий, раздел 2 |
+| 3 | Неверный URI Redfish | Методы навигации проверяют иерархию родитель и потомок | Фантомные типы, раздел 3 |
+| 4 | Путаница единиц: °C, обороты, ватты | `Celsius`, `Rpm` и `Watts` — разные типы | Анализ размерностей, раздел 4 |
+| 5 | Паника из-за отсутствующего поля JSON | `ValidThermalResponse` проверяет данные на границе разбора | Проверенные границы, раздел 4 |
+| 6 | Неверный тип ответа | `RedfishResource::Response` фиксирован для ресурса | Типизированные команды, раздел 4 |
+| 7 | Неполное тело PATCH | `.apply()` есть только когда все поля в состоянии `FieldSet` | Типовое состояние сборщика, раздел 5 |
+| 8 | Нет прав на PATCH | `.apply()` требует `&ConfigureComponentsToken` | Токены полномочий, раздел 5 |
+| 9 | Применение непроверенной прошивки | `.apply()` есть только у `FwVerified` | Типовое состояние, раздел 6 |
+| 10 | Двойное применение прошивки | `apply()` расходует `self`, значение перемещено | Одноразовые типы, раздел 6 |
+| 11 | Обновление прошивки без прав | `push_image()` требует `&ConfigureManagerToken` | Токены полномочий, раздел 6 |
+| 12 | Работа после закрытия сессии | `logout()` расходует сессию | Владение, раздел 1 |
 
-**Total runtime overhead of ALL twelve guarantees: zero.**
+**Суммарные затраты при работе для всех двенадцати гарантий: ноль.**
 
-The generated binary makes the same HTTP calls as the untyped version — but the
-untyped version can have 12 classes of bugs. This version can't.
+Скомпилированный файл делает те же HTTP-вызовы, что и версия без типов, но у версии
+без типов возможны двенадцать классов ошибок. У этой версии их быть не может.
 
 ---
 
-## Comparison: IPMI Integration (ch10) vs. Redfish Integration
+## Сравнение: интеграция с IPMI из главы 10 и интеграция с Redfish
 
-| Dimension | ch10 (IPMI) | This chapter (Redfish) |
+| Свойство | Глава 10, IPMI | Эта глава, Redfish |
 |-----------|-------------|----------------------|
-| Transport | Raw bytes over KCS/LAN | JSON over HTTPS |
-| Navigation | Flat command codes (NetFn/Cmd) | Hierarchical URI tree |
-| Response binding | `IpmiCmd::Response` | `RedfishResource::Response` |
-| Privilege model | Single `AdminToken` | Role-based multi-token |
-| Payload construction | Byte arrays | Builder type-state for JSON |
-| Update lifecycle | Not covered | Full type-state chain |
-| Patterns exercised | 7 | 8 (adds builder type-state) |
+| Транспорт | Сырые байты через KCS или LAN | JSON через HTTPS |
+| Навигация | Плоские коды команд, NetFn и Cmd | Иерархическое дерево URI |
+| Связь ответа | `IpmiCmd::Response` | `RedfishResource::Response` |
+| Модель прав | Один `AdminToken` | Несколько токенов по ролям |
+| Сборка тела запроса | Массивы байтов | Типовое состояние сборщика для JSON |
+| Жизненный цикл обновления | Не рассматривается | Полная цепочка типовых состояний |
+| Задействовано приёмов | 7 | 8, добавлено типовое состояние сборщика |
 
-The two chapters are complementary: ch10 shows the patterns work at the byte level,
-this chapter shows they work identically at the REST/JSON level. The type system
-doesn't care about the transport — it proves correctness either way.
+Главы дополняют друг друга: глава 10 показывает, что приёмы работают на уровне байтов,
+эта глава — что они так же работают на уровне REST и JSON. Системе типов транспорт
+безразличен: корректность доказывается в обоих случаях.
 
-## Key Takeaways
+## Главное
 
-1. **Eight patterns compose into one Redfish client** — session type-state, capability
-   tokens, phantom-typed URIs, typed commands, dimensional analysis, validated
-   boundaries, builder type-state, and single-use firmware apply.
-2. **Twelve bug classes become compile errors** — see the table above.
-3. **Zero runtime overhead** — every proof token, phantom type, and type-state
-   marker compiles away. The binary is identical to hand-rolled untyped code.
-4. **REST APIs benefit as much as byte protocols** — the patterns from ch02–ch09
-   apply equally to JSON-over-HTTPS (Redfish) and bytes-over-KCS (IPMI).
-5. **Privilege enforcement is structural, not procedural** — the function signature
-   declares what's required; the compiler enforces it.
-6. **This is a design template** — adapt the resource type markers, capability
-   tokens, and builder for your specific Redfish schema and organizational
-   role hierarchy.
+1. **Восемь приёмов складываются в один клиент Redfish**: типовое состояние сессии, токены полномочий, URI с фантомными типами, типизированные команды, анализ размерностей, проверенные границы, типовое состояние сборщика и одноразовое применение прошивки.
+2. **Двенадцать классов ошибок становятся ошибками компиляции**: полный перечень в таблице выше.
+3. **Затрат при работе нет**: каждый токен-доказательство, фантомный тип и маркер типового состояния исчезает при компиляции. Файл совпадает с кодом без типов, написанным вручную.
+4. **REST API выигрывают так же, как протоколы на байтах**: приёмы глав 2–9 одинаково годятся для JSON через HTTPS в Redfish и для байтов через KCS в IPMI.
+5. **Права проверяются структурно, а не процедурно**: сигнатура функции объявляет требуемые права, и компилятор это обеспечивает.
+6. **Это шаблон проектирования**: подставьте свои маркеры видов ресурсов, токены полномочий и сборщик под конкретную схему Redfish и иерархию ролей организации.
 
 ---

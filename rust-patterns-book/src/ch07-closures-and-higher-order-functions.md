@@ -1,82 +1,82 @@
-# 7. Closures and Higher-Order Functions 🟢
+# 7. Замыкания и функции высшего порядка 🟢
 
-> **What you'll learn:**
-> - The three closure traits (`Fn`, `FnMut`, `FnOnce`) and how capture works
-> - Passing closures as parameters and returning them from functions
-> - Combinator chains and iterator adapters for functional-style programming
-> - Designing your own higher-order APIs with the right trait bounds
+> **Что вы изучите:**
+> - Три трейта замыканий (`Fn`, `FnMut`, `FnOnce`) и как работает захват
+> - Передачу замыканий параметрами и возврат из функций
+> - Цепочки комбинаторов и адаптеры итераторов для функционального стиля
+> - Проектирование своих API высшего порядка с верными границами трейтов
 
-## Fn, FnMut, FnOnce — The Closure Traits
+## Fn, FnMut, FnOnce — трейты замыканий
 
-Every closure in Rust implements one or more of three traits, based on how it captures variables:
+Каждое замыкание Rust реализует один или несколько из трёх трейтов в зависимости от того, как оно захватывает переменные:
 
 ```rust
-// FnOnce — consumes captured values (can only be called once)
+// FnOnce: расходует захваченные значения, вызывается только один раз
 let name = String::from("Alice");
 let greet = move || {
-    println!("Hello, {name}!"); // Takes ownership of `name`
-    drop(name); // name is consumed
+    println!("Hello, {name}!"); // Забирает name во владение
+    drop(name); // name расходуется
 };
-greet(); // ✅ First call
-// greet(); // ❌ Can't call again — `name` was consumed
+greet(); // ✅ Первый вызов
+// greet(); // ❌ Повторно вызвать нельзя: name уже израсходован
 
-// FnMut — mutably borrows captured values (can be called many times)
+// FnMut: изменяемо заимствует захваченные значения, вызывается многократно
 let mut count = 0;
 let mut increment = || {
-    count += 1; // Mutably borrows `count`
+    count += 1; // Изменяемо заимствует count
 };
 increment(); // count == 1
 increment(); // count == 2
 
-// Fn — immutably borrows captured values (can be called many times, concurrently)
+// Fn: неизменяемо заимствует захваченные значения, вызывается многократно
 let prefix = "Result";
 let display = |x: i32| {
-    println!("{prefix}: {x}"); // Immutably borrows `prefix`
+    println!("{prefix}: {x}"); // Неизменяемо заимствует prefix
 };
 display(1);
 display(2);
 ```
 
-**The hierarchy**: `Fn` : `FnMut` : `FnOnce` — each is a subtrait of the next:
+**Иерархия**: `Fn` : `FnMut` : `FnOnce`. Каждый трейт — подтрейт следующего:
 
 ```text
-FnOnce  ← everything can be called at least once
+FnOnce  ← вызывается хотя бы один раз: это умеет всё
  ↑
-FnMut   ← can be called repeatedly (may mutate state)
+FnMut   ← вызывается многократно, состояние может меняться
  ↑
-Fn      ← can be called repeatedly and concurrently (no mutation)
+Fn      ← вызывается многократно и одновременно, без изменения состояния
 ```
 
-If a closure implements `Fn`, it also implements `FnMut` and `FnOnce`.
+Если замыкание реализует `Fn`, оно реализует и `FnMut`, и `FnOnce`.
 
-### Closures as Parameters and Return Values
+### Замыкания в параметрах и возвращаемых значениях
 
 ```rust
-// --- Parameters ---
+// --- Параметры ---
 
-// Static dispatch (monomorphized — fastest)
+// Статическая диспетчеризация: мономорфизация, самый быстрый вариант
 fn apply_twice<F: Fn(i32) -> i32>(f: F, x: i32) -> i32 {
     f(f(x))
 }
 
-// Also written with impl Trait:
+// То же через impl Trait:
 fn apply_twice_v2(f: impl Fn(i32) -> i32, x: i32) -> i32 {
     f(f(x))
 }
 
-// Dynamic dispatch (trait object — flexible, slight overhead)
+// Динамическая диспетчеризация: трейт-объект, гибко, небольшие затраты
 fn apply_dyn(f: &dyn Fn(i32) -> i32, x: i32) -> i32 {
     f(x)
 }
 
-// --- Return Values ---
+// --- Возвращаемые значения ---
 
-// Can't return closures by value without boxing (they have anonymous types):
+// Вернуть замыкание по значению без упаковки нельзя: у него анонимный тип
 fn make_adder(n: i32) -> Box<dyn Fn(i32) -> i32> {
     Box::new(move |x| x + n)
 }
 
-// With impl Trait (simpler, monomorphized, but can't be dynamic):
+// Через impl Trait: проще, мономорфизация, но динамики нет
 fn make_adder_v2(n: i32) -> impl Fn(i32) -> i32 {
     move |x| x + n
 }
@@ -90,12 +90,12 @@ fn main() {
 }
 ```
 
-### Combinator Chains and Iterator Adapters
+### Цепочки комбинаторов и адаптеры итераторов
 
-Higher-order functions shine with iterators — this is idiomatic Rust:
+Функции высшего порядка раскрываются в итераторах: это идиоматичный Rust:
 
 ```rust
-// C-style loop (imperative):
+// Цикл в стиле C: императивный вариант
 let data = vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let mut result = Vec::new();
 for x in &data {
@@ -104,39 +104,39 @@ for x in &data {
     }
 }
 
-// Idiomatic Rust (functional combinator chain):
+// Идиоматичный Rust: цепочка комбинаторов
 let result: Vec<i32> = data.iter()
     .filter(|&&x| x % 2 == 0)
     .map(|&x| x * x)
     .collect();
 
-// Same performance — iterators are lazy and optimized by LLVM
+// Быстродействие то же: итераторы ленивы, LLVM их оптимизирует
 assert_eq!(result, vec![4, 16, 36, 64, 100]);
 ```
 
-**Common combinators cheat sheet**:
+**Шпаргалка по частым комбинаторам**:
 
-| Combinator | What It Does | Example |
+| Комбинатор | Что делает | Пример |
 |-----------|-------------|---------|
-| `.map(f)` | Transform each element | `.map(\|x\| x * 2)` |
-| `.filter(p)` | Keep elements where predicate is true | `.filter(\|x\| x > &5)` |
-| `.filter_map(f)` | Map + filter in one step (returns `Option`) | `.filter_map(\|x\| x.parse().ok())` |
-| `.flat_map(f)` | Map then flatten nested iterators | `.flat_map(\|s\| s.chars())` |
-| `.fold(init, f)` | Reduce to single value (like `Aggregate` in C#) | `.fold(0, \|acc, x\| acc + x)` |
-| `.any(p)` / `.all(p)` | Short-circuit boolean check | `.any(\|x\| x > 100)` |
-| `.enumerate()` | Add index | `.enumerate().map(\|(i, x)\| ...)` |
-| `.zip(other)` | Pair with another iterator | `.zip(labels.iter())` |
-| `.take(n)` / `.skip(n)` | First/skip N elements | `.take(10)` |
-| `.chain(other)` | Concatenate two iterators | `.chain(extra.iter())` |
-| `.peekable()` | Look ahead without consuming | `.peek()` |
-| `.collect()` | Gather into a collection | `.collect::<Vec<_>>()` |
+| `.map(f)` | Преобразует каждый элемент | `.map(\|x\| x * 2)` |
+| `.filter(p)` | Оставляет элементы, где предикат истинен | `.filter(\|x\| x > &5)` |
+| `.filter_map(f)` | Преобразование и отбор за один шаг, возвращает `Option` | `.filter_map(\|x\| x.parse().ok())` |
+| `.flat_map(f)` | Преобразование с разворачиванием вложенных итераторов | `.flat_map(\|s\| s.chars())` |
+| `.fold(init, f)` | Сводит к одному значению, как `Aggregate` в C# | `.fold(0, \|acc, x\| acc + x)` |
+| `.any(p)` и `.all(p)` | Логическая проверка с ранним выходом | `.any(\|x\| x > 100)` |
+| `.enumerate()` | Добавляет индекс | `.enumerate().map(\|(i, x)\| ...)` |
+| `.zip(other)` | Соединяет с другим итератором парами | `.zip(labels.iter())` |
+| `.take(n)` и `.skip(n)` | Первые N элементов или пропуск N | `.take(10)` |
+| `.chain(other)` | Соединяет два итератора | `.chain(extra.iter())` |
+| `.peekable()` | Заглядывает вперёд без изъятия | `.peek()` |
+| `.collect()` | Собирает в коллекцию | `.collect::<Vec<_>>()` |
 
-### Implementing Your Own Higher-Order APIs
+### Свои API высшего порядка
 
-Design APIs that accept closures for customization:
+Проектируйте API, принимающие замыкания для настройки:
 
 ```rust
-/// Retry an operation with a configurable strategy
+/// Повторяет операцию по настраиваемой стратегии
 fn retry<T, E, F, S>(
     mut operation: F,
     mut should_retry: S,
@@ -144,7 +144,7 @@ fn retry<T, E, F, S>(
 ) -> Result<T, E>
 where
     F: FnMut() -> Result<T, E>,
-    S: FnMut(&E, usize) -> bool, // (error, attempt) → try again?
+    S: FnMut(&E, usize) -> bool, // (ошибка, попытка) → повторить?
 {
     for attempt in 1..=max_attempts {
         match operation() {
@@ -158,7 +158,7 @@ where
     unreachable!()
 }
 
-// Usage — caller controls retry logic:
+// Применение: логику повтора задаёт вызывающий
 ```
 
 ```rust
@@ -171,47 +171,46 @@ let result = retry(
     || connect_to_database(),
     |err, attempt| {
         eprintln!("Attempt {attempt} failed: {err}");
-        true // Always retry
+        true // Повторять всегда
     },
     3,
 );
 
-// Usage — retry only specific errors:
+// Применение: повторяем только определённые ошибки
 let result = retry(
     || http_get(url),
-    |err, _| err.is_transient(), // Only retry transient errors
+    |err, _| err.is_transient(), // Только временные ошибки
     5,
 );
 ```
 
-### The `with` Pattern — Bracketed Resource Access
+### Приём `with`: работа с ресурсом в скобках
 
-Sometimes you need to guarantee that a resource is in a specific state for the
-duration of an operation, and restored afterward — regardless of how the caller's
-code exits (early return, `?`, panic). Instead of exposing the resource directly
-and hoping callers remember to set up and tear down, **lend it through a closure**:
+Иногда нужно гарантировать, что ресурс находится в определённом состоянии на время
+операции и восстановлен после неё. Это верно при любом выходе из кода вызывающего:
+ранний возврат, `?`, паника. Вместо того чтобы отдавать ресурс напрямую и надеяться,
+что вызывающий не забудет настроить и снять настройку, **передайте ресурс через замыкание**:
 
 ```text
-set up → call closure with resource → tear down
+настроить → вызвать замыкание с ресурсом → восстановить
 ```
 
-The caller never touches setup or teardown. They can't forget, can't get it wrong,
-and can't hold the resource beyond the closure's scope.
+Вызывающий не касается настройки и восстановления. Забыть нельзя, ошибиться нельзя,
+удержать ресурс дольше замыкания нельзя.
 
-#### Example: GPIO Pin Direction
+#### Пример: направление вывода GPIO
 
-A GPIO controller manages pins that support bidirectional I/O. Some callers need
-the pin configured as input, others as output. Rather than exposing raw pin access
-and trusting callers to set direction correctly, the controller provides
-`with_pin_input` and `with_pin_output`:
+Контроллер GPIO управляет выводами с двунаправленным вводом-выводом. Одному вызывающему
+вывод нужен на вход, другому на выход. Вместо сырого доступа с надеждой на верную настройку
+контроллер даёт методы `with_pin_input` и `with_pin_output`:
 
 ```rust
-/// GPIO pin direction — not public, callers never set this directly.
+/// Направление вывода GPIO. Не публично: вызывающий его не задаёт.
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Direction { In, Out }
 
-/// A GPIO pin handle lent to the closure. Cannot be stored or cloned —
-/// it exists only for the duration of the callback.
+/// Дескриптор вывода GPIO, переданный замыканию.
+/// Сохранить или клонировать его нельзя: он живёт только на время обратного вызова.
 pub struct GpioPin<'a> {
     pin_number: u8,
     _controller: &'a GpioController,
@@ -219,13 +218,13 @@ pub struct GpioPin<'a> {
 
 impl GpioPin<'_> {
     pub fn read(&self) -> bool {
-        // Read pin level from hardware register
+        // Читаем уровень вывода из регистра оборудования
         println!("  reading pin {}", self.pin_number);
-        true // stub
+        true // заглушка
     }
 
     pub fn write(&self, high: bool) {
-        // Drive pin level via hardware register
+        // Задаём уровень вывода через регистр оборудования
         println!("  writing pin {} = {high}", self.pin_number);
     }
 }
@@ -241,8 +240,8 @@ impl GpioController {
         }
     }
 
-    /// Configure pin as input, run the closure, restore state.
-    /// The caller receives a `GpioPin` that lives only for the callback.
+    /// Настраивает вывод на вход, выполняет замыкание, восстанавливает состояние.
+    /// Вызывающий получает GpioPin, который живёт только на время обратного вызова.
     pub fn with_pin_input<R>(
         &self,
         pin: u8,
@@ -252,14 +251,14 @@ impl GpioController {
         self.set_direction(pin, Direction::In);
         let handle = GpioPin { pin_number: pin, _controller: self };
         let result = f(&handle);
-        // Restore previous direction (or leave as-is — policy choice)
+        // Восстанавливаем прежнее направление. Политика восстановления это допускает.
         if let Some(dir) = prev {
             self.set_direction(pin, dir);
         }
         result
     }
 
-    /// Configure pin as output, run the closure, restore state.
+    /// Настраивает вывод на выход, выполняет замыкание, восстанавливает состояние.
     pub fn with_pin_output<R>(
         &self,
         pin: u8,
@@ -284,95 +283,94 @@ impl GpioController {
 fn main() {
     let gpio = GpioController::new();
 
-    // Caller 1: needs input — doesn't know or care how direction is managed
+    // Вызывающий 1: нужен вход. Как управляется направление, его не касается
     let level = gpio.with_pin_input(4, |pin| {
         pin.read()
     });
     println!("Pin 4 level: {level}");
 
-    // Caller 2: needs output — same API shape, different guarantee
+    // Вызывающий 2: нужен выход. Форма API та же, гарантия другая
     gpio.with_pin_output(4, |pin| {
         pin.write(true);
-        // do more work...
+        // ... другая работа ...
         pin.write(false);
     });
 
-    // Can't use the pin handle outside the closure:
+    // Применить дескриптор вне замыкания нельзя:
     // let escaped_pin = gpio.with_pin_input(4, |pin| pin);
-    // ❌ ERROR: borrowed value does not live long enough
+    // ❌ ОШИБКА: заимствованное значение живёт недостаточно долго
 }
 ```
 
-**What the `with` pattern guarantees:**
-- Direction is **always set before** the caller's code runs
-- Direction is **always restored after**, even if the closure returns early
-- The `GpioPin` handle **cannot escape** the closure — the borrow checker enforces
-  this via the lifetime tied to the controller reference
-- Callers never import `Direction`, never call `set_direction` — the API is
-  impossible to misuse
+**Что гарантирует приём `with`:**
 
-#### Where This Pattern Appears
+- Направление **всегда задано до** выполнения кода вызывающего
+- Направление **всегда восстановлено после**, даже при раннем возврате замыкания
+- Дескриптор `GpioPin` **не может выйти** за пределы замыкания: проверка заимствований
+  обеспечивает это через время жизни, связанное со ссылкой на контроллер
+- Вызывающий не импортирует `Direction` и не вызывает `set_direction`: ошибиться в API нельзя
 
-The `with` pattern shows up throughout Rust's standard library and ecosystem:
+#### Где встречается этот приём
 
-| API | Setup | Callback | Teardown |
+Приём `with` встречается в стандартной библиотеке Rust и экосистеме:
+
+| API | Настройка | Обратный вызов | Восстановление |
 |-----|-------|----------|----------|
-| `std::thread::scope` | Create scope | `\|s\| { s.spawn(...) }` | Join all threads |
-| `Mutex::lock` | Acquire lock | Use `MutexGuard` (RAII, not closure, but same idea) | Release on drop |
-| `tempfile::tempdir` | Create temp directory | Use path | Delete on drop |
-| `std::io::BufWriter::new` | Buffer writes | Write operations | Flush on drop |
-| GPIO `with_pin_*` (above) | Set direction | Use pin handle | Restore direction |
+| `std::thread::scope` | Создание области | `\|s\| { s.spawn(...) }` | Ожидание всех потоков |
+| `Mutex::lock` | Захват блокировки | Работа с `MutexGuard`: RAII, не замыкание, но идея та же | Освобождение при уничтожении |
+| `tempfile::tempdir` | Создание каталога | Работа с путём | Удаление при уничтожении |
+| `std::io::BufWriter::new` | Буферизация записи | Операции записи | Сброс при уничтожении |
+| GPIO `with_pin_*` выше | Задание направления | Работа с дескриптором | Восстановление направления |
 
-The closure-based variant is strongest when:
-- **Setup and teardown are paired** and forgetting either is a bug
-- **The resource shouldn't outlive the operation** — the borrow checker enforces
-  this naturally
-- **Multiple configurations exist** (`with_pin_input` vs `with_pin_output`) — each
-  `with_*` method encapsulates a different setup without exposing the configuration
-  to the caller
+Вариант через замыкание сильнее всего, когда:
 
-> **`with` vs RAII (Drop):** Both guarantee cleanup. Use RAII / `Drop` when the
-> caller needs to hold the resource across multiple statements and function calls.
-> Use `with` when the operation is **bracketed** — one setup, one block of work,
-> one teardown — and you don't want the caller to be able to break the bracket.
+- **Настройка и восстановление парные**, и забыть любое из них — ошибка
+- **Ресурс не должен жить дольше операции**: проверка заимствований обеспечивает это сама
+- **Есть несколько конфигураций** (`with_pin_input` и `with_pin_output`): каждый метод
+  `with_*` инкапсулирует свою настройку и не показывает её вызывающему
 
-> **FnMut vs Fn in API design**: Use `FnMut` as the default bound — it's
-> the most flexible (callers can pass `Fn` or `FnMut` closures). Only
-> require `Fn` if you need to call the closure concurrently (e.g., from
-> multiple threads). Only require `FnOnce` if you call it exactly once.
+> **`with` и RAII (Drop):** оба гарантируют очистку. RAII и `Drop` применяйте, когда
+> вызывающему нужно удерживать ресурс на нескольких операторах и вызовах функций.
+> `with` применяйте, когда операция **заключена в скобки**: одна настройка, один блок
+> работы, одно восстановление, и вызывающий не должен иметь возможности выйти за скобки.
 
-> **Key Takeaways — Closures**
-> - `Fn` borrows, `FnMut` borrows mutably, `FnOnce` consumes — accept the weakest bound your API needs
-> - `impl Fn` in parameters, `Box<dyn Fn>` for storage, `impl Fn` in return (or `Box<dyn Fn>` if dynamic)
-> - Combinator chains (`map`, `filter`, `and_then`) compose cleanly and inline to tight loops
-> - The `with` pattern (bracketed access via closure) guarantees setup/teardown and prevents resource escape — use it when the caller shouldn't manage configuration lifecycle
+> **FnMut и Fn в проектировании API**: по умолчанию берите границу `FnMut`: она самая
+> гибкая, вызывающий может передать замыкание `Fn` или `FnMut`. Требуйте `Fn`, только если
+> замыкание нужно вызывать одновременно, например из нескольких потоков. Требуйте `FnOnce`,
+> только если вызов ровно один.
 
-> **See also:** [Ch 2 — Traits In Depth](ch02-traits-in-depth.md) for how `Fn`/`FnMut`/`FnOnce` relate to trait objects. [Ch 8 — Functional vs. Imperative](ch08-functional-vs-imperative-when-elegance-wins.md) for when to choose combinators over loops. [Ch 15 — API Design](ch15-crate-architecture-and-api-design.md) for ergonomic parameter patterns.
+> **Главное — замыкания**
+> - `Fn` заимствует, `FnMut` заимствует изменяемо, `FnOnce` расходует. Принимайте самую слабую границу, которой хватает API
+> - `impl Fn` в параметрах, `Box<dyn Fn>` для хранения, `impl Fn` в возврате; `Box<dyn Fn>` при необходимости динамики
+> - Цепочки комбинаторов (`map`, `filter`, `and_then`) читаются ясно и сводятся к плотным циклам
+> - Приём `with` (доступ в скобках через замыкание) гарантирует настройку и восстановление и не даёт ресурсу выйти наружу
+
+> **См. также:** [глава 2 — трейты подробно](ch02-traits-in-depth.md) объясняет связь `Fn`, `FnMut`, `FnOnce` с трейт-объектами. [Глава 8 — функциональный и императивный стиль](ch08-functional-vs-imperative-when-elegance-wins.md) помогает выбрать комбинаторы или циклы. [Глава 15 — проектирование API](ch15-crate-architecture-and-api-design.md) разбирает удобные параметры.
 
 ```mermaid
 graph TD
-    FnOnce["FnOnce<br>(can call once)"]
-    FnMut["FnMut<br>(can call many times,<br>may mutate captures)"]
-    Fn["Fn<br>(can call many times,<br>immutable captures)"]
+    FnOnce["FnOnce<br>(вызов один раз)"]
+    FnMut["FnMut<br>(вызов многократно,<br>захваты могут меняться)"]
+    Fn["Fn<br>(вызов многократно,<br>захваты неизменяемы)"]
 
-    Fn -->|"implements"| FnMut
-    FnMut -->|"implements"| FnOnce
+    Fn -->|"реализует"| FnMut
+    FnMut -->|"реализует"| FnOnce
 
     style Fn fill:#d4efdf,stroke:#27ae60,color:#000
     style FnMut fill:#fef9e7,stroke:#f1c40f,color:#000
     style FnOnce fill:#fadbd8,stroke:#e74c3c,color:#000
 ```
 
-> Every `Fn` is also `FnMut`, and every `FnMut` is also `FnOnce`. Accept `FnMut` by default — it’s the most flexible bound for callers.
+> Каждый `Fn` реализует и `FnMut`, а каждый `FnMut` реализует и `FnOnce`. По умолчанию принимайте `FnMut`: это самая гибкая граница для вызывающего.
 
 ---
 
-### Exercise: Higher-Order Combinator Pipeline ★★ (~25 min)
+### Упражнение: конвейер комбинаторов высшего порядка ★★ (около 25 минут)
 
-Create a `Pipeline` struct that chains transformations. It should support `.pipe(f)` to add a transformation and `.execute(input)` to run the full chain.
+Создайте структуру `Pipeline` с цепочкой преобразований. Нужны метод `.pipe(f)` для добавления преобразования и `.execute(input)` для запуска всей цепочки.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 struct Pipeline<T> {
@@ -416,4 +414,3 @@ fn main() {
 </details>
 
 ***
-

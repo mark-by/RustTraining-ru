@@ -9,44 +9,44 @@ use std::process::Command;
 const BOOKS: &[(&str, &str, &str, &str)] = &[
     (
         "c-cpp-book",
-        "Rust for C/C++ Programmers",
-        "Move semantics, RAII, FFI, embedded, no_std",
+        "Rust для программистов на C/C++",
+        "Семантика перемещения, RAII, FFI, встраиваемые системы, no_std",
         "bridge",
     ),
     (
         "csharp-book",
-        "Rust for C# Programmers",
-        "Best for Swift / C# / Java developers",
+        "Rust для программистов на C#",
+        "Для разработчиков на Swift / C# / Java",
         "bridge",
     ),
     (
         "python-book",
-        "Rust for Python Programmers",
-        "Dynamic → static typing, GIL-free concurrency",
+        "Rust для программистов на Python",
+        "Динамическая типизация → статическая, параллелизм без GIL",
         "bridge",
     ),
     (
         "async-book",
-        "Async Rust: From Futures to Production",
-        "Tokio, streams, cancellation safety",
+        "Асинхронный Rust: от фьючеров до промышленной эксплуатации",
+        "Tokio, потоки данных, безопасность отмены",
         "deep-dive",
     ),
     (
         "rust-patterns-book",
-        "Rust Patterns",
-        "Pin, allocators, lock-free structures, unsafe",
+        "Паттерны Rust и инженерные приёмы",
+        "Pin, аллокаторы, структуры без блокировок, unsafe",
         "advanced",
     ),
     (
         "type-driven-correctness-book",
-        "Type-Driven Correctness",
-        "Type-state, phantom types, capability tokens",
+        "Корректность через типы",
+        "Типовые состояния, фантомные типы, токены полномочий",
         "expert",
     ),
     (
         "engineering-book",
-        "Rust Engineering Practices",
-        "Build scripts, cross-compilation, coverage, CI/CD",
+        "Инженерные практики Rust",
+        "Сценарии сборки, кросс-компиляция, покрытие, CI/CD",
         "practices",
     ),
 ];
@@ -112,7 +112,9 @@ fn cmd_deploy() {
         std::process::exit(1);
     }
     build_to("docs");
-    println!("\nTo publish, commit docs/ and enable GitHub Pages → \"Deploy from a branch\" → /docs.");
+    println!(
+        "\nTo publish, commit docs/ and enable GitHub Pages → \"Deploy from a branch\" → /docs."
+    );
 }
 
 fn check_mdbook() -> bool {
@@ -169,11 +171,11 @@ fn build_to(dir_name: &str) {
 
 fn category_label(cat: &str) -> &str {
     match cat {
-        "bridge" => "Bridge",
-        "deep-dive" => "Deep Dive",
-        "advanced" => "Advanced",
-        "expert" => "Expert",
-        "practices" => "Practices",
+        "bridge" => "Переход",
+        "deep-dive" => "Углублённое изучение",
+        "advanced" => "Продвинутый",
+        "expert" => "Экспертный",
+        "practices" => "Практики",
         _ => cat,
     }
 }
@@ -195,11 +197,11 @@ fn write_landing_page(site: &Path) {
 
     let html = format!(
         r##"<!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rust Training Books</title>
+  <title>Учебные книги по Rust</title>
   <style>
     :root {{
       --bg: #1a1a2e;
@@ -285,21 +287,21 @@ fn write_landing_page(site: &Path) {
   </style>
 </head>
 <body>
-  <h1>🦀 <span>Rust</span> Training Books</h1>
-  <p class="subtitle">Pick the guide that matches your background</p>
+  <h1>🦀 <span>Rust</span>: учебные книги</h1>
+  <p class="subtitle">Выберите книгу по своему опыту</p>
 
   <div class="legend">
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-bridge)"></span> Bridge &mdash; learn Rust from another language</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-deep-dive)"></span> Deep Dive</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-advanced)"></span> Advanced</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-expert)"></span> Expert</span>
-    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-practices)"></span> Practices</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-bridge)"></span> Переход &mdash; изучайте Rust после другого языка</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-deep-dive)"></span> Углублённое изучение</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-advanced)"></span> Продвинутый уровень</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-expert)"></span> Экспертный уровень</span>
+    <span class="legend-item"><span class="legend-dot" style="background:var(--clr-practices)"></span> Практики</span>
   </div>
 
   <div class="grid">
 {cards}
   </div>
-  <footer>Built with <a href="https://rust-lang.github.io/mdBook/" style="color:var(--accent)">mdBook</a></footer>
+  <footer>Сайт собран в <a href="https://rust-lang.github.io/mdBook/" style="color:var(--accent)">mdBook</a></footer>
 </body>
 </html>
 "##

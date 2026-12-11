@@ -1,32 +1,38 @@
-## Rust Macros: From Preprocessor to Metaprogramming
+## Макросы Rust: от препроцессора к метапрограммированию
 
-> **What you'll learn:** How Rust macros work, when to use them instead of functions or generics, and how they replace the C/C++ preprocessor. By the end of this chapter you can write your own `macro_rules!` macros and understand what `#[derive(Debug)]` does under the hood.
+> **Что вы изучите:** как устроены макросы Rust, когда применять их вместо функций и обобщений и как они заменяют препроцессор C и C++. К концу главы вы напишете свои макросы `macro_rules!` и поймёте, что делает `#[derive(Debug)]` под капотом.
 
-Macros are one of the first things you encounter in Rust (`println!("hello")` on line one) but one of the last things most courses explain. This chapter fixes that.
+Макросы в Rust встречаются в первых же строках: `println!("hello")`. Но объясняют их
+в курсах последними. Эта глава закрывает пробел.
 
-### Why Macros Exist
+### Зачем нужны макросы
 
-Functions and generics handle most code reuse in Rust. Macros fill the gaps where the type system can't reach:
+Функции и обобщения покрывают большую часть повторного применения кода в Rust. Макросы
+закрывают места, куда система типов не достаёт:
 
-| Need | Function/Generic? | Macro? | Why |
+| Задача | Функция или обобщение | Макрос | Почему |
 |------|-------------------|--------|-----|
-| Compute a value | ✅ `fn max<T: Ord>(a: T, b: T) -> T` | — | Type system handles it |
-| Accept variable number of arguments | ❌ Rust has no variadic functions | ✅ `println!("{} {}", a, b)` | Macros accept any number of tokens |
-| Generate repetitive `impl` blocks | ❌ No way with generics alone | ✅ `macro_rules!` | Macros generate code at compile time |
-| Run code at compile time | ❌ `const fn` is limited | ✅ Procedural macros | Full Rust code runs at compile time |
-| Conditionally include code | ❌ | ✅ `#[cfg(...)]` | Attribute macros control compilation |
+| Вычислить значение | ✅ `fn max<T: Ord>(a: T, b: T) -> T` | — | Система типов справляется |
+| Принять переменное число аргументов | ❌ В Rust нет функций с переменным числом аргументов | ✅ `println!("{} {}", a, b)` | Макрос принимает любое число лексем |
+| Создать однотипные блоки `impl` | ❌ Обобщениями это не сделать | ✅ `macro_rules!` | Макрос создаёт код при компиляции |
+| Выполнить код при компиляции | ❌ Возможности `const fn` ограничены | ✅ Процедурные макросы | При компиляции работает обычный код Rust |
+| Включить код по условию | ❌ | ✅ `#[cfg(...)]` | Атрибуты управляют компиляцией |
 
-If you're coming from C/C++, think of macros as the *only correct replacement for the preprocessor* — except they operate on the syntax tree instead of raw text, so they're hygienic (no accidental name collisions) and type-aware.
+Если вы пришли из C или C++, считайте макросы *единственной верной заменой препроцессора*.
+Разница в том, что они работают с деревом синтаксиса, а не с текстом, поэтому гигиеничны,
+случайных совпадений имён нет, и учитывают типы.
 
-> **For C developers:** Rust macros replace `#define` entirely. There is no textual preprocessor. See [ch18](ch18-cpp-rust-semantic-deep-dives.md) for the full preprocessor → Rust mapping.
+> **Разработчику на C:** макросы Rust полностью заменяют `#define`. Текстового препроцессора
+> нет. Полное соответствие препроцессора и средств Rust смотрите в главе [ch18](ch18-cpp-rust-semantic-deep-dives.md).
 
 ---
 
-## Declarative Macros with `macro_rules!`
+## Декларативные макросы `macro_rules!`
 
-Declarative macros (also called "macros by example") are Rust's most common macro form. They use pattern matching on syntax, similar to `match` on values.
+Декларативные макросы, их ещё называют макросами по образцу, это самая частая форма макросов
+в Rust. Они сопоставляют синтаксис с образцом так же, как `match` сопоставляет значения.
 
-### Basic syntax
+### Базовый синтаксис
 
 ```rust
 macro_rules! say_hello {
@@ -36,23 +42,23 @@ macro_rules! say_hello {
 }
 
 fn main() {
-    say_hello!();  // Expands to: println!("Hello!");
+    say_hello!();  // Разворачивается в println!("Hello!");
 }
 ```
 
-The `!` after the name is what tells you (and the compiler) this is a macro invocation.
+Восклицательный знак после имени показывает и вам, и компилятору, что это вызов макроса.
 
-### Pattern matching with arguments
+### Сопоставление с образцом и аргументы
 
-Macros match on *token trees* using fragment specifiers:
+Макросы сопоставляют *деревья лексем* с помощью указателей фрагментов:
 
 ```rust
 macro_rules! greet {
-    // Pattern 1: no arguments
+    // Образец 1: без аргументов
     () => {
         println!("Hello, world!");
     };
-    // Pattern 2: one expression argument
+    // Образец 2: один аргумент-выражение
     ($name:expr) => {
         println!("Hello, {}!", $name);
     };
@@ -64,31 +70,31 @@ fn main() {
 }
 ```
 
-#### Fragment specifiers reference
+#### Справочник указателей фрагментов
 
-| Specifier | Matches | Example |
+| Указатель | Что сопоставляет | Пример |
 |-----------|---------|---------|
-| `$x:expr` | Any expression | `42`, `a + b`, `foo()` |
-| `$x:ty` | A type | `i32`, `Vec<String>`, `&str` |
-| `$x:ident` | An identifier | `foo`, `my_var` |
-| `$x:pat` | A pattern | `Some(x)`, `_`, `(a, b)` |
-| `$x:stmt` | A statement | `let x = 5;` |
-| `$x:block` | A block | `{ println!("hi"); 42 }` |
-| `$x:literal` | A literal | `42`, `"hello"`, `true` |
-| `$x:tt` | A single token tree | Anything — the wildcard |
-| `$x:item` | An item (fn, struct, impl, etc.) | `fn foo() {}` |
+| `$x:expr` | Любое выражение | `42`, `a + b`, `foo()` |
+| `$x:ty` | Тип | `i32`, `Vec<String>`, `&str` |
+| `$x:ident` | Идентификатор | `foo`, `my_var` |
+| `$x:pat` | Образец | `Some(x)`, `_`, `(a, b)` |
+| `$x:stmt` | Инструкция | `let x = 5;` |
+| `$x:block` | Блок | `{ println!("hi"); 42 }` |
+| `$x:literal` | Литерал | `42`, `"hello"`, `true` |
+| `$x:tt` | Одно дерево лексем | Что угодно, универсальный указатель |
+| `$x:item` | Элемент: функция, структура, `impl` и другое | `fn foo() {}` |
 
-### Repetition — the killer feature
+### Повторение: главное преимущество
 
-C/C++ macros can't loop. Rust macros can repeat patterns:
+Макросы C и C++ не умеют повторять. Макросы Rust повторяют образцы:
 
 ```rust
 macro_rules! make_vec {
-    // Match zero or more comma-separated expressions
+    // Сопоставляем ноль или больше выражений через запятую
     ( $( $element:expr ),* ) => {
         {
             let mut v = Vec::new();
-            $( v.push($element); )*  // Repeat for each matched element
+            $( v.push($element); )*  // Повтор для каждого сопоставленного элемента
             v
         }
     };
@@ -100,9 +106,10 @@ fn main() {
 }
 ```
 
-The `$( ... ),*` syntax means "match zero or more of this pattern, separated by commas." The `$( ... )*` in the expansion repeats the body once for each match.
+Запись `$( ... ),*` означает «сопоставить ноль или больше таких образцов через запятую».
+Запись `$( ... )*` в развёртке повторяет тело по одному разу на каждое совпадение.
 
-> **This is exactly how `vec![]` is implemented in the standard library.** The actual source is:
+> **Именно так устроен `vec![]` в стандартной библиотеке.** Настоящий исходный код:
 > ```rust
 > macro_rules! vec {
 >     () => { Vec::new() };
@@ -110,19 +117,19 @@ The `$( ... ),*` syntax means "match zero or more of this pattern, separated by 
 >     ($($x:expr),+ $(,)?) => { <[_]>::into_vec(Box::new([$($x),+])) };
 > }
 > ```
-> The `$(,)?` at the end allows an optional trailing comma.
+> Запись `$(,)?` в конце разрешает необязательную запятую после последнего элемента.
 
-#### Repetition operators
+#### Операторы повторения
 
-| Operator | Meaning | Example |
+| Оператор | Смысл | Пример |
 |----------|---------|---------|
-| `$( ... )*` | Zero or more | `vec![]`, `vec![1]`, `vec![1, 2, 3]` |
-| `$( ... )+` | One or more | At least one element required |
-| `$( ... )?` | Zero or one | Optional element |
+| `$( ... )*` | Ноль или больше | `vec![]`, `vec![1]`, `vec![1, 2, 3]` |
+| `$( ... )+` | Один или больше | Нужен хотя бы один элемент |
+| `$( ... )?` | Ноль или один | Необязательный элемент |
 
-### Practical example: a `hashmap!` constructor
+### Рабочий пример: конструктор `hashmap!`
 
-The standard library has `vec![]` but no `hashmap!{}`. Let's build one:
+В стандартной библиотеке есть `vec![]`, но нет `hashmap!{}`. Напишем её:
 
 ```rust
 macro_rules! hashmap {
@@ -139,15 +146,15 @@ fn main() {
     let scores = hashmap! {
         "Alice" => 95,
         "Bob" => 87,
-        "Carol" => 92,  // trailing comma OK thanks to $(,)?
+        "Carol" => 92,  // Запятая в конце допустима благодаря $(,)?
     };
     println!("{scores:?}");
 }
 ```
 
-### Practical example: diagnostic check macro
+### Рабочий пример: макрос проверки диагностики
 
-A pattern common in embedded/diagnostic code — check a condition and return an error:
+Частый приём в коде диагностики и embedded: проверить условие и вернуть ошибку:
 
 ```rust
 use thiserror::Error;
@@ -175,114 +182,122 @@ fn run_diagnostics(temp: f64, voltage: f64) -> Result<(), DiagError> {
 }
 ```
 
-> **C/C++ comparison:**
+> **Сравнение с C и C++:**
 > ```c
-> // C preprocessor — textual substitution, no type safety, no hygiene
+> // Препроцессор C: текстовая подстановка, без проверки типов и гигиены
 > #define DIAG_CHECK(cond, msg) \
 >     do { if (!(cond)) { log_error(msg); return -1; } } while(0)
 > ```
-> The Rust version returns a proper `Result` type, has no double-evaluation risk, and the compiler checks that `$cond` is actually a `bool` expression.
+> Вариант на Rust возвращает полноценный тип `Result`, не вычисляет аргументы дважды,
+> а компилятор проверяет, что `$cond` действительно выражение типа `bool`.
 
-### Hygiene: why Rust macros are safe
+### Гигиена: почему макросы Rust безопасны
 
-C/C++ macro bugs often come from name collisions:
+Ошибки макросов C и C++ часто возникают из-за совпадения имён:
 
 ```c
-// C: dangerous — `x` could shadow the caller's `x`
+// C: опасно, `x` может перекрыть `x` вызывающего кода
 #define SQUARE(x) ((x) * (x))
 int x = 5;
-int result = SQUARE(x++);  // UB: x incremented twice!
+int result = SQUARE(x++);  // Неопределённое поведение: x увеличивается дважды
 ```
 
-Rust macros are **hygienic** — variables created inside a macro don't leak out:
+Макросы Rust **гигиеничны**: переменные, созданные внутри макроса, не выходят наружу:
 
 ```rust
 macro_rules! make_x {
     () => {
-        let x = 42;  // This `x` is scoped to the macro expansion
+        let x = 42;  // Этот `x` виден только в развёртке макроса
     };
 }
 
 fn main() {
     let x = 10;
     make_x!();
-    println!("{x}");  // Prints 10, not 42 — hygiene prevents collision
+    println!("{x}");  // Напечатает 10, а не 42: гигиена не даёт совпасть именам
 }
 ```
 
-The macro's `x` and the caller's `x` are treated as different variables by the compiler, even though they have the same name. **This is impossible with the C preprocessor.**
+`x` из макроса и `x` вызывающего кода компилятор считает разными переменными, хотя имена
+совпадают. **С препроцессором C так сделать нельзя.**
 
 ---
 
-## Common Standard Library Macros
+## Частые макросы стандартной библиотеки
 
-You've been using these since chapter 1 — here's what they actually do:
+Вы применяете их с первой главы. Вот что они делают на самом деле:
 
-| Macro | What it does | Expands to (simplified) |
+| Макрос | Что делает | Во что разворачивается, упрощённо |
 |-------|-------------|------------------------|
-| `println!("{}", x)` | Format and print to stdout + newline | `std::io::_print(format_args!(...))` |
-| `eprintln!("{}", x)` | Print to stderr + newline | Same but to stderr |
-| `format!("{}", x)` | Format into a `String` | Allocates and returns a `String` |
-| `vec![1, 2, 3]` | Create a `Vec` with elements | `Vec::from([1, 2, 3])` (approximately) |
-| `todo!()` | Mark unfinished code | `panic!("not yet implemented")` |
-| `unimplemented!()` | Mark deliberately unimplemented code | `panic!("not implemented")` |
-| `unreachable!()` | Mark code the compiler can't prove unreachable | `panic!("unreachable")` |
-| `assert!(cond)` | Panic if condition is false | `if !cond { panic!(...) }` |
-| `assert_eq!(a, b)` | Panic if values aren't equal | Shows both values on failure |
-| `dbg!(expr)` | Print expression + value to stderr, return value | `eprintln!("[file:line] expr = {:#?}", &expr); expr` |
-| `include_str!("file.txt")` | Embed file contents as `&str` at compile time | Reads file during compilation |
-| `include_bytes!("data.bin")` | Embed file contents as `&[u8]` at compile time | Reads file during compilation |
-| `cfg!(condition)` | Compile-time condition as a `bool` | `true` or `false` based on target |
-| `env!("VAR")` | Read environment variable at compile time | Fails compilation if not set |
-| `concat!("a", "b")` | Concatenate literals at compile time | `"ab"` |
+| `println!("{}", x)` | Форматирует и печатает в stdout с переводом строки | `std::io::_print(format_args!(...))` |
+| `eprintln!("{}", x)` | Печатает в stderr с переводом строки | То же, но в stderr |
+| `format!("{}", x)` | Форматирует в `String` | Выделяет память и возвращает `String` |
+| `vec![1, 2, 3]` | Создаёт `Vec` с элементами | `Vec::from([1, 2, 3])`, приблизительно |
+| `todo!()` | Помечает незаконченный код | `panic!("not yet implemented")` |
+| `unimplemented!()` | Помечает намеренно нереализованный код | `panic!("not implemented")` |
+| `unreachable!()` | Помечает код, недостижимость которого компилятор не доказал | `panic!("unreachable")` |
+| `assert!(cond)` | Паникует, если условие ложно | `if !cond { panic!(...) }` |
+| `assert_eq!(a, b)` | Паникует, если значения не равны | Показывает оба значения при сбое |
+| `dbg!(expr)` | Печатает выражение и значение в stderr, возвращает значение | `eprintln!("[file:line] expr = {:#?}", &expr); expr` |
+| `include_str!("file.txt")` | Встраивает содержимое файла как `&str` при компиляции | Читает файл во время компиляции |
+| `include_bytes!("data.bin")` | Встраивает содержимое файла как `&[u8]` при компиляции | Читает файл во время компиляции |
+| `cfg!(condition)` | Условие компиляции в виде `bool` | `true` или `false` по целевой платформе |
+| `env!("VAR")` | Читает переменную окружения при компиляции | Компиляция падает, если переменной нет |
+| `concat!("a", "b")` | Соединяет литералы при компиляции | `"ab"` |
 
-### `dbg!` — the debugging macro you'll use daily
+### `dbg!`: макрос отладки на каждый день
 
 ```rust
 fn factorial(n: u32) -> u32 {
-    if dbg!(n <= 1) {     // Prints: [src/main.rs:2] n <= 1 = false
-        dbg!(1)           // Prints: [src/main.rs:3] 1 = 1
+    if dbg!(n <= 1) {     // Напечатает: [src/main.rs:2] n <= 1 = false
+        dbg!(1)           // Напечатает: [src/main.rs:3] 1 = 1
     } else {
-        dbg!(n * factorial(n - 1))  // Prints intermediate values
+        dbg!(n * factorial(n - 1))  // Печатает промежуточные значения
     }
 }
 
 fn main() {
-    dbg!(factorial(4));   // Prints all recursive calls with file:line
+    dbg!(factorial(4));   // Печатает все рекурсивные вызовы с файлом и строкой
 }
 ```
 
-`dbg!` returns the value it wraps, so you can insert it anywhere without changing program behavior. It prints to stderr (not stdout), so it doesn't interfere with program output. **Remove all `dbg!` calls before committing code.**
+`dbg!` возвращает обёрнутое значение, поэтому её можно вставить где угодно, не меняя
+поведения программы. Печать идёт в stderr, а не в stdout, поэтому вывод программы не
+смешивается. **Удаляйте все вызовы `dbg!` перед сдачей кода.**
 
-### Format string syntax
+### Синтаксис строки формата
 
-Since `println!`, `format!`, `eprintln!`, and `write!` all use the same format machinery, here's the quick reference:
+`println!`, `format!`, `eprintln!` и `write!` применяют один механизм форматирования.
+Краткий справочник:
 
 ```rust
 let name = "sensor";
 let value = 3.14159;
 let count = 42;
 
-println!("{name}");                    // Variable by name (Rust 1.58+)
-println!("{}", name);                  // Positional
-println!("{value:.2}");                // 2 decimal places: "3.14"
-println!("{count:>10}");               // Right-aligned, width 10: "        42"
-println!("{count:0>10}");              // Zero-padded: "0000000042"
-println!("{count:#06x}");              // Hex with prefix: "0x002a"
-println!("{count:#010b}");             // Binary with prefix: "0b00101010"
-println!("{value:?}");                 // Debug format
-println!("{value:#?}");                // Pretty-printed Debug format
+println!("{name}");                    // Переменная по имени, с Rust 1.58
+println!("{}", name);                  // Позиционный аргумент
+println!("{value:.2}");                // Два знака после точки: "3.14"
+println!("{count:>10}");               // Выравнивание вправо, ширина 10: "        42"
+println!("{count:0>10}");              // Дополнение нулями: "0000000042"
+println!("{count:#06x}");              // Шестнадцатеричное с префиксом: "0x002a"
+println!("{count:#010b}");             // Двоичное с префиксом: "0b00101010"
+println!("{value:?}");                 // Формат Debug
+println!("{value:#?}");                // Формат Debug с красивой печатью
 ```
 
-> **For C developers:** Think of this as a type-safe `printf` — the compiler checks that `{:.2}` is applied to a float, not a string. No `%s`/`%d` format mismatch bugs.
+> **Разработчику на C:** считайте это `printf` с проверкой типов. Компилятор проверяет, что
+> `{:.2}` применён к числу с плавающей точкой, а не к строке. Ошибок несовпадения `%s` и `%d`
+> не бывает.
 >
-> **For C++ developers:** This replaces `std::cout << std::fixed << std::setprecision(2) << value` with a single readable format string.
+> **Разработчику на C++:** это заменяет `std::cout << std::fixed << std::setprecision(2) << value`
+> одной читаемой строкой формата.
 
 ---
 
-## Derive Macros
+## Макросы вывода, derive
 
-You've seen `#[derive(...)]` on nearly every struct in this book:
+Вы видели `#[derive(...)]` почти у каждой структуры в этой книге:
 
 ```rust
 #[derive(Debug, Clone, PartialEq)]
@@ -292,10 +307,11 @@ struct Point {
 }
 ```
 
-`#[derive(Debug)]` is a **derive macro** — a special kind of procedural macro that generates trait implementations automatically. Here's what it produces (simplified):
+`#[derive(Debug)]` это **макрос вывода**, особый вид процедурного макроса, который сам
+создаёт реализации трейтов. Вот что он порождает, упрощённо:
 
 ```rust
-// What #[derive(Debug)] generates for Point:
+// Что #[derive(Debug)] создаёт для Point:
 impl std::fmt::Debug for Point {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Point")
@@ -306,152 +322,160 @@ impl std::fmt::Debug for Point {
 }
 ```
 
-Without `#[derive(Debug)]`, you'd have to write that `impl` block by hand for every struct.
+Без `#[derive(Debug)]` этот блок `impl` пришлось бы писать вручную для каждой структуры.
 
-### Commonly derived traits
+### Часто выводимые трейты
 
-| Derive | What it generates | When to use |
+| Вывод | Что создаёт | Когда применять |
 |--------|-------------------|-------------|
-| `Debug` | `{:?}` formatting | Almost always — enables printing for debugging |
-| `Clone` | `.clone()` method | When you need to duplicate values |
-| `Copy` | Implicit copy on assignment | Small, stack-only types (integers, `[f64; 3]`) |
-| `PartialEq` / `Eq` | `==` and `!=` operators | When you need equality comparison |
-| `PartialOrd` / `Ord` | `<`, `>`, `<=`, `>=` operators | When you need ordering |
-| `Hash` | Hashing for `HashMap`/`HashSet` keys | Types used as map keys |
-| `Default` | `Type::default()` constructor | Types with sensible zero/empty values |
-| `serde::Serialize` / `Deserialize` | JSON/TOML/etc. serialization | Data types that cross API boundaries |
+| `Debug` | Форматирование `{:?}` | Почти всегда: даёт печать для отладки |
+| `Clone` | Метод `.clone()` | Когда нужно дублировать значения |
+| `Copy` | Неявная копия при присваивании | Малые типы только в стеке: целые, `[f64; 3]` |
+| `PartialEq` и `Eq` | Операторы `==` и `!=` | Когда нужно сравнивать на равенство |
+| `PartialOrd` и `Ord` | Операторы `<`, `>`, `<=`, `>=` | Когда нужен порядок |
+| `Hash` | Хеширование для ключей `HashMap` и `HashSet` | Типы, применяемые как ключи |
+| `Default` | Конструктор `Type::default()` | Типы с разумным нулевым или пустым значением |
+| `serde::Serialize` и `Deserialize` | Сериализация в JSON, TOML и другое | Типы данных, которые пересекают границы API |
 
-### The derive decision tree
+### Дерево решений по выводу
 
 ```text
-Should I derive it?
+Выводить ли трейт?
   │
-  ├── Does my type contain only types that implement the trait?
-  │     ├── Yes → #[derive] will work
-  │     └── No  → Write a manual impl (or skip it)
+  ├── Все ли типы внутри моего типа реализуют трейт?
+  │     ├── Да  → #[derive] сработает
+  │     └── Нет → Пишите реализацию вручную или откажитесь от трейта
   │
-  └── Will users of my type reasonably expect this behavior?
-        ├── Yes → Derive it (Debug, Clone, PartialEq are almost always reasonable)
-        └── No  → Don't derive (e.g., don't derive Copy for a type with a file handle)
+  └── Ждут ли пользователи моего типа такого поведения?
+        ├── Да  → Выводите: Debug, Clone и PartialEq почти всегда уместны
+        └── Нет → Не выводите; например, не выводите Copy для типа с дескриптором файла
 ```
 
-> **C++ comparison:** `#[derive(Clone)]` is like auto-generating a correct copy constructor. `#[derive(PartialEq)]` is like auto-generating `operator==` that compares each field — something C++20's `= default` spaceship operator finally provides.
+> **Сравнение с C++:** `#[derive(Clone)]` похож на автоматически созданный верный конструктор
+> копирования. `#[derive(PartialEq)]` похож на автоматический `operator==`, сравнивающий каждое
+> поле; в C++ это даёт оператор сравнения `= default` из C++20.
 
 ---
 
-## Attribute Macros
+## Макросы-атрибуты
 
-Attribute macros transform the item they're attached to. You've already used several:
+Макросы-атрибуты преобразуют элемент, к которому прикреплены. Несколько вы уже применяли:
 
 ```rust
-#[test]                    // Marks a function as a test
+#[test]                    // Помечает функцию как тест
 fn test_addition() {
     assert_eq!(2 + 2, 4);
 }
 
-#[cfg(target_os = "linux")] // Conditionally includes this function
+#[cfg(target_os = "linux")] // Включает функцию по условию
 fn linux_only() { /* ... */ }
 
-#[derive(Debug)]            // Generates Debug implementation
+#[derive(Debug)]            // Создаёт реализацию Debug
 struct MyType { /* ... */ }
 
-#[allow(dead_code)]         // Suppresses a compiler warning
+#[allow(dead_code)]         // Отключает предупреждение компилятора
 fn unused_helper() { /* ... */ }
 
-#[must_use]                 // Warn if return value is discarded
+#[must_use]                 // Предупреждает, если результат отброшен
 fn compute_checksum(data: &[u8]) -> u32 { /* ... */ }
 ```
 
-Common built-in attributes:
+Частые встроенные атрибуты:
 
-| Attribute | Purpose |
+| Атрибут | Назначение |
 |-----------|---------|
-| `#[test]` | Mark as test function |
-| `#[cfg(...)]` | Conditional compilation |
-| `#[derive(...)]` | Auto-generate trait impls |
-| `#[allow(...)]` / `#[deny(...)]` / `#[warn(...)]` | Control lint levels |
-| `#[must_use]` | Warn on unused return values |
-| `#[inline]` / `#[inline(always)]` | Hint to inline the function |
-| `#[repr(C)]` | Use C-compatible memory layout (for FFI) |
-| `#[no_mangle]` | Don't mangle the symbol name (for FFI) |
-| `#[deprecated]` | Mark as deprecated with optional message |
+| `#[test]` | Пометить функцию как тест |
+| `#[cfg(...)]` | Условная компиляция |
+| `#[derive(...)]` | Автоматически создать реализации трейтов |
+| `#[allow(...)]`, `#[deny(...)]`, `#[warn(...)]` | Управлять уровнями предупреждений |
+| `#[must_use]` | Предупреждать о неиспользованном результате |
+| `#[inline]` и `#[inline(always)]` | Подсказка встроить функцию |
+| `#[repr(C)]` | Раскладка памяти, совместимая с C, для FFI |
+| `#[no_mangle]` | Не искажать имя символа, для FFI |
+| `#[deprecated]` | Пометить как устаревшее, с необязательным сообщением |
 
-> **For C/C++ developers:** Attributes replace a mix of preprocessor directives (`#pragma`, `__attribute__((...))`), and compiler-specific extensions. They're part of the language grammar, not bolted-on extensions.
+> **Разработчику на C и C++:** атрибуты заменяют смесь директив препроцессора (`#pragma`,
+> `__attribute__((...))`) и расширений компилятора. Они часть грамматики языка, а не
+> дополнительные расширения.
 
 ---
 
-## Procedural Macros (Conceptual Overview)
+## Процедурные макросы: общий обзор
 
-Procedural macros ("proc macros") are macros written as *separate Rust programs* that run at compile time and generate code. They're more powerful than `macro_rules!` but also more complex.
+Процедурные макросы это макросы, написанные как *отдельные программы на Rust*. Они работают
+при компиляции и создают код. Они мощнее `macro_rules!`, но и сложнее.
 
-There are three kinds:
+Видов три:
 
-| Kind | Syntax | Example | What it does |
+| Вид | Синтаксис | Пример | Что делает |
 |------|--------|---------|-------------|
-| **Function-like** | `my_macro!(...)` | `sql!(SELECT * FROM users)` | Parses custom syntax, generates Rust code |
-| **Derive** | `#[derive(MyTrait)]` | `#[derive(Serialize)]` | Generates trait impl from struct definition |
-| **Attribute** | `#[my_attr]` | `#[tokio::main]`, `#[instrument]` | Transforms the annotated item |
+| **Похожий на функцию** | `my_macro!(...)` | `sql!(SELECT * FROM users)` | Разбирает свой синтаксис, создаёт код Rust |
+| **Вывода** | `#[derive(MyTrait)]` | `#[derive(Serialize)]` | Создаёт реализацию трейта по описанию структуры |
+| **Атрибут** | `#[my_attr]` | `#[tokio::main]`, `#[instrument]` | Преобразует помеченный элемент |
 
-### You've already used proc macros
+### Вы уже применяли процедурные макросы
 
-- `#[derive(Error)]` from `thiserror` — generates `Display` and `From` impls for error enums
-- `#[derive(Serialize, Deserialize)]` from `serde` — generates serialization code
-- `#[tokio::main]` — transforms `async fn main()` into a runtime setup + block_on
-- `#[test]` — registered by the test harness (built-in proc macro)
+- `#[derive(Error)]` из `thiserror` создаёт реализации `Display` и `From` для перечислений ошибок
+- `#[derive(Serialize, Deserialize)]` из `serde` создаёт код сериализации
+- `#[tokio::main]` превращает `async fn main()` в настройку среды выполнения с `block_on`
+- `#[test]` регистрирует средство запуска тестов; это встроенный процедурный макрос
 
-### When to write your own proc macro
+### Когда писать свой процедурный макрос
 
-You likely won't need to write proc macros during this course. They're useful when:
-- You need to inspect struct fields/enum variants at compile time (derive macros)
-- You're building a domain-specific language (function-like macros)
-- You need to transform function signatures (attribute macros)
+В этом курсе писать процедурные макросы, скорее всего, не придётся. Они нужны, когда:
+- нужно просмотреть поля структуры или варианты перечисления при компиляции, это макросы вывода;
+- вы создаёте язык для узкой области, это макросы, похожие на функции;
+- нужно преобразовать сигнатуру функции, это макросы-атрибуты.
 
-For most code, `macro_rules!` or plain functions are sufficient.
+В большинстве кода хватает `macro_rules!` или обычных функций.
 
-> **C++ comparison:** Procedural macros fill the role that code generators, template metaprogramming, and external tools like `protoc` fill in C++. The difference is that proc macros are part of the cargo build pipeline — no external build steps, no CMake custom commands.
+> **Сравнение с C++:** процедурные макросы занимают место генераторов кода, метапрограммирования
+> шаблонов и внешних средств вроде `protoc`. Разница в том, что они входят в сборку cargo:
+> отдельных шагов сборки и своих команд CMake не нужно.
 
 ---
 
-## When to Use What: Macros vs Functions vs Generics
+## Что выбирать: макросы, функции или обобщения
 
 ```text
-Need to generate code?
+Нужно создать код?
   │
-  ├── No → Use a function or generic function
-  │         (simpler, better error messages, IDE support)
+  ├── Нет → Берите функцию или обобщённую функцию
+  │         (проще, понятнее ошибки, работает автодополнение в редакторе)
   │
-  └── Yes ─┬── Variable number of arguments?
-            │     └── Yes → macro_rules! (e.g., println!, vec!)
+  └── Да ─┬── Аргументов переменное число?
+            │     └── Да → macro_rules!, например println! и vec!
             │
-            ├── Repetitive impl blocks for many types?
-            │     └── Yes → macro_rules! with repetition
+            ├── Много однотипных блоков impl?
+            │     └── Да → macro_rules! с повторением
             │
-            ├── Need to inspect struct fields?
-            │     └── Yes → Derive macro (proc macro)
+            ├── Нужно просмотреть поля структуры?
+            │     └── Да → Макрос вывода, процедурный
             │
-            ├── Need custom syntax (DSL)?
-            │     └── Yes → Function-like proc macro
+            ├── Нужен свой синтаксис, язык узкой области?
+            │     └── Да → Процедурный макрос, похожий на функцию
             │
-            └── Need to transform a function/struct?
-                  └── Yes → Attribute proc macro
+            └── Нужно преобразовать функцию или структуру?
+                  └── Да → Процедурный макрос-атрибут
 ```
 
-**General guideline:** If a function or generic can do it, don't use a macro. Macros have worse error messages, no IDE auto-complete inside the macro body, and are harder to debug.
+**Общее правило:** если задача решается функцией или обобщением, макрос не берите. У макросов
+хуже сообщения об ошибках, внутри тела макроса нет автодополнения, а отлаживать их труднее.
 
 ---
 
-## Exercises
+## Упражнения
 
-### 🟢 Exercise 1: `min!` macro
+### 🟢 Упражнение 1: макрос `min!`
 
-Write a `min!` macro that:
-- `min!(a, b)` returns the smaller of two values
-- `min!(a, b, c)` returns the smallest of three values
-- Works with any type that implements `PartialOrd`
+Напишите макрос `min!`, который:
+- `min!(a, b)` возвращает меньшее из двух значений;
+- `min!(a, b, c)` возвращает наименьшее из трёх значений;
+- работает с любым типом, реализующим `PartialOrd`.
 
-**Hint:** You'll need two match arms in your `macro_rules!`.
+**Подсказка:** в `macro_rules!` понадобятся две ветви.
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 macro_rules! min {
@@ -470,18 +494,19 @@ fn main() {
 }
 ```
 
-**Note:** For production code, prefer `std::cmp::min` or `a.min(b)`. This exercise demonstrates the mechanics of multi-arm macros.
+**Замечание:** в рабочем коде берите `std::cmp::min` или `a.min(b)`. Упражнение показывает,
+как устроены макросы с несколькими ветвями.
 
 </details>
 
-### 🟡 Exercise 2: `hashmap!` from scratch
+### 🟡 Упражнение 2: `hashmap!` с нуля
 
-Without looking at the example above, write a `hashmap!` macro that:
-- Creates a `HashMap` from `key => value` pairs
-- Supports trailing commas
-- Works with any hashable key type
+Не подглядывая в пример выше, напишите макрос `hashmap!`, который:
+- создаёт `HashMap` из пар `key => value`;
+- допускает запятую после последней пары;
+- работает с любым хешируемым типом ключа.
 
-Test with:
+Проверьте на таком коде:
 ```rust
 let m = hashmap! {
     "name" => "Alice",
@@ -491,7 +516,7 @@ assert_eq!(m["name"], "Alice");
 assert_eq!(m.len(), 2);
 ```
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 use std::collections::HashMap;
@@ -517,18 +542,19 @@ fn main() {
 
 </details>
 
-### 🟡 Exercise 3: `assert_approx_eq!` for floating-point comparison
+### 🟡 Упражнение 3: `assert_approx_eq!` для сравнения чисел с плавающей точкой
 
-Write a macro `assert_approx_eq!(a, b, epsilon)` that panics if `|a - b| > epsilon`. This is useful for testing floating-point calculations where exact equality fails.
+Напишите макрос `assert_approx_eq!(a, b, epsilon)`, который паникует, если `|a - b| > epsilon`.
+Он нужен в тестах вычислений с плавающей точкой, где точное равенство не выполняется.
 
-Test with:
+Проверьте на таком коде:
 ```rust
-assert_approx_eq!(0.1 + 0.2, 0.3, 1e-10);        // Should pass
-assert_approx_eq!(3.14159, std::f64::consts::PI, 1e-4); // Should pass
-// assert_approx_eq!(1.0, 2.0, 0.5);              // Should panic
+assert_approx_eq!(0.1 + 0.2, 0.3, 1e-10);        // Должно пройти
+assert_approx_eq!(3.14159, std::f64::consts::PI, 1e-4); // Должно пройти
+// assert_approx_eq!(1.0, 2.0, 0.5);              // Должно дать панику
 ```
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 macro_rules! assert_approx_eq {
@@ -553,9 +579,10 @@ fn main() {
 
 </details>
 
-### 🔴 Exercise 4: `impl_display_for_enum!`
+### 🔴 Упражнение 4: `impl_display_for_enum!`
 
-Write a macro that generates a `Display` implementation for simple C-like enums. Given:
+Напишите макрос, который создаёт реализацию `Display` для простых перечислений в стиле C.
+По такому вызову:
 
 ```rust
 impl_display_for_enum! {
@@ -567,11 +594,12 @@ impl_display_for_enum! {
 }
 ```
 
-It should generate both the `enum Color { Red, Green, Blue }` definition AND the `impl Display for Color` that maps each variant to its string.
+Макрос должен создать и само определение `enum Color { Red, Green, Blue }`, и
+`impl Display for Color`, где каждый вариант сопоставлен своей строке.
 
-**Hint:** You'll need both `$( ... ),*` repetition and multiple fragment specifiers.
+**Подсказка:** понадобятся и повторение `$( ... ),*`, и несколько указателей фрагментов.
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 use std::fmt;

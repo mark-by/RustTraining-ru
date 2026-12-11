@@ -1,14 +1,14 @@
-# 5. Channels and Message Passing 🟢
+# 5. Каналы и передача сообщений 🟢
 
-> **What you'll learn:**
-> - `std::sync::mpsc` basics and when to upgrade to crossbeam-channel
-> - Channel selection with `select!` for multi-source message handling
-> - Bounded vs unbounded channels and backpressure strategies
-> - The actor pattern for encapsulating concurrent state
+> **Что вы изучите:**
+> - Основы `std::sync::mpsc` и когда переходить на crossbeam-channel
+> - Выбор канала через `select!` при работе с несколькими источниками
+> - Ограниченные и неограниченные каналы, стратегии обратного давления
+> - Приём акторов для инкапсуляции состояния с одновременным доступом
 
-## std::sync::mpsc — The Standard Channel
+## std::sync::mpsc — стандартный канал
 
-Rust's standard library provides a multi-producer, single-consumer channel:
+Стандартная библиотека Rust даёт канал «много отправителей, один получатель»:
 
 ```rust
 use std::sync::mpsc;
@@ -16,11 +16,11 @@ use std::thread;
 use std::time::Duration;
 
 fn main() {
-    // Create a channel: tx (transmitter) and rx (receiver)
+    // Создаём канал: tx (отправитель) и rx (получатель)
     let (tx, rx) = mpsc::channel();
 
-    // Spawn a producer thread
-    let tx1 = tx.clone(); // Clone for multiple producers
+    // Запускаем поток-отправитель
+    let tx1 = tx.clone(); // Клон для нескольких отправителей
     thread::spawn(move || {
         for i in 0..5 {
             tx1.send(format!("producer-1: msg {i}")).unwrap();
@@ -28,7 +28,7 @@ fn main() {
         }
     });
 
-    // Second producer
+    // Второй отправитель
     thread::spawn(move || {
         for i in 0..5 {
             tx.send(format!("producer-2: msg {i}")).unwrap();
@@ -36,40 +36,41 @@ fn main() {
         }
     });
 
-    // Consumer: receive all messages
+    // Получатель: принимаем все сообщения
     for msg in rx {
-        // rx iterator ends when ALL senders are dropped
+        // Итератор rx заканчивается, когда уничтожены ВСЕ отправители
         println!("Received: {msg}");
     }
     println!("All producers done.");
 }
 ```
 
-> **Note:** `.unwrap()` on `.send()` is used for brevity. It panics if the receiver has been dropped. Production code should handle `SendError` gracefully.
+> **Примечание:** `.unwrap()` у `.send()` применён для краткости. Он возбуждает панику, если получатель уничтожен. В рабочем коде обрабатывайте `SendError`.
 
-**Key properties**:
-- **Unbounded** by default (can fill memory if consumer is slow)
-- `mpsc::sync_channel(N)` creates a **bounded** channel with backpressure
-- `rx.recv()` blocks the current thread until a message arrives
-- `rx.try_recv()` returns immediately with `Err(TryRecvError::Empty)` if nothing is ready
-- The channel closes when all `Sender`s are dropped
+**Главные свойства**:
+
+- По умолчанию канал **неограниченный**: при медленном получателе память может закончиться
+- `mpsc::sync_channel(N)` создаёт **ограниченный** канал с обратным давлением
+- `rx.recv()` блокирует текущий поток до прихода сообщения
+- `rx.try_recv()` возвращает результат сразу: `Err(TryRecvError::Empty)`, если сообщений нет
+- Канал закрывается, когда уничтожены все `Sender`
 
 ```rust
-// Bounded channel with backpressure:
-let (tx, rx) = mpsc::sync_channel(10); // Buffer of 10 messages
+// Ограниченный канал с обратным давлением:
+let (tx, rx) = mpsc::sync_channel(10); // Буфер на 10 сообщений
 
 thread::spawn(move || {
     for i in 0..1000 {
-        tx.send(i).unwrap(); // BLOCKS if buffer is full — natural backpressure
+        tx.send(i).unwrap(); // БЛОКИРУЕТСЯ при полном буфере: естественное обратное давление
     }
 });
 ```
 
-> **Note:** `.unwrap()` is used for brevity. In production, handle `SendError` (receiver dropped) instead of panicking.
+> **Примечание:** `.unwrap()` применён для краткости. В рабочем коде обрабатывайте `SendError`, то есть уничтоженный получатель, и не допускайте паники.
 
-### crossbeam-channel — The Production Workhorse
+### crossbeam-channel — рабочий инструмент
 
-`crossbeam-channel` is the de facto standard for production channel usage. It's faster than `std::sync::mpsc` and supports multi-consumer (`mpmc`):
+`crossbeam-channel` — фактический стандарт каналов в рабочем коде. Он быстрее `std::sync::mpsc` и поддерживает нескольких получателей (`mpmc`):
 
 ```rust,ignore
 // Cargo.toml:
@@ -80,10 +81,10 @@ use std::thread;
 use std::time::Duration;
 
 fn main() {
-    // Bounded MPMC channel
+    // Ограниченный канал MPMC
     let (tx, rx) = bounded::<String>(100);
 
-    // Multiple producers
+    // Несколько отправителей
     for id in 0..4 {
         let tx = tx.clone();
         thread::spawn(move || {
@@ -92,9 +93,9 @@ fn main() {
             }
         });
     }
-    drop(tx); // Drop the original sender so the channel can close
+    drop(tx); // Уничтожаем исходный отправитель, чтобы канал мог закрыться
 
-    // Multiple consumers (not possible with std::sync::mpsc!)
+    // Несколько получателей: с std::sync::mpsc так нельзя
     let rx2 = rx.clone();
     let consumer1 = thread::spawn(move || {
         while let Ok(msg) = rx.recv() {
@@ -112,9 +113,9 @@ fn main() {
 }
 ```
 
-### Channel Selection (select!)
+### Выбор канала (select!)
 
-Listen on multiple channels simultaneously — like `select` in Go:
+Слушайте несколько каналов одновременно: как `select` в Go:
 
 ```rust,ignore
 use crossbeam_channel::{bounded, tick, after, select};
@@ -122,10 +123,10 @@ use std::time::Duration;
 
 fn main() {
     let (work_tx, work_rx) = bounded::<String>(10);
-    let ticker = tick(Duration::from_secs(1));        // Periodic tick
-    let deadline = after(Duration::from_secs(10));     // One-shot timeout
+    let ticker = tick(Duration::from_secs(1));        // Периодический сигнал
+    let deadline = after(Duration::from_secs(10));     // Однократный таймаут
 
-    // Producer
+    // Отправитель
     let tx = work_tx.clone();
     std::thread::spawn(move || {
         for i in 0..100 {
@@ -158,40 +159,40 @@ fn main() {
 }
 ```
 
-> **Go comparison**: This is exactly like Go's `select` statement over channels.
-> crossbeam's `select!` macro randomizes order to prevent starvation, just like Go.
+> **Сравнение с Go**: это ровно оператор `select` над каналами в Go.
+> Макрос `select!` из crossbeam выбирает порядок случайно, чтобы не было голодания, как в Go.
 
-### Bounded vs Unbounded and Backpressure
+### Ограниченные и неограниченные каналы, обратное давление
 
-| Type | Behavior When Full | Memory | Use Case |
+| Тип | Поведение при заполнении | Память | Случай применения |
 |------|-------------------|--------|----------|
-| **Unbounded** | Never blocks (grows heap) | Unbounded ⚠️ | Rare — only when producer is slower than consumer |
-| **Bounded** | `send()` blocks until space | Fixed | Production default — prevents OOM |
-| **Rendezvous** (bounded(0)) | `send()` blocks until receiver is ready | None | Synchronization / handoff |
+| **Неограниченный** | Не блокируется, растёт куча | Не ограничена ⚠️ | Редко: только если отправитель медленнее получателя |
+| **Ограниченный** | `send()` ждёт места | Фиксирована | По умолчанию в рабочем коде: защита от исчерпания памяти |
+| **Рандеву** (`bounded(0)`) | `send()` ждёт готовности получателя | Нет | Синхронизация и передача из рук в руки |
 
 ```rust
-// Rendezvous channel — zero capacity, direct handoff
+// Канал рандеву: нулевая ёмкость, прямая передача
 let (tx, rx) = crossbeam_channel::bounded(0);
-// tx.send(x) blocks until rx.recv() is called, and vice versa.
-// This synchronizes the two threads precisely.
+// tx.send(x) ждёт вызова rx.recv(), и наоборот.
+// Так два потока точно синхронизируются.
 ```
 
-**Rule**: Always use bounded channels in production unless you can prove the
-producer will never outpace the consumer.
+**Правило**: в рабочем коде всегда применяйте ограниченные каналы, если не можете доказать,
+что отправитель не обгонит получателя.
 
-### Actor Pattern with Channels
+### Приём акторов на каналах
 
-The actor pattern uses channels to serialize access to mutable state — no mutexes needed:
+Приём акторов сериализует доступ к изменяемому состоянию через каналы: мьютексы не нужны:
 
 ```rust
 use std::sync::mpsc;
 use std::thread;
 
-// Messages the actor can receive
+// Сообщения, которые принимает актор
 enum CounterMsg {
     Increment,
     Decrement,
-    Get(mpsc::Sender<i64>), // Reply channel
+    Get(mpsc::Sender<i64>), // Канал ответа
 }
 
 struct CounterActor {
@@ -217,7 +218,7 @@ impl CounterActor {
     }
 }
 
-// Actor handle — cheap to clone, Send + Sync
+// Дескриптор актора: дешёво клонируется, реализует Send и Sync
 #[derive(Clone)]
 struct Counter {
     tx: mpsc::Sender<CounterMsg>,
@@ -243,7 +244,7 @@ impl Counter {
 fn main() {
     let counter = Counter::spawn();
 
-    // Multiple threads can safely use the counter — no mutex!
+    // Несколько потоков безопасно применяют счётчик: мьютекс не нужен
     let handles: Vec<_> = (0..10).map(|_| {
         let counter = counter.clone();
         thread::spawn(move || {
@@ -258,28 +259,28 @@ fn main() {
 }
 ```
 
-> **When to use actors vs mutexes**: Actors are great when the state has complex
-> invariants, operations take a long time, or you want to serialize access
-> without thinking about lock ordering. Mutexes are simpler for short critical sections.
+> **Когда актор, а когда мьютекс**: акторы удобны, когда у состояния сложные инварианты,
+> операции идут долго или нужно сериализовать доступ, не думая о порядке блокировок.
+> Мьютексы проще для коротких критических секций.
 
-> **Key Takeaways — Channels**
-> - `crossbeam-channel` is the production workhorse — faster and more feature-rich than `std::sync::mpsc`
-> - `select!` replaces complex multi-source polling with declarative channel selection
-> - Bounded channels provide natural backpressure; unbounded channels risk OOM
+> **Главное — каналы**
+> - `crossbeam-channel` — основной инструмент в рабочем коде: быстрее и богаче `std::sync::mpsc`
+> - `select!` заменяет сложный опрос нескольких источников декларативным выбором канала
+> - Ограниченные каналы дают естественное обратное давление, неограниченные грозят исчерпанием памяти
 
-> **See also:** [Ch 6 — Concurrency](ch06-concurrency-vs-parallelism-vs-threads.md) for threads, Mutex, and shared state. [Ch 15 — Async](ch16-asyncawait-essentials.md) for async channels (`tokio::sync::mpsc`).
+> **См. также:** [глава 6 — одновременность](ch06-concurrency-vs-parallelism-vs-threads.md) разбирает потоки, Mutex и общее состояние. [Глава 16 — async](ch16-asyncawait-essentials.md) объясняет асинхронные каналы (`tokio::sync::mpsc`).
 
 ---
 
-### Exercise: Channel-Based Worker Pool ★★★ (~45 min)
+### Упражнение: пул работников на каналах ★★★ (около 45 минут)
 
-Build a worker pool using channels where:
-- A dispatcher sends `Job` structs through a channel
-- N workers consume jobs and send results back
-- Use `std::sync::mpsc` with `Arc<Mutex<Receiver>>` for a shared work queue
+Постройте пул работников на каналах. Условия:
+- Диспетчер отправляет структуры `Job` через канал
+- N работников берут задачи и отправляют результаты обратно
+- Примените `std::sync::mpsc` с `Arc<Mutex<Receiver>>` для общей очереди работы
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::sync::mpsc;
@@ -354,4 +355,3 @@ fn main() {
 </details>
 
 ***
-

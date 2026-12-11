@@ -1,16 +1,16 @@
-## Idiomatic Rust for Python Developers
+## Идиоматичный Rust для разработчиков на Python
 
-> **What you'll learn:** Top 10 habits to build, common pitfalls with fixes, a structured 3-month learning path,
-> the complete Python→Rust "Rosetta Stone" reference table, and recommended learning resources.
+> **Что вы изучите:** 10 привычек, которые стоит выработать, частые ловушки и исправления, трёхмесячный путь обучения,
+> полную таблицу соответствий Python и Rust и рекомендуемые материалы.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 средний уровень
 
 ```mermaid
 flowchart LR
-    A["🟢 Week 1-2<br/>Foundations<br/>'Why won't this compile?'"] --> B["🟡 Week 3-4<br/>Core Concepts<br/>'Oh, it's protecting me'"] 
-    B --> C["🟡 Month 2<br/>Intermediate<br/>'I see why this matters'"]
-    C --> D["🔴 Month 3+<br/>Advanced<br/>'Caught a bug at compile time!'"]
-    D --> E["🏆 Month 6<br/>Fluent<br/>'Better programmer everywhere'"]
+    A["🟢 Недели 1–2<br/>Основы<br/>«Почему не компилируется?»"] --> B["🟡 Недели 3–4<br/>Основные понятия<br/>«Это меня защищает»"]
+    B --> C["🟡 Месяц 2<br/>Средний уровень<br/>«Понимаю, зачем это»"]
+    C --> D["🔴 Месяц 3 и далее<br/>Продвинутый уровень<br/>«Нашёл ошибку при компиляции!»"]
+    D --> E["🏆 Месяц 6<br/>Свободное владение<br/>«Стал сильнее в любом языке»"]
     style A fill:#d4edda
     style B fill:#fff3cd
     style C fill:#fff3cd
@@ -18,269 +18,269 @@ flowchart LR
     style E fill:#c3e6cb,stroke:#28a745
 ```
 
-### Top 10 Habits to Build
+### 10 привычек, которые стоит выработать
 
-1. **Use `match` on enums instead of `if isinstance()`**
-   ```python
+1. **Применяйте `match` для перечислений вместо `if isinstance()`**
+   ````python
    # Python                              # Rust
    if isinstance(shape, Circle): ...     match shape { Shape::Circle(r) => ... }
-   ```
+   ````
 
-2. **Let the compiler guide you** — Read error messages carefully. Rust's
-   compiler is the best in any language. It tells you what's wrong AND how to fix it.
+2. **Позвольте компилятору вести вас.** Читайте сообщения об ошибках внимательно.
+   Компилятор Rust лучший среди языков: он говорит, что не так И как исправить.
 
-3. **Prefer `&str` over `String` in function parameters** — Accept the most
-   general type. `&str` works with both `String` and string literals.
+3. **Предпочитайте `&str` вместо `String` в параметрах функций.** Принимайте самый
+   общий тип: `&str` подходит и для `String`, и для строковых литералов.
 
-4. **Use iterators instead of index loops** — Iterator chains are more idiomatic
-   and often faster than `for i in 0..vec.len()`.
+4. **Применяйте итераторы вместо циклов по индексу.** Цепочки итераторов идиоматичнее
+   и часто быстрее, чем `for i in 0..vec.len()`.
 
-5. **Embrace `Option` and `Result`** — Don't `.unwrap()` everything. Use `?`,
+5. **Принимайте `Option` и `Result`.** Не вызывайте `.unwrap()` повсюду. Применяйте `?`,
    `map`, `and_then`, `unwrap_or_else`.
 
-6. **Derive traits liberally** — `#[derive(Debug, Clone, PartialEq)]` should be
-   on most structs. It's free and makes testing easier.
+6. **Выводите трейты свободно.** `#[derive(Debug, Clone, PartialEq)]` подходит большинству
+   структур. Это бесплатно и упрощает тесты.
 
-7. **Use `cargo clippy` religiously** — It catches hundreds of style and correctness
-   issues. Treat it like `ruff` for Rust.
+7. **Применяйте `cargo clippy` постоянно.** Он находит сотни проблем стиля и корректности.
+   Это аналог `ruff` для Rust.
 
-8. **Don't fight the borrow checker** — If you're fighting it, you're probably
-   structuring data wrong. Refactor to make ownership clear.
+8. **Не боритесь с проверкой заимствований.** Если борьба идёт, скорее всего, данные
+   организованы неверно. Перестройте код так, чтобы владение было ясным.
 
-9. **Use enums for state machines** — Instead of string flags or booleans, use
-   enums. The compiler ensures you handle every state.
+9. **Применяйте перечисления для состояний.** Вместо строковых флагов и булевых значений
+   берите перечисления. Компилятор требует обработать каждое состояние.
 
-10. **Clone first, optimize later** — When learning, use `.clone()` freely to
-    avoid ownership complexity. Optimize only when profiling shows a need.
+10. **Сначала клонируйте, оптимизируйте позже.** При обучении свободно применяйте `.clone()`,
+    чтобы не усложнять владение. Оптимизируйте, когда профилирование покажет необходимость.
 
-### Common Mistakes from Python Developers
+### Частые ошибки разработчиков на Python
 
-| Mistake | Why | Fix |
+| Ошибка | Причина | Исправление |
 |---------|-----|-----|
-| `.unwrap()` everywhere | Panics at runtime | Use `?` or `match` |
-| String instead of &str | Unnecessary allocation | Use `&str` for params |
-| `for i in 0..vec.len()` | Not idiomatic | `for item in &vec` |
-| Ignoring clippy warnings | Miss easy improvements | `cargo clippy` |
-| Too many `.clone()` calls | Performance overhead | Refactor ownership |
-| Giant main() function | Hard to test | Extract into lib.rs |
-| Not using `#[derive()]` | Re-inventing the wheel | Derive common traits |
-| Panicking on errors | Not recoverable | Return `Result<T, E>` |
+| `.unwrap()` повсюду | Паника во время работы | Применяйте `?` или `match` |
+| `String` вместо `&str` | Лишнее выделение памяти | В параметрах применяйте `&str` |
+| `for i in 0..vec.len()` | Не идиоматично | `for item in &vec` |
+| Предупреждения clippy игнорируют | Пропущены простые улучшения | `cargo clippy` |
+| Слишком много `.clone()` | Накладные расходы | Перестройте владение |
+| Огромная функция main() | Трудно тестировать | Вынесите код в lib.rs |
+| `#[derive()]` не применяют | Изобретение заново | Выводите частые трейты |
+| Паника вместо ошибки | Ошибку нельзя обработать | Возвращайте `Result<T, E>` |
 
 ***
 
-## Performance Comparison
+## Сравнение быстродействия
 
-### Benchmark: Common Operations
+### Измерения частых операций
 ```text
-Operation              Python 3.12    Rust (release)    Speedup
+Операция               Python 3.12    Rust в выпуске    Ускорение
 ─────────────────────  ────────────   ──────────────    ─────────
-Fibonacci(40)          ~25s           ~0.3s             ~80x
-Sort 10M integers      ~5.2s          ~0.6s             ~9x
-JSON parse 100MB       ~8.5s          ~0.4s             ~21x
-Regex 1M matches       ~3.1s          ~0.3s             ~10x
-HTTP server (req/s)    ~5,000         ~150,000          ~30x
-SHA-256 1GB file       ~12s           ~1.2s             ~10x
-CSV parse 1M rows      ~4.5s          ~0.2s             ~22x
-String concatenation   ~2.1s          ~0.05s            ~42x
+Fibonacci(40)          около 25 с     около 0,3 с       около 80 раз
+Сортировка 10 млн int  около 5,2 с    около 0,6 с       около 9 раз
+Разбор JSON 100 МБ     около 8,5 с    около 0,4 с       около 21 раза
+Regex, 1 млн совпадений около 3,1 с   около 0,3 с       около 10 раз
+HTTP-сервер, запросов/с около 5 000   около 150 000     около 30 раз
+SHA-256, файл 1 ГБ     около 12 с     около 1,2 с       около 10 раз
+Разбор CSV, 1 млн строк около 4,5 с   около 0,2 с       около 22 раз
+Склейка строк          около 2,1 с    около 0,05 с      около 42 раз
 ```
 
-> **Note**: Python with C extensions (NumPy, etc.) dramatically narrows the gap
-> for numerical work. These benchmarks compare pure Python vs pure Rust.
+> **Примечание**: Python с расширениями на C, например NumPy, сильно сокращает разрыв
+> на численных задачах. Здесь сравнивается чистый Python и чистый Rust.
 
-### Memory Usage
+### Потребление памяти
 ```text
 Python:                                 Rust:
 ─────────                               ─────
-- Object header: 28 bytes/object       - No object header
-- int: 28 bytes (even for 0)           - i32: 4 bytes, i64: 8 bytes
-- str "hello": 54 bytes                - &str "hello": 16 bytes (ptr + len)
-- list of 1000 ints: ~36 KB            - Vec<i32>: ~4 KB
-  (8 KB pointers + 28 KB int objects)
-- dict of 100 items: ~5.5 KB           - HashMap of 100: ~2.4 KB
+- Заголовок объекта: 28 байт            - Заголовка объекта нет
+- int: 28 байт, даже для 0              - i32: 4 байта, i64: 8 байт
+- str "hello": 54 байта                 - &str "hello": 16 байт, указатель и длина
+- список из 1000 int: около 36 КБ       - Vec<i32>: около 4 КБ
+  (8 КБ указателей и 28 КБ объектов)
+- словарь на 100 элементов: около 5,5 КБ - HashMap на 100: около 2,4 КБ
 
-Total for typical application:
-- Python: 50-200 MB baseline           - Rust: 1-5 MB baseline
+Итого для типичного приложения:
+- Python: базовая память 50–200 МБ      - Rust: базовая память 1–5 МБ
 ```
 
 ***
 
-## Common Pitfalls and Solutions
+## Частые ловушки и решения
 
-### Pitfall 1: "The Borrow Checker Won't Let Me"
+### Ловушка 1: «Проверка заимствований не даёт»
 ```rust
-// Problem: trying to iterate and modify
+// Проблема: пытаемся обходить и изменять одновременно
 let mut items = vec![1, 2, 3, 4, 5];
 // for item in &items {
-//     if *item > 3 { items.push(*item * 2); }  // ❌ Can't borrow mut while borrowed
-// }
+//     if *item > 3 { items.push(*item * 2); }  // ❌ Нельзя изменять,
+// }                                              // пока есть заимствование
 
-// Solution 1: collect changes, apply after
+// Решение 1: собрать изменения и применить после
 let additions: Vec<i32> = items.iter()
     .filter(|&&x| x > 3)
     .map(|&x| x * 2)
     .collect();
 items.extend(additions);
 
-// Solution 2: use retain/extend
+// Решение 2: применить retain и extend
 items.retain(|&x| x <= 3);
 ```
 
-### Pitfall 2: "Too Many String Types"
+### Ловушка 2: «Слишком много строковых типов»
 ```rust
-// When in doubt:
-// - &str for function parameters
-// - String for struct fields and return values
-// - &str literals ("hello") work everywhere &str is expected
+// Если сомневаетесь:
+// - &str для параметров функций;
+// - String для полей структур и возвращаемых значений;
+// - литералы &str ("hello") работают везде, где ожидается &str
 
-fn process(input: &str) -> String {    // Accept &str, return String
+fn process(input: &str) -> String {    // Принимаем &str, возвращаем String
     format!("Processed: {}", input)
 }
 ```
 
-### Pitfall 3: "I Miss Python's Simplicity"
+### Ловушка 3: «Мне не хватает простоты Python»
 ```rust
-// Python one-liner:
+// Однострочник Python:
 // result = [x**2 for x in data if x > 0]
 
-// Rust equivalent:
+// Аналог в Rust:
 let result: Vec<i32> = data.iter()
     .filter(|&&x| x > 0)
     .map(|&x| x * x)
     .collect();
 
-// It's more verbose, but:
-// - Type-safe at compile time
-// - 10-100x faster
-// - No runtime type errors possible
-// - Explicit about memory allocation (.collect())
+// Код длиннее, но:
+// - типы проверяются при компиляции;
+// - работает в 10–100 раз быстрее;
+// - ошибок типов во время работы нет;
+// - выделение памяти показано явно в .collect()
 ```
 
-### Pitfall 4: "Where's My REPL?"
+### Ловушка 4: «Где мой REPL?»
 ```rust
-// Rust has no REPL. Instead:
-// 1. Use `cargo test` as your REPL — write small tests to try things
-// 2. Use Rust Playground (play.rust-lang.org) for quick experiments
-// 3. Use `dbg!()` macro for quick debug output
-// 4. Use `cargo watch -x test` for auto-running tests on save
+// В Rust REPL нет. Вместо него:
+// 1. Применяйте cargo test как REPL: пишите небольшие тесты.
+// 2. Rust Playground (play.rust-lang.org) для быстрых опытов.
+// 3. Макрос dbg!() для быстрого вывода отладки.
+// 4. cargo watch -x test для автоматического запуска тестов при сохранении.
 
 #[test]
 fn playground() {
-    // Use this as your "REPL" — run with `cargo test playground`
+    // Это ваш «REPL»: запуск через cargo test playground
     let result = "hello world"
         .split_whitespace()
         .map(|w| w.to_uppercase())
         .collect::<Vec<_>>();
-    dbg!(&result);  // Prints: [src/main.rs:5] &result = ["HELLO", "WORLD"]
+    dbg!(&result);  // Печатает: [src/main.rs:5] &result = ["HELLO", "WORLD"]
 }
 ```
 
 ***
 
-## Learning Path and Resources
+## Путь обучения и материалы
 
-### Week 1-2: Foundations
-- [ ] Install Rust, set up VS Code with rust-analyzer
-- [ ] Complete chapters 1-4 of this guide (types, control flow)
-- [ ] Write 5 small programs converting Python scripts to Rust
-- [ ] Get comfortable with `cargo build`, `cargo test`, `cargo clippy`
+### Недели 1–2: основы
+- [ ] Установите Rust, настройте VS Code с rust-analyzer
+- [ ] Пройдите главы 1–4 этого руководства: типы, управление ходом выполнения
+- [ ] Напишите 5 небольших программ, переведя сценарии Python на Rust
+- [ ] Освойте `cargo build`, `cargo test` и `cargo clippy`
 
-### Week 3-4: Core Concepts
-- [ ] Complete chapters 5-8 (structs, enums, ownership, modules)
-- [ ] Rewrite a Python data processing script in Rust
-- [ ] Practice with `Option<T>` and `Result<T, E>` until natural
-- [ ] Read compiler error messages carefully — they're teaching you
+### Недели 3–4: основные понятия
+- [ ] Пройдите главы 5–8: структуры, перечисления, владение, модули
+- [ ] Перепишите сценарий обработки данных с Python на Rust
+- [ ] Практикуйте `Option<T>` и `Result<T, E>` до автоматизма
+- [ ] Читайте сообщения компилятора внимательно: он вас учит
 
-### Month 2: Intermediate
-- [ ] Complete chapters 9-12 (error handling, traits, iterators)
-- [ ] Build a CLI tool with `clap` and `serde`
-- [ ] Write a PyO3 extension for a Python project hotspot
-- [ ] Practice iterator chains until they feel like comprehensions
+### Месяц 2: средний уровень
+- [ ] Пройдите главы 9–12: обработка ошибок, трейты, итераторы
+- [ ] Постройте утилиту командной строки с `clap` и `serde`
+- [ ] Напишите расширение PyO3 для горячего участка проекта Python
+- [ ] Практикуйте цепочки итераторов до ощущения генераторов списков
 
-### Month 3: Advanced
-- [ ] Complete chapters 13-16 (concurrency, unsafe, testing)
-- [ ] Build a web service with `axum` and `tokio`
-- [ ] Contribute to an open-source Rust project
-- [ ] Read "Programming Rust" (O'Reilly) for deeper understanding
+### Месяц 3: продвинутый уровень
+- [ ] Пройдите главы 13–16: одновременность, `unsafe`, тестирование
+- [ ] Постройте веб-сервис с `axum` и `tokio`
+- [ ] Внесите вклад в проект Rust с открытым кодом
+- [ ] Прочитайте «Programming Rust» (O'Reilly) для глубокого понимания
 
-### Recommended Resources
-- **The Rust Book**: https://doc.rust-lang.org/book/ (official, excellent)
-- **Rust by Example**: https://doc.rust-lang.org/rust-by-example/ (learn by doing)
-- **Rustlings**: https://github.com/rust-lang/rustlings (exercises)
-- **Rust Playground**: https://play.rust-lang.org/ (online compiler)
-- **This Week in Rust**: https://this-week-in-rust.org/ (newsletter)
-- **PyO3 Guide**: https://pyo3.rs/ (Python ↔ Rust bridge)
-- **Comprehensive Rust** (Google): https://google.github.io/comprehensive-rust/
+### Рекомендуемые материалы
+- **The Rust Book**: https://doc.rust-lang.org/book/, официальная и очень хорошая
+- **Rust by Example**: https://doc.rust-lang.org/rust-by-example/, обучение на примерах
+- **Rustlings**: https://github.com/rust-lang/rustlings, упражнения
+- **Rust Playground**: https://play.rust-lang.org/, компилятор в браузере
+- **This Week in Rust**: https://this-week-in-rust.org/, рассылка новостей
+- **PyO3 Guide**: https://pyo3.rs/, мост между Python и Rust
+- **Comprehensive Rust** от Google: https://google.github.io/comprehensive-rust/
 
-### Python → Rust Rosetta Stone
+### Соответствия Python и Rust
 
-| Python | Rust | Chapter |
+| Python | Rust | Глава |
 |--------|------|---------|
 | `list` | `Vec<T>` | 5 |
 | `dict` | `HashMap<K,V>` | 5 |
 | `set` | `HashSet<T>` | 5 |
 | `tuple` | `(T1, T2, ...)` | 5 |
-| `class` | `struct` + `impl` | 5 |
+| `class` | `struct` и `impl` | 5 |
 | `@dataclass` | `#[derive(...)]` | 5, 12a |
 | `Enum` | `enum` | 6 |
 | `None` | `Option<T>` | 6 |
-| `raise`/`try`/`except` | `Result<T,E>` + `?` | 9 |
-| `Protocol` (PEP 544) | `trait` | 10 |
-| `TypeVar` | Generics `<T>` | 10 |
-| `__dunder__` methods | Traits (Display, Add, etc.) | 10 |
+| `raise`, `try`, `except` | `Result<T,E>` и `?` | 9 |
+| `Protocol`, PEP 544 | `trait` | 10 |
+| `TypeVar` | Обобщения `<T>` | 10 |
+| Методы `__dunder__` | Трейты: Display, Add и другие | 10 |
 | `lambda` | `\|args\| body` | 12 |
-| generator `yield` | `impl Iterator` | 12 |
-| list comprehension | `.map().filter().collect()` | 12 |
-| `@decorator` | Higher-order fn or macro | 12a, 15 |
+| `yield` в генераторе | `impl Iterator` | 12 |
+| Генератор списка | `.map().filter().collect()` | 12 |
+| `@decorator` | Функция высшего порядка или макрос | 12a, 15 |
 | `asyncio` | `tokio` | 13 |
 | `threading` | `std::thread` | 13 |
 | `multiprocessing` | `rayon` | 13 |
 | `unittest.mock` | `mockall` | 14a |
-| `pytest` | `cargo test` + `rstest` | 14a |
+| `pytest` | `cargo test` и `rstest` | 14a |
 | `pip install` | `cargo add` | 8 |
 | `requirements.txt` | `Cargo.lock` | 8 |
 | `pyproject.toml` | `Cargo.toml` | 8 |
-| `with` (context mgr) | Scope-based `Drop` | 15 |
-| `json.dumps/loads` | `serde_json` | 15 |
+| `with`, менеджер контекста | `Drop` по области видимости | 15 |
+| `json.dumps` и `json.loads` | `serde_json` | 15 |
 
 ***
 
-## Final Thoughts for Python Developers
+## Итог для разработчиков на Python
 
-```rust
-What you'll miss from Python:
-- REPL and interactive exploration
-- Rapid prototyping speed
-- Rich ML/AI ecosystem (PyTorch, etc.)
-- "Just works" dynamic typing
-- pip install and immediate use
+```text
+Что вы потеряете из Python:
+- REPL и интерактивные опыты
+- Скорость прототипирования
+- Богатую экосистему ML и AI: PyTorch и другие
+- Динамическую типизацию «просто работает»
+- Установку pip и немедленное применение
 
-What you'll gain from Rust:
-- "If it compiles, it works" confidence
-- 10-100x performance improvement
-- No more runtime type errors
-- No more None/null crashes
-- True parallelism (no GIL!)
-- Single binary deployment
-- Predictable memory usage
-- The best compiler error messages in any language
+Что даст Rust:
+- Уверенность «если компилируется, то работает»
+- Быстродействие выше в 10–100 раз
+- Нет ошибок типов во время работы
+- Нет падений из-за None и null
+- Настоящая параллельная работа без GIL
+- Развёртывание одним двоичным файлом
+- Предсказуемое потребление памяти
+- Лучшие сообщения компилятора среди языков
 
-The journey:
-Week 1:   "Why does the compiler hate me?"
-Week 2:   "Oh, it's actually protecting me from bugs"
-Month 1:  "I see why this matters"
-Month 2:  "I caught a bug at compile time that would've been a production incident"
-Month 3:  "I don't want to go back to untyped code"
-Month 6:  "Rust has made me a better programmer in every language"
+Путь:
+Неделя 1:  «Почему компилятор меня не любит?»
+Неделя 2:  «Он защищает меня от ошибок»
+Месяц 1:   «Понимаю, зачем это нужно»
+Месяц 2:   «Нашёл при компиляции ошибку, которая стала бы аварией в работе»
+Месяц 3:   «Не хочу возвращаться к коду без типов»
+Месяц 6:   «Rust сделал меня сильнее в любом языке»
 ```
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Code Review Checklist</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: проверка кода по чек-листу</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Review this Rust code (written by a Python developer) and identify 5 idiomatic improvements:
+**Задача:** проверьте этот код на Rust, написанный разработчиком на Python, и найдите 5 улучшений по идиомам:
 
 ```rust
 fn get_name(names: Vec<String>, index: i32) -> String {
@@ -300,16 +300,16 @@ fn main() {
 ```
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
-Five improvements:
+Пять улучшений:
 
 ```rust
-// 1. Take &[String] not Vec<String> (don't take ownership of the whole vec)
-// 2. Use usize for index (not i32 — indices are always non-negative)
-// 3. Return Option<&str> instead of empty string (use the type system!)
-// 4. Use .get() instead of bounds-checking manually
-// 5. Don't clone() in main — pass a reference
+// 1. Принимать &[String], а не Vec<String>: не забирать владение всем вектором.
+// 2. Применять usize для индекса, а не i32: индексы не бывают отрицательными.
+// 3. Возвращать Option<&str>, а не пустую строку: применять систему типов.
+// 4. Применять .get() вместо ручной проверки границ.
+// 5. Не клонировать в main: передавать ссылку.
 
 fn get_name(names: &[String], index: usize) -> Option<&str> {
     names.get(index).map(|s| s.as_str())
@@ -324,11 +324,11 @@ fn main() {
 }
 ```
 
-**Key takeaway**: Python habits that hurt in Rust: cloning everything (use borrows), using sentinel values like `""` (use `Option`), taking ownership when borrowing suffices, and using signed integers for indices.
+**Главное**: вот привычки Python, которые мешают в Rust. Не клонируйте всё вместо заимствования и не берите `""` вместо `Option`. Не забирайте владение там, где достаточно заимствования. Для индексов не применяйте знаковые целые.
 
 </details>
 </details>
 
 ***
 
-*End of Rust for Python Programmers Training Guide*
+*Конец учебного руководства по Rust для программистов на Python*

@@ -1,81 +1,81 @@
-# 15. Crate Architecture and API Design 🟡
+# 15. Архитектура крейта и проектирование API 🟡
 
-> **What you'll learn:**
-> - Module layout conventions and re-export strategies
-> - The public API design checklist for polished crates
-> - Ergonomic parameter patterns: `impl Into`, `AsRef`, `Cow`
-> - "Parse, don't validate" with `TryFrom` and validated types
-> - Feature flags, conditional compilation, and workspace organization
+> **Что вы изучите:**
+> - Соглашения о структуре модулей и приёмы повторного экспорта
+> - Чек-лист проектирования открытого API отточенного крейта
+> - Удобные параметры: `impl Into`, `AsRef`, `Cow`
+> - Принцип «разбирай, не проверяй» через `TryFrom` и проверенные типы
+> - Флаги возможностей, условную компиляцию и организацию рабочего пространства
 
-## Module Layout Conventions
+## Соглашения о структуре модулей
 
 ```text
 my_crate/
 ├── Cargo.toml
 ├── src/
-│   ├── lib.rs          # Crate root — re-exports and public API
-│   ├── config.rs       # Feature module
-│   ├── parser/         # Complex module with sub-modules
-│   │   ├── mod.rs      # or parser.rs at parent level (Rust 2018+)
+│   ├── lib.rs          # Корень крейта: повторные экспорты и открытый API
+│   ├── config.rs       # Модуль по назначению
+│   ├── parser/         # Сложный модуль с подмодулями
+│   │   ├── mod.rs      # или parser.rs на уровне родителя: Rust 2018+
 │   │   ├── lexer.rs
 │   │   └── ast.rs
-│   ├── error.rs        # Error types
-│   └── utils.rs        # Internal helpers (pub(crate))
+│   ├── error.rs        # Типы ошибок
+│   └── utils.rs        # Внутренние помощники, pub(crate)
 ├── tests/
-│   └── integration.rs  # Integration tests
+│   └── integration.rs  # Интеграционные тесты
 ├── benches/
-│   └── perf.rs         # Benchmarks
+│   └── perf.rs         # Измерения быстродействия
 └── examples/
     └── basic.rs        # cargo run --example basic
 ```
 
 ```rust
-// lib.rs — curate your public API with re-exports:
+// lib.rs: собираем открытый API повторными экспортами
 mod config;
 mod error;
 mod parser;
 mod utils;
 
-// Re-export what users need:
+// Экспортируем то, что нужно пользователям:
 pub use config::Config;
 pub use error::Error;
 pub use parser::Parser;
 
-// Public types are at the crate root — users write:
+// Открытые типы находятся в корне крейта, поэтому пользователи пишут:
 // use my_crate::Config;
-// NOT: use my_crate::config::Config;
+// А НЕ: use my_crate::config::Config;
 ```
 
-**Visibility modifiers**:
+**Модификаторы видимости**:
 
-| Modifier | Visible To |
+| Модификатор | Кому видно |
 |----------|-----------|
-| `pub` | Everyone |
-| `pub(crate)` | This crate only |
-| `pub(super)` | Parent module |
-| `pub(in path)` | Specific ancestor module |
-| (none) | Current module and its children |
+| `pub` | Всем |
+| `pub(crate)` | Только этому крейту |
+| `pub(super)` | Родительскому модулю |
+| `pub(in path)` | Указанному модулю-предку |
+| нет модификатора | Текущему модулю и дочерним |
 
-### Public API Design Checklist
+### Чек-лист открытого API
 
-1. **Accept references, return owned** — `fn process(input: &str) -> String`
-2. **Use `impl Trait` for parameters** — `fn read(r: impl Read)` instead of `fn read<R: Read>(r: R)` for cleaner signatures
-3. **Return `Result`, not `panic!`** — let callers decide how to handle errors
-4. **Implement standard traits** — `Debug`, `Display`, `Clone`, `Default`, `From`/`Into`
-5. **Make invalid states unrepresentable** — use type states and newtypes
-6. **Follow the builder pattern for complex configuration** — with type-state if fields are required
-7. **Seal traits you don't want users to implement** — `pub trait Sealed: private::Sealed {}`
-8. **Mark types and functions `#[must_use]`** — prevents silent discard of important `Result`s, guards, or values. Apply to any type where ignoring the return value is almost certainly a bug:
-   ```rust
+1. **Принимайте ссылки, возвращайте владение**: `fn process(input: &str) -> String`
+2. **Применяйте `impl Trait` в параметрах**: `fn read(r: impl Read)` вместо `fn read<R: Read>(r: R)`: сигнатура чище
+3. **Возвращайте `Result`, а не паникуйте**: пусть вызывающий решает, как обрабатывать ошибку
+4. **Реализуйте стандартные трейты**: `Debug`, `Display`, `Clone`, `Default`, `From` и `Into`
+5. **Делайте некорректные состояния непредставимыми**: применяйте типовое состояние и newtype
+6. **Применяйте построитель для сложной конфигурации**: с типовым состоянием, если поля обязательны
+7. **Закрывайте трейты, которые пользователи не должны реализовывать**: `pub trait Sealed: private::Sealed {}`
+8. **Помечайте типы и функции `#[must_use]`**: так нельзя молча отбросить важные `Result`, guard или значения. Помечайте всё, где игнорирование результата почти наверняка ошибка:
+   ````rust
    #[must_use = "dropping the guard immediately releases the lock"]
    pub struct LockGuard<'a, T> { /* ... */ }
 
    #[must_use]
    pub fn validate(input: &str) -> Result<ValidInput, ValidationError> { /* ... */ }
-   ```
+   ````
 
 ```rust
-// Sealed trait pattern — users can use but not implement:
+// Закрытый трейт: пользователи применяют, но не реализуют
 mod private {
     pub trait Sealed {}
 }
@@ -84,7 +84,8 @@ pub trait DatabaseDriver: private::Sealed {
     fn connect(&self, url: &str) -> Connection;
 }
 
-// Only types in THIS crate can implement Sealed → only we can implement DatabaseDriver
+// Только типы ЭТОГО крейта могут реализовать Sealed,
+// значит только мы можем реализовать DatabaseDriver
 pub struct PostgresDriver;
 impl private::Sealed for PostgresDriver {}
 impl DatabaseDriver for PostgresDriver {
@@ -92,63 +93,61 @@ impl DatabaseDriver for PostgresDriver {
 }
 ```
 
-> **`#[non_exhaustive]`** — mark public enums and structs so that adding variants
-> or fields is not a breaking change. Downstream crates must use a wildcard arm
-> (`_ =>`) in match statements, and cannot construct the type with struct literal
-> syntax:
+> **`#[non_exhaustive]`**: помечайте так открытые перечисления и структуры, чтобы
+> добавление вариантов или полей не было несовместимым изменением. Зависимый код обязан
+> применять ветвь по умолчанию `_ =>` в `match` и не может создать тип литералом структуры:
 > ```rust
 > #[non_exhaustive]
 > pub enum DiagError {
 >     Timeout,
 >     HardwareFault,
->     // Adding a new variant in a future release is NOT a semver break.
+>     // Новый вариант в будущем выпуске НЕ нарушает semver.
 > }
 > ```
 
-### Ergonomic Parameter Patterns — `impl Into`, `AsRef`, `Cow`
+### Удобные параметры: `impl Into`, `AsRef`, `Cow`
 
-One of Rust's most impactful API patterns is accepting the **most general type** in
-function parameters, so callers don't need repetitive `.to_string()`, `&*s`, or `.as_ref()`
-at every call site. This is the Rust-specific version of "be liberal in what you accept."
+Один из самых полезных приёмов API в Rust — принимать в параметрах **самый общий тип**.
+Тогда вызывающему не нужны повторяющиеся `.to_string()`, `&*s` и `.as_ref()` в каждом
+месте вызова. Это версия Rust для принципа «будь снисходителен к тому, что принимаешь».
 
-#### `impl Into<T>` — Accept Anything Convertible
+#### `impl Into<T>`: принимаем всё преобразуемое
 
 ```rust
-// ❌ Friction: callers must convert manually
+// ❌ Трение: вызывающий преобразует вручную
 fn connect(host: String, port: u16) -> Connection {
     // ...
 }
-connect("localhost".to_string(), 5432);  // Annoying .to_string()
-connect(hostname.clone(), 5432);          // Unnecessary clone if we already have String
+connect("localhost".to_string(), 5432);  // Раздражающий .to_string()
+connect(hostname.clone(), 5432);          // Лишний клон, хотя String уже есть
 
-// ✅ Ergonomic: accept anything that converts to String
+// ✅ Удобно: принимаем всё, что преобразуется в String
 fn connect(host: impl Into<String>, port: u16) -> Connection {
-    let host = host.into();  // Convert once, inside the function
+    let host = host.into();  // Преобразуем один раз внутри функции
     // ...
 }
-connect("localhost", 5432);     // &str — zero friction
-connect(hostname, 5432);        // String — moved, no clone
+connect("localhost", 5432);     // &str: без трения
+connect(hostname, 5432);        // String: перемещение, без клона
 ```
 
-This works because Rust's `From`/`Into` trait pair provides blanket conversions.
-When you accept `impl Into<T>`, you're saying: "give me anything that knows how to
-become a `T`."
+Это работает, потому что пара трейтов `From` и `Into` даёт общие преобразования.
+Принимая `impl Into<T>`, вы говорите: «дайте что угодно, что умеет стать `T`».
 
-#### `AsRef<T>` — Borrow as a Reference
+#### `AsRef<T>`: заимствование как ссылка
 
-`AsRef<T>` is the borrowing counterpart to `Into<T>`. Use it when you only need
-to *read* the data, not take ownership:
+`AsRef<T>` — заимствующий аналог `Into<T>`. Применяйте его, когда данные нужно только
+*читать*, а не забирать во владение:
 
 ```rust
 use std::path::Path;
 
-// ❌ Forces callers to convert to &Path
+// ❌ Заставляем вызывающего преобразовывать в &Path
 fn file_exists(path: &Path) -> bool {
     path.exists()
 }
-file_exists(Path::new("/tmp/test.txt"));  // Awkward
+file_exists(Path::new("/tmp/test.txt"));  // Неудобно
 
-// ✅ Accept anything that can behave as a &Path
+// ✅ Принимаем всё, что ведёт себя как &Path
 fn file_exists(path: impl AsRef<Path>) -> bool {
     path.as_ref().exists()
 }
@@ -157,7 +156,7 @@ file_exists(String::from("/tmp/test.txt"));      // String ✅
 file_exists(Path::new("/tmp/test.txt"));         // &Path ✅
 file_exists(PathBuf::from("/tmp/test.txt"));     // PathBuf ✅
 
-// Same pattern for string-like parameters:
+// Тот же приём для строковых параметров:
 fn log_message(msg: impl AsRef<str>) {
     println!("[LOG] {}", msg.as_ref());
 }
@@ -165,66 +164,67 @@ log_message("hello");                    // &str ✅
 log_message(String::from("hello"));      // String ✅
 ```
 
-#### `Cow<T>` — Clone on Write
+#### `Cow<T>`: клонирование при записи
 
-`Cow<'a, T>` (Clone on Write) delays allocation until mutation is needed.
-It holds either a borrowed `&T` or an owned `T::Owned`. This is perfect when
-most calls don't need to modify the data:
+`Cow<'a, T>` (Clone on Write) откладывает выделение памяти до необходимости изменения.
+Он хранит либо заимствованный `&T`, либо собственный `T::Owned`. Это идеально, когда
+большинству вызовов изменение не нужно:
 
 ```rust
 use std::borrow::Cow;
 
-/// Normalizes a diagnostic message — only allocates if changes are needed.
+/// Нормализует сообщение диагностики: выделяет память, только если изменения нужны.
 fn normalize_message(msg: &str) -> Cow<'_, str> {
     if msg.contains('\t') || msg.contains('\r') {
-        // Must allocate — we need to modify the content
+        // Нужно выделить память: содержимое меняется
         Cow::Owned(msg.replace('\t', "    ").replace('\r', ""))
     } else {
-        // No allocation — just borrow the original
+        // Без выделения: заимствуем исходное
         Cow::Borrowed(msg)
     }
 }
 
-// Most messages pass through without allocation:
-let clean = normalize_message("All tests passed");          // Borrowed — free
-let fixed = normalize_message("Error:\tfailed\r\n");        // Owned — allocated
+// Большинство сообщений проходят без выделения памяти:
+let clean = normalize_message("All tests passed");          // Borrowed: бесплатно
+let fixed = normalize_message("Error:\tfailed\r\n");        // Owned: выделено
 
-// Cow<str> implements Deref<Target=str>, so it works like &str:
+// Cow<str> реализует Deref<Target = str>, поэтому работает как &str:
 println!("{}", clean);
 println!("{}", fixed.to_uppercase());
 ```
 
-#### Quick Reference: Which to Use
+#### Кратко: что выбрать
 
 ```text
-Do you need ownership of the data inside the function?
-├── YES → impl Into<T>
-│         "Give me anything that can become a T"
-└── NO  → Do you only need to read it?
-     ├── YES → impl AsRef<T> or &T
-     │         "Give me anything I can borrow as a &T"
-     └── MAYBE (might need to modify sometimes?)
+Нужно владение данными внутри функции?
+├── ДА → impl Into<T>
+│        «Дайте что угодно, что может стать T»
+└── НЕТ → Данные нужно только читать?
+     ├── ДА → impl AsRef<T> или &T
+     │        «Дайте что угодно, что я могу заимствовать как &T»
+     └── ВОЗМОЖНО, иногда нужно менять?
           └── Cow<'_, T>
-              "Borrow if possible, clone only when you must"
+              «Заимствуй, если можно, клонируй только при необходимости»
 ```
 
-| Pattern | Ownership | Allocation | When to use |
+| Приём | Владение | Выделение памяти | Когда применять |
 |---------|-----------|------------|-------------|
-| `&str` | Borrowed | Never | Simple string params |
-| `impl AsRef<str>` | Borrowed | Never | Accept String, &str, etc. — read only |
-| `impl Into<String>` | Owned | On conversion | Accept &str, String — will store/own |
-| `Cow<'_, str>` | Either | Only if modified | Processing that usually doesn't modify |
-| `&[u8]` / `impl AsRef<[u8]>` | Borrowed | Never | Byte-oriented APIs |
+| `&str` | Заимствование | Никогда | Простые строковые параметры |
+| `impl AsRef<str>` | Заимствование | Никогда | Принимает String, &str и другое, только чтение |
+| `impl Into<String>` | Владение | При преобразовании | Принимает &str, String, значение будет храниться |
+| `Cow<'_, str>` | Любое | Только при изменении | Обработка, которая обычно не меняет данные |
+| `&[u8]` и `impl AsRef<[u8]>` | Заимствование | Никогда | API для байт |
 
-> **`Borrow<T>` vs `AsRef<T>`**: Both provide `&T`, but `Borrow<T>` additionally
-> guarantees that `Eq`, `Ord`, and `Hash` are **consistent** between the original
-> and borrowed form. This is why `HashMap<String, V>::get()` accepts `&Q where String: Borrow<Q>` — not `AsRef`. Use `Borrow` when the borrowed form is used
-> as a lookup key; use `AsRef` for general "give me a reference" parameters.
+> **`Borrow<T>` и `AsRef<T>`**: оба дают `&T`, но `Borrow<T>` дополнительно гарантирует,
+> что `Eq`, `Ord` и `Hash` **согласованы** между исходной и заимствованной формой. Поэтому
+> `HashMap<String, V>::get()` принимает `&Q где String: Borrow<Q>`, а не `AsRef`. Применяйте
+> `Borrow`, когда заимствованная форма служит ключом поиска. `AsRef` — для обычных
+> параметров «дайте ссылку».
 
-#### Composing Conversions in APIs
+#### Сочетание преобразований в API
 
 ```rust
-/// A well-designed diagnostic API using ergonomic parameters:
+/// Продуманный API диагностики с удобными параметрами:
 pub struct DiagRunner {
     name: String,
     config_path: PathBuf,
@@ -232,7 +232,7 @@ pub struct DiagRunner {
 }
 
 impl DiagRunner {
-    /// Accept any string-like type for name, any path-like type for config.
+    /// Принимает строкоподобный тип для имени и путь любого вида.
     pub fn new(
         name: impl Into<String>,
         config_path: impl Into<PathBuf>,
@@ -243,13 +243,13 @@ impl DiagRunner {
         }
     }
 
-    /// Accept any AsRef<str> for read-only lookup.
+    /// Принимает любой AsRef<str> для поиска без изменения.
     pub fn get_result(&self, test_name: impl AsRef<str>) -> Option<&TestResult> {
         self.results.get(test_name.as_ref())
     }
 }
 
-// All of these work with zero caller friction:
+// Все варианты работают без трения у вызывающего:
 let runner = DiagRunner::new("GPU Diag", "/etc/diag_tool/config.json");
 let runner = DiagRunner::new(format!("Diag-{}", node_id), config_path);
 let runner = DiagRunner::new(name_string, path_buf);
@@ -257,103 +257,104 @@ let runner = DiagRunner::new(name_string, path_buf);
 
 ***
 
-## Case Study: Designing a Public Crate API — Before & After
+## Разбор: открытый API крейта до и после
 
-A real-world example of evolving a stringly-typed internal API into an ergonomic, type-safe public API. Consider a configuration parser crate:
+Реальный пример: внутренний API на строках превращается в удобный типобезопасный открытый API.
+Рассмотрим крейт разбора конфигурации.
 
-**Before** (stringly-typed, easy to misuse):
+**Было** (всё строки, легко ошибиться):
 
 ```rust
-// ❌ All parameters are strings — no compile-time validation
+// ❌ Все параметры строки: проверки при компиляции нет
 pub fn parse_config(path: &str, format: &str, strict: bool) -> Result<Config, String> {
-    // What formats are valid? "json"? "JSON"? "Json"?
-    // Is path a file path or URL?
-    // What does "strict" even mean?
+    // Какие форматы допустимы: "json"? "JSON"? "Json"?
+    // path — путь к файлу или URL?
+    // Что вообще значит "strict"?
     todo!()
 }
 ```
 
-**After** (type-safe, self-documenting):
+**Стало** (типобезопасно, самодокументируемо):
 
 ```rust
 use std::path::Path;
 
-/// Supported configuration formats.
+/// Поддерживаемые форматы конфигурации.
 #[derive(Debug, Clone, Copy)]
-#[non_exhaustive]  // Adding formats won't break downstream
+#[non_exhaustive]  // Новые форматы не ломают зависимый код
 pub enum Format {
     Json,
     Toml,
     Yaml,
 }
 
-/// Controls parsing strictness.
+/// Задаёт строгость разбора.
 #[derive(Debug, Clone, Copy, Default)]
 pub enum Strictness {
-    /// Reject unknown fields (default for libraries)
+    /// Отклонять неизвестные поля: режим по умолчанию для библиотек
     #[default]
     Strict,
-    /// Ignore unknown fields (useful for forward-compatible configs)
+    /// Игнорировать неизвестные поля: удобно для совместимых конфигураций
     Lenient,
 }
 
 pub fn parse_config(
-    path: &Path,          // Type-enforced: must be a filesystem path
-    format: Format,       // Enum: impossible to pass invalid format
-    strictness: Strictness,  // Named alternatives, not a bare bool
+    path: &Path,          // Тип обязывает: путь в файловой системе
+    format: Format,       // Перечисление: неверный формат передать нельзя
+    strictness: Strictness,  // Именованные варианты вместо голого bool
 ) -> Result<Config, ConfigError> {
     todo!()
 }
 ```
 
-**What improved**:
+**Что улучшилось**:
 
-| Aspect | Before | After |
+| Свойство | Было | Стало |
 |--------|--------|-------|
-| Format validation | Runtime string comparison | Compile-time enum |
-| Path type | Raw `&str` (could be anything) | `&Path` (filesystem-specific) |
-| Strictness | Mystery `bool` | Self-documenting enum |
-| Error type | `String` (opaque) | `ConfigError` (structured) |
-| Extensibility | Breaking changes | `#[non_exhaustive]` |
+| Проверка формата | Сравнение строк при работе | Перечисление при компиляции |
+| Тип пути | Голый `&str`: могло быть что угодно | `&Path`: путь в файловой системе |
+| Строгость | Загадочный `bool` | Самодокументируемое перечисление |
+| Тип ошибки | `String` без структуры | `ConfigError` со структурой |
+| Расширяемость | Ломает зависимый код | `#[non_exhaustive]` |
 
-> **Rule of thumb**: If you find yourself writing a `match` on string values,
-> consider replacing the parameter with an enum. If a parameter is a boolean
-> that isn't obvious from context, use a two-variant enum instead.
+> **Правило**: если вы пишете `match` по строковым значениям, замените параметр
+> перечислением. Если параметр — `bool`, смысл которого неочевиден из контекста,
+> возьмите перечисление из двух вариантов.
 
 ***
 
-### Parse Don't Validate — `TryFrom` and Validated Types
+### Разбирай, не проверяй: `TryFrom` и проверенные типы
 
-"Parse, don't validate" is a principle that says: **don't check data and then pass
-around the raw unchecked form — instead, parse it into a type that can only exist
-if the data is valid.** Rust's `TryFrom` trait is the standard tool for this.
+Принцип «разбирай, не проверяй» говорит: **не проверяйте данные и не передавайте дальше
+непроверенную форму. Разберите данные в тип, который существует, только если данные
+корректны.** Стандартный инструмент — трейт `TryFrom`.
 
-#### The Problem: Validation Without Enforcement
+#### Проблема: проверка без принуждения
 
 ```rust
-// ❌ Validate-then-use: nothing prevents using an invalid value after the check
+// ❌ Проверка и использование: ничто не мешает применить некорректное значение
 fn process_port(port: u16) {
     if port == 0 || port > 65535 {
-        panic!("Invalid port");           // We checked, but...
+        panic!("Invalid port");           // Мы проверили, но...
     }
-    start_server(port);                    // What if someone calls start_server(0) directly?
+    start_server(port);                    // А если кто-то вызовет start_server(0) напрямую?
 }
 
-// ❌ Stringly-typed: an email is just a String — any garbage gets through
+// ❌ Всё строки: адрес почты это просто String, любой мусор проходит
 fn send_email(to: String, body: String) {
-    // Is `to` actually a valid email? We don't know.
-    // Someone could pass "not-an-email" and we only find out at the SMTP server.
+    // to — действительно адрес почты? Мы не знаем.
+    // Кто-то может передать "not-an-email", и мы узнаем это только на сервере SMTP.
 }
 ```
 
-#### The Solution: Parse Into Validated Newtypes with `TryFrom`
+#### Решение: разбор в проверенный newtype через `TryFrom`
 
 ```rust
 use std::convert::TryFrom;
 use std::fmt;
 
-/// A validated TCP port number (1–65535).
-/// If you have a `Port`, it is guaranteed valid.
+/// Проверенный номер порта TCP, от 1 до 65535.
+/// Если у вас есть Port, значение гарантированно корректно.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Port(u16);
 
@@ -390,27 +391,27 @@ impl fmt::Display for PortError {
 
 impl std::error::Error for PortError {}
 
-// Now the type system enforces validity:
+// Теперь корректность обеспечивает система типов:
 fn start_server(port: Port) {
-    // No validation needed — Port can only be constructed via TryFrom,
-    // which already verified it's valid.
+    // Проверка не нужна: Port создаётся только через TryFrom,
+    // а он уже проверил корректность.
     println!("Listening on port {}", port.get());
 }
 
-// Usage:
+// Применение:
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let port = Port::try_from(8080)?;   // ✅ Validated once at the boundary
-    start_server(port);                  // No re-validation anywhere downstream
+    let port = Port::try_from(8080)?;   // ✅ Проверено один раз на границе
+    start_server(port);                  // Ниже повторных проверок нет
 
     let bad = Port::try_from(0);         // ❌ Err(PortError::Zero)
     Ok(())
 }
 ```
 
-#### Real-World Example: Validated IPMI Address
+#### Реальный пример: проверенный адрес IPMI
 
 ```rust
-/// A validated IPMI slave address (0x20–0xFE, even only).
+/// Проверенный адрес подчинённого устройства IPMI: 0x20–0xFE, только чётные.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IpmiAddr(u8);
 
@@ -449,16 +450,17 @@ impl IpmiAddr {
     pub fn get(&self) -> u8 { self.0 }
 }
 
-// Downstream code never needs to re-check:
+// Зависимому коду повторная проверка не нужна:
 fn send_ipmi_command(addr: IpmiAddr, cmd: u8, data: &[u8]) -> Result<Vec<u8>, IpmiError> {
-    // addr.get() is guaranteed to be a valid, even IPMI address
+    // addr.get() гарантированно даёт корректный чётный адрес IPMI
     raw_ipmi_send(addr.get(), cmd, data)
 }
 ```
 
-#### Parsing Strings with `FromStr`
+#### Разбор строк через `FromStr`
 
-For types that are commonly parsed from text (CLI args, config files), implement `FromStr`:
+Для типов, которые часто разбирают из текста (аргументы командной строки, файлы
+конфигурации), реализуйте `FromStr`:
 
 ```rust
 use std::str::FromStr;
@@ -472,22 +474,22 @@ impl FromStr for Port {
     }
 }
 
-// Now works with .parse():
-let port: Port = "8080".parse()?;   // Validates in one step
+// Теперь работает .parse():
+let port: Port = "8080".parse()?;   // Проверка за один шаг
 
-// And with clap CLI parsing:
+// И работа с clap:
 // #[derive(Parser)]
 // struct Args {
 //     #[arg(short, long)]
-//     port: Port,   // clap calls FromStr automatically
+//     port: Port,   // clap сам вызывает FromStr
 // }
 ```
 
-#### `TryFrom` Chain for Complex Validation
+#### Цепочка `TryFrom` для сложной проверки
 
 ```rust
-// Stub types for this example — in production these would be in
-// separate modules with their own TryFrom implementations.
+// Заготовки типов для примера. В рабочем коде они живут
+// в отдельных модулях со своими реализациями TryFrom.
 ```
 
 ```rust
@@ -516,7 +518,7 @@ let port: Port = "8080".parse()?;   // Validates in one step
 # impl From<serde_json::Error> for ConfigError {
 #     fn from(e: serde_json::Error) -> Self { ConfigError::InvalidHost(e.to_string()) }
 # }
-/// A validated configuration that can only exist if all fields are valid.
+/// Проверенная конфигурация: существует, только если корректны все поля.
 pub struct ValidConfig {
     pub host: Hostname,
     pub port: Port,
@@ -538,34 +540,33 @@ impl TryFrom<RawConfig> for ValidConfig {
     }
 }
 
-// Parse once at the boundary, use the validated type everywhere:
+// Разбираем один раз на границе, дальше применяем проверенный тип:
 fn load_config(path: &str) -> Result<ValidConfig, ConfigError> {
     let raw: RawConfig = serde_json::from_str(&std::fs::read_to_string(path)?)?;
-    ValidConfig::try_from(raw)  // All validation happens here
+    ValidConfig::try_from(raw)  // Вся проверка происходит здесь
 }
 ```
 
-#### Summary: Validate vs Parse
+#### Итог: проверять или разбирать
 
-| Approach | Data checked? | Compiler enforces validity? | Re-validation needed? |
+| Подход | Данные проверены? | Компилятор обеспечивает корректность? | Нужна повторная проверка? |
 |----------|:---:|:---:|:---:|
-| Runtime checks (if/assert) | ✅ | ❌ | Every function boundary |
-| Validated newtype + `TryFrom` | ✅ | ✅ | Never — type is proof |
+| Проверки при работе, `if` и `assert` | ✅ | ❌ | На каждой границе функции |
+| Проверенный newtype и `TryFrom` | ✅ | ✅ | Никогда: тип служит доказательством |
 
-The rule: **parse at the boundary, use validated types everywhere inside.**
-Raw strings, integers, and byte slices enter your system, get parsed into
-validated types via `TryFrom`/`FromStr`, and from that point forward the type
-system guarantees they're valid.
+Правило: **разбирайте на границе, внутри применяйте проверенные типы.** Сырые строки,
+целые числа и срезы байт входят в систему, разбираются в проверенные типы через
+`TryFrom` и `FromStr`, и дальше система типов гарантирует их корректность.
 
-### Feature Flags and Conditional Compilation
+### Флаги возможностей и условная компиляция
 
 ```toml
 # Cargo.toml
 [features]
-default = ["json"]          # Enabled by default
-json = ["dep:serde_json"]   # Enables JSON support
-xml = ["dep:quick-xml"]     # Enables XML support
-full = ["json", "xml"]      # Meta-feature: enables all
+default = ["json"]          # Включено по умолчанию
+json = ["dep:serde_json"]   # Включает поддержку JSON
+xml = ["dep:quick-xml"]     # Включает поддержку XML
+full = ["json", "xml"]      # Мета-возможность: включает всё
 
 [dependencies]
 serde = "1"
@@ -574,7 +575,7 @@ quick-xml = { version = "0.31", optional = true }
 ```
 
 ```rust
-// Conditional compilation based on features:
+// Условная компиляция по возможностям:
 #[cfg(feature = "json")]
 pub fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string(value).unwrap()
@@ -585,103 +586,104 @@ pub fn to_xml<T: serde::Serialize>(value: &T) -> String {
     quick_xml::se::to_string(value).unwrap()
 }
 
-// Compile error if a required feature isn't enabled:
+// Ошибка компиляции, если ни одна нужная возможность не включена:
 #[cfg(not(any(feature = "json", feature = "xml")))]
 compile_error!("At least one format feature (json, xml) must be enabled");
 ```
 
-**Best practices**:
-- Keep `default` features minimal — users can opt in
-- Use `dep:` syntax (Rust 1.60+) for optional dependencies to avoid creating implicit features
-- Document features in your README and crate-level docs
+**Лучшие практики**:
 
-### Workspace Organization
+- Держите возможности `default` минимальными: пользователь включает нужное сам
+- Применяйте синтаксис `dep:` (Rust 1.60+) для необязательных зависимостей: он не создаёт неявных возможностей
+- Описывайте возможности в README и документации крейта
 
-For large projects, use a Cargo workspace to share dependencies and build artifacts:
+### Организация рабочего пространства
+
+В больших проектах рабочее пространство Cargo даёт общие зависимости и артефакты сборки:
 
 ```toml
-# Root Cargo.toml
+# Корневой Cargo.toml
 [workspace]
 members = [
-    "core",         # Shared types and traits
-    "parser",       # Parsing library
-    "server",       # Binary — the main application
-    "client",       # Client library
-    "cli",          # CLI binary
+    "core",         # Общие типы и трейты
+    "parser",       # Библиотека разбора
+    "server",       # Двоичный файл: основное приложение
+    "client",       # Клиентская библиотека
+    "cli",          # Двоичный файл командной строки
 ]
 
-# Shared dependency versions:
+# Общие версии зависимостей:
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 
-# In each member's Cargo.toml:
+# В Cargo.toml каждого члена:
 # [dependencies]
 # serde = { workspace = true }
 ```
 
-**Benefits**:
+**Преимущества**:
 
-- Single `Cargo.lock` — all crates use the same dependency versions
-- `cargo test --workspace` runs all tests
-- Shared build cache — compiling one crate benefits all
-- Clean dependency boundaries between components
+- Один `Cargo.lock`: все крейты применяют одни версии зависимостей
+- `cargo test --workspace` запускает все тесты
+- Общий кэш сборки: сборка одного крейта помогает всем
+- Чистые границы зависимостей между компонентами
 
-### `.cargo/config.toml`: Project-Level Configuration
+### `.cargo/config.toml`: настройка уровня проекта
 
-The `.cargo/config.toml` file (at the workspace root or in `$HOME/.cargo/`)
-customizes Cargo behavior without modifying `Cargo.toml`:
+Файл `.cargo/config.toml` в корне рабочего пространства или в `$HOME/.cargo/` настраивает
+поведение Cargo без правки `Cargo.toml`:
 
 ```toml
 # .cargo/config.toml
 
-# Default target for this workspace
+# Цель сборки по умолчанию для рабочего пространства
 [build]
 target = "x86_64-unknown-linux-gnu"
 
-# Custom runner — e.g., run via QEMU for cross-compiled binaries
+# Своё средство запуска: например, QEMU для кросс-скомпилированных файлов
 [target.aarch64-unknown-linux-gnu]
 runner = "qemu-aarch64-static"
 linker = "aarch64-linux-gnu-gcc"
 
-# Cargo aliases — custom shortcut commands
+# Псевдонимы Cargo: свои короткие команды
 [alias]
-xt = "test --workspace --release"        # cargo xt = run all tests in release
-ci = "clippy --workspace -- -D warnings" # cargo ci = lint with errors on warnings
-cov = "llvm-cov --workspace"             # cargo cov = coverage (requires cargo-llvm-cov)
+xt = "test --workspace --release"        # cargo xt: все тесты в режиме выпуска
+ci = "clippy --workspace -- -D warnings" # cargo ci: проверки с ошибками на предупреждения
+cov = "llvm-cov --workspace"             # cargo cov: покрытие, нужен cargo-llvm-cov
 
-# Environment variables for build scripts
+# Переменные окружения для сценариев сборки
 [env]
 IPMI_LIB_PATH = "/usr/lib/bmc"
 
-# Use a custom registry (for internal packages)
+# Свой реестр для внутренних пакетов
 # [registries.internal]
 # index = "https://gitlab.internal/crates/index"
 ```
 
-Common configuration patterns:
+Частые настройки:
 
-| Setting | Purpose | Example |
+| Настройка | Назначение | Пример |
 |---------|---------|---------|
-| `[build] target` | Default compilation target | `x86_64-unknown-linux-musl` for static builds |
-| `[target.X] runner` | How to run the binary | `"qemu-aarch64-static"` for cross-compiled |
-| `[target.X] linker` | Which linker to use | `"aarch64-linux-gnu-gcc"` |
-| `[alias]` | Custom `cargo` subcommands | `xt = "test --workspace"` |
-| `[env]` | Build-time environment variables | Library paths, feature toggles |
-| `[net] offline` | Prevent network access | `true` for air-gapped builds |
+| `[build] target` | Цель сборки по умолчанию | `x86_64-unknown-linux-musl` для статических сборок |
+| `[target.X] runner` | Как запускать файл | `"qemu-aarch64-static"` для кросс-сборки |
+| `[target.X] linker` | Какой линковщик применять | `"aarch64-linux-gnu-gcc"` |
+| `[alias]` | Свои подкоманды `cargo` | `xt = "test --workspace"` |
+| `[env]` | Переменные окружения при сборке | Пути к библиотекам, флаги возможностей |
+| `[net] offline` | Запрет доступа к сети | `true` для сборок без сети |
 
-### Compile-Time Environment Variables: `env!()` and `option_env!()`
+### Переменные окружения при компиляции: `env!()` и `option_env!()`
 
-Rust can embed environment variables into the binary at compile time — useful for
-version strings, build metadata, and configuration:
+Rust может встроить переменные окружения в двоичный файл при компиляции. Это полезно
+для строк версии, метаданных сборки и конфигурации:
 
 ```rust
-// env!() — panics at compile time if the variable is missing
-const VERSION: &str = env!("CARGO_PKG_VERSION"); // "0.1.0" from Cargo.toml
-const PKG_NAME: &str = env!("CARGO_PKG_NAME");   // Crate name from Cargo.toml
+// env!(): ошибка компиляции, если переменной нет
+const VERSION: &str = env!("CARGO_PKG_VERSION"); // "0.1.0" из Cargo.toml
+const PKG_NAME: &str = env!("CARGO_PKG_NAME");   // Имя крейта из Cargo.toml
 
-// option_env!() — returns Option<&str>, doesn't panic if missing
+// option_env!(): возвращает Option<&str>, без ошибки при отсутствии
 const BUILD_SHA: Option<&str> = option_env!("GIT_SHA");
 const BUILD_TIME: Option<&str> = option_env!("BUILD_TIMESTAMP");
 
@@ -696,18 +698,18 @@ fn print_version() {
 }
 ```
 
-Cargo automatically sets many useful environment variables:
+Cargo сам задаёт много полезных переменных:
 
-| Variable | Value | Use case |
+| Переменная | Значение | Случай применения |
 |----------|-------|----------|
-| `CARGO_PKG_VERSION` | `"1.2.3"` | Version reporting |
-| `CARGO_PKG_NAME` | `"diag_tool"` | Binary identification |
-| `CARGO_PKG_AUTHORS` | From `Cargo.toml` | About/help text |
-| `CARGO_MANIFEST_DIR` | Absolute path to `Cargo.toml` | Locating test data files |
-| `OUT_DIR` | Build output directory | `build.rs` code generation target |
-| `TARGET` | Target triple | Platform-specific logic in `build.rs` |
+| `CARGO_PKG_VERSION` | `"1.2.3"` | Вывод версии |
+| `CARGO_PKG_NAME` | `"diag_tool"` | Идентификация файла |
+| `CARGO_PKG_AUTHORS` | Из `Cargo.toml` | Текст справки и сведений |
+| `CARGO_MANIFEST_DIR` | Абсолютный путь к `Cargo.toml` | Поиск тестовых данных |
+| `OUT_DIR` | Каталог результатов сборки | Цель генерации кода в `build.rs` |
+| `TARGET` | Тройка цели | Логика платформы в `build.rs` |
 
-You can set custom env vars from `build.rs`:
+Свои переменные окружения задают из `build.rs`:
 ```rust
 // build.rs
 fn main() {
@@ -716,13 +718,13 @@ fn main() {
 }
 ```
 
-### `cfg_attr`: Conditional Attributes
+### `cfg_attr`: условные атрибуты
 
-`cfg_attr` applies an attribute **only when** a condition is true. This is more
-targeted than `#[cfg()]`, which includes/excludes entire items:
+`cfg_attr` применяет атрибут **только когда** условие истинно. Это точнее, чем `#[cfg()]`,
+который включает или исключает элемент целиком:
 
 ```rust
-// Derive Serialize only when the "serde" feature is enabled:
+// Выводим Serialize, только если включена возможность "serde":
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[derive(Debug, Clone)]
 pub struct DiagResult {
@@ -730,77 +732,78 @@ pub struct DiagResult {
     pub passed: bool,
     pub message: String,
 }
-// Without "serde" feature: no serde dependency needed at all
-// With "serde" feature: DiagResult is serializable
+// Без возможности "serde" зависимость serde не нужна вообще
+// С возможностью "serde" DiagResult сериализуется
 
-// Conditional attribute for testing:
-#[cfg_attr(test, derive(PartialEq))]  // Only derive PartialEq in test builds
+// Условный атрибут для тестов:
+#[cfg_attr(test, derive(PartialEq))]  // PartialEq только в тестовых сборках
 pub struct LargeStruct { /* ... */ }
 
-// Platform-specific function attributes:
+// Атрибуты функции для конкретной платформы:
 #[cfg_attr(target_os = "linux", link_name = "ioctl")]
 #[cfg_attr(target_os = "freebsd", link_name = "__ioctl")]
 extern "C" fn platform_ioctl(fd: i32, request: u64) -> i32;
 ```
 
-| Pattern | What it does |
+| Приём | Что делает |
 |---------|-------------|
-| `#[cfg(feature = "x")]` | Include/exclude the entire item |
-| `#[cfg_attr(feature = "x", derive(Foo))]` | Add `derive(Foo)` only when feature "x" is on |
-| `#[cfg_attr(test, allow(unused))]` | Suppress warnings only in test builds |
-| `#[cfg_attr(doc, doc = "...")]` | Documentation visible only in `cargo doc` |
+| `#[cfg(feature = "x")]` | Включает или исключает элемент целиком |
+| `#[cfg_attr(feature = "x", derive(Foo))]` | Добавляет `derive(Foo)`, только когда включена возможность "x" |
+| `#[cfg_attr(test, allow(unused))]` | Убирает предупреждения только в тестовых сборках |
+| `#[cfg_attr(doc, doc = "...")]` | Документация видна только в `cargo doc` |
 
-### `cargo deny` and `cargo audit`: Supply-Chain Security
+### `cargo deny` и `cargo audit`: безопасность цепочки поставок
 
 ```bash
-# Install security audit tools
+# Устанавливаем инструменты аудита
 cargo install cargo-deny
 cargo install cargo-audit
 
-# Check for known vulnerabilities in dependencies
+# Ищем известные уязвимости в зависимостях
 cargo audit
 
-# Comprehensive checks: licenses, bans, advisories, sources
+# Полная проверка: лицензии, запреты, уведомления, источники
 cargo deny check
 ```
 
-Configure `cargo deny` with a `deny.toml` at the workspace root:
+Настройте `cargo deny` файлом `deny.toml` в корне рабочего пространства:
 
 ```toml
 # deny.toml
 [advisories]
-vulnerability = "deny"      # Fail on known vulnerabilities
-unmaintained = "warn"        # Warn on unmaintained crates
+vulnerability = "deny"      # Ошибка при известных уязвимостях
+unmaintained = "warn"        # Предупреждение о крейтах без поддержки
 
 [licenses]
 allow = ["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause"]
-deny = ["GPL-3.0"]          # Reject copyleft licenses
+deny = ["GPL-3.0"]          # Отклоняем copyleft-лицензии
 
 [bans]
-multiple-versions = "warn"  # Warn if multiple versions of same crate
+multiple-versions = "warn"  # Предупреждение о нескольких версиях одного крейта
 deny = [
-    { name = "openssl" },   # Force use of rustls instead
+    { name = "openssl" },   # Обязываем применять rustls
 ]
 
 [sources]
-allow-git = []              # No git dependencies in production
+allow-git = []              # В рабочем коде зависимостей из git нет
 ```
 
-| Tool | Purpose | When to run |
+| Инструмент | Назначение | Когда запускать |
 |------|---------|-------------|
-| `cargo audit` | Check for known CVEs in dependencies | CI pipeline, pre-release |
-| `cargo deny check` | Licenses, bans, advisories, sources | CI pipeline |
-| `cargo deny check licenses` | License compliance only | Before open-sourcing |
-| `cargo deny check bans` | Prevent specific crates | Enforce architecture decisions |
+| `cargo audit` | Поиск известных уязвимостей в зависимостях | В CI и перед выпуском |
+| `cargo deny check` | Лицензии, запреты, уведомления, источники | В CI |
+| `cargo deny check licenses` | Только проверка лицензий | Перед открытием кода |
+| `cargo deny check bans` | Запрет конкретных крейтов | Для соблюдения архитектурных решений |
 
-### Doc Tests: Tests Inside Documentation
+### Doc-тесты: тесты внутри документации
 
-Rust doc comments (`///`) can contain code blocks that are **compiled and run as tests**:
+Комментарии документации Rust (`///`) могут содержать блоки кода, которые **компилируются
+и выполняются как тесты**:
 
 ```rust
-/// Parses a diagnostic fault code from a string.
+/// Разбирает код неисправности диагностики из строки.
 ///
-/// # Examples
+/// # Примеры
 ///
 /// ```
 /// use my_crate::parse_fc;
@@ -809,7 +812,7 @@ Rust doc comments (`///`) can contain code blocks that are **compiled and run as
 /// assert_eq!(fc, 12345);
 /// ```
 ///
-/// Invalid input returns an error:
+/// Некорректный вход даёт ошибку:
 ///
 /// ```
 /// use my_crate::parse_fc;
@@ -825,20 +828,20 @@ pub fn parse_fc(input: &str) -> Result<u32, ParseError> {
 ```
 
 ```bash
-cargo test --doc  # Run only doc tests
-cargo test        # Runs unit + integration + doc tests
+cargo test --doc  # Только doc-тесты
+cargo test        # Модульные, интеграционные и doc-тесты
 ```
 
-**Module-level documentation** uses `//!` at the top of a file:
+**Документация модуля** пишется через `//!` в начале файла:
 
 ```rust
-//! # Diagnostic Framework
+//! # Каркас диагностики
 //!
-//! This crate provides the core diagnostic execution engine.
-//! It supports running diagnostic tests, collecting results,
-//! and reporting to the BMC via IPMI.
+//! Крейт даёт движок выполнения диагностики.
+//! Он запускает диагностические тесты, собирает результаты
+//! и передаёт отчёт в BMC по IPMI.
 //!
-//! ## Quick Start
+//! ## Быстрый старт
 //!
 //! ```no_run
 //! use diag_framework::Framework;
@@ -848,46 +851,45 @@ cargo test        # Runs unit + integration + doc tests
 //! ```
 ```
 
-### Benchmarking with Criterion
+### Измерение быстродействия через Criterion
 
-> **Full coverage**: See the [Benchmarking with criterion](ch14-testing-and-benchmarking-patterns.md#benchmarking-with-criterion)
-> section in Chapter 13 (Testing and Benchmarking Patterns) for complete
-> `criterion` setup, API examples, and a comparison table vs `cargo bench`.
-> Below is a quick-reference for architecture-specific usage.
+> **Полное описание**: настройка `criterion`, примеры API и сравнение с `cargo bench`
+> даны в разделе [Измерение через criterion](ch14-testing-and-benchmarking-patterns.md#измерение-быстродействия-через-criterion)
+> главы 14. Ниже краткая справка по применению в архитектуре крейта.
 
-When benchmarking your crate's public API, place benchmarks in `benches/` and
-keep them focused on the hot path — typically parsers, serializers, or
-validation boundaries:
+Измеряя открытый API крейта, размещайте измерения в `benches/` и сосредотачивайте их
+на горячем пути: обычно это разборщики, сериализаторы и границы проверки:
 
 ```bash
-cargo bench                  # Run all benchmarks
-cargo bench -- parse_config  # Run specific benchmark
-# Results in target/criterion/ with HTML reports
+cargo bench                  # Все измерения
+cargo bench -- parse_config  # Отдельное измерение
+# Результаты в target/criterion/ с отчётами HTML
 ```
 
-> **Key Takeaways — Architecture & API Design**
-> - Accept the most general type (`impl Into`, `impl AsRef`, `Cow`); return the most specific
-> - Parse Don't Validate: use `TryFrom` to create types that are valid by construction
-> - `#[non_exhaustive]` on public enums prevents breaking changes when adding variants
-> - `#[must_use]` catches silent discards of important values
+> **Главное — архитектура и API**
+> - Принимайте самый общий тип (`impl Into`, `impl AsRef`, `Cow`), возвращайте самый конкретный
+> - Разбирай, не проверяй: `TryFrom` создаёт типы, корректные по построению
+> - `#[non_exhaustive]` на открытых перечислениях не даёт добавлению вариантов ломать зависимый код
+> - `#[must_use]` ловит молчаливый отброс важных значений
 
-> **See also:** [Ch 9 — Error Handling](ch10-error-handling-patterns.md) for error type design in public APIs. [Ch 13 — Testing](ch14-testing-and-benchmarking-patterns.md) for testing your crate's public API.
+> **См. также:** [глава 10 — обработка ошибок](ch10-error-handling-patterns.md) разбирает проектирование типов ошибок в открытом API. [Глава 14 — тестирование](ch14-testing-and-benchmarking-patterns.md) объясняет проверку открытого API крейта.
 
 ---
 
-### Exercise: Crate API Refactoring ★★ (~30 min)
+### Упражнение: перестройка API крейта ★★ (около 30 минут)
 
-Refactor the following "stringly-typed" API into one that uses `TryFrom`, newtypes, and builder pattern:
+Перестройте API на строках в API на `TryFrom`, newtype и построителе:
 
 ```rust,ignore
-// BEFORE: Easy to misuse
+// БЫЛО: легко ошибиться
 fn create_server(host: &str, port: &str, max_conn: &str) -> Server { ... }
 ```
 
-Design a `ServerConfig` with validated types `Host`, `Port` (1–65535), and `MaxConnections` (1–10000) that reject invalid values at parse time.
+Спроектируйте `ServerConfig` с проверенными типами `Host`, `Port` (1–65535) и
+`MaxConnections` (1–10000). Некорректные значения отклоняются при разборе.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 #[derive(Debug, Clone)]
@@ -947,7 +949,7 @@ fn main() {
     );
     println!("{config:?}");
 
-    // Invalid values caught at parse time:
+    // Некорректные значения отклоняются при разборе:
     assert!(Host::try_from("").is_err());
     assert!(Port::try_from(0).is_err());
     assert!(MaxConnections::try_from(99999).is_err());
@@ -957,4 +959,3 @@ fn main() {
 </details>
 
 ***
-

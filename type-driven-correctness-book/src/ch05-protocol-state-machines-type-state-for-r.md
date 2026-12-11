@@ -1,17 +1,17 @@
-# Protocol State Machines — Type-State for Real Hardware 🔴
+# Конечные автоматы протоколов: типовое состояние для реального оборудования 🔴
 
-> **What you'll learn:** How type-state encoding makes protocol violations (wrong-order commands, use-after-close) into compile errors, applied to IPMI session lifecycles and PCIe link training.
+> **Что вы изучите:** как кодирование типовым состоянием превращает нарушения протокола (команды не в том порядке, работа после закрытия) в ошибки компиляции. Приём показан на жизненном цикле сессии IPMI и обучении линии PCIe.
 >
-> **Cross-references:** [ch01](ch01-the-philosophy-why-types-beat-tests.md) (level 2 — state correctness), [ch04](ch04-capability-tokens-zero-cost-proof-of-aut.md) (tokens), [ch09](ch09-phantom-types-for-resource-tracking.md) (phantom types), [ch11](ch11-fourteen-tricks-from-the-trenches.md) (trick 4 — typestate builder, trick 8 — async type-state)
+> **Связанные главы:** [глава 1](ch01-the-philosophy-why-types-beat-tests.md) об уровне 2, корректности состояний, [глава 4](ch04-capability-tokens-zero-cost-proof-of-aut.md) о токенах, [глава 9](ch09-phantom-types-for-resource-tracking.md) о фантомных типах, [глава 11](ch11-fourteen-tricks-from-the-trenches.md) о приёме 4, сборщике с типовым состоянием, и приёме 8, асинхронном типовом состоянии
 
-## The Problem: Protocol Violations
+## Проблема: нарушения протокола
 
-Hardware protocols have **strict state machines**. An IPMI session has states:
-Unauthenticated → Authenticated → Active → Closed. PCIe link training goes through
-Detect → Polling → Configuration → L0. Sending a command in the wrong state
-corrupts the session or hangs the bus.
+У протоколов оборудования **строгие конечные автоматы**. Сессия IPMI проходит состояния:
+не аутентифицирована, аутентифицирована, активна, закрыта. Обучение линии PCIe идёт
+по шагам: обнаружение, опрос, конфигурация, L0. Команда не в том состоянии портит
+сессию или подвешивает шину.
 
-**IPMI session state machine:**
+**Конечный автомат сессии IPMI:**
 
 ```mermaid
 stateDiagram-v2
@@ -22,27 +22,27 @@ stateDiagram-v2
     Active --> Closed : close()
     Closed --> [*]
 
-    note right of Active : send_command() only exists here
-    note right of Idle : send_command() → compile error
+    note right of Active : send_command() есть только здесь
+    note right of Idle : send_command() даёт ошибку компиляции
 ```
 
-**PCIe Link Training State Machine (LTSSM):**
+**Конечный автомат обучения линии PCIe (LTSSM):**
 
 ```mermaid
 stateDiagram-v2
     [*] --> Detect
-    Detect --> Polling : receiver detected
-    Polling --> Configuration : bit lock + symbol lock
-    Configuration --> L0 : link number + lane assigned
+    Detect --> Polling : приёмник обнаружен
+    Polling --> Configuration : битовая и символьная синхронизация
+    Configuration --> L0 : назначены номер линии и полоса
     L0 --> L0 : send_tlp() / receive_tlp()
-    L0 --> Recovery : error threshold
-    Recovery --> L0 : retrained
-    Recovery --> Detect : retraining failed
+    L0 --> Recovery : порог ошибок
+    Recovery --> L0 : линия переобучена
+    Recovery --> Detect : переобучение не удалось
 
-    note right of L0 : TLP transmit only in L0
+    note right of L0 : передача TLP только в L0
 ```
 
-In C/C++, state is tracked with an enum and runtime checks:
+В C и C++ состояние хранят в перечислении и проверяют при работе:
 
 ```c
 typedef enum { IDLE, AUTHENTICATED, ACTIVE, CLOSED } session_state_t;
@@ -54,40 +54,40 @@ typedef struct {
 } ipmi_session_t;
 
 int ipmi_send_command(ipmi_session_t *s, uint8_t cmd, uint8_t *data, int len) {
-    if (s->state != ACTIVE) {        // runtime check — easy to forget
+    if (s->state != ACTIVE) {        // проверка при работе: легко забыть
         return -EINVAL;
     }
-    // ... send command ...
+    // ... отправляем команду ...
     return 0;
 }
 ```
 
-## Type-State Pattern
+## Приём типового состояния
 
-With type-state, each protocol state is a **distinct type**. Transitions are methods
-that consume one state and return another. The compiler prevents calling methods in
-the wrong state because **those methods don't exist on that type**.
+При типовом состоянии каждое состояние протокола — **отдельный тип**. Переходы —
+методы, которые расходуют одно состояние и возвращают другое. Компилятор не даёт
+вызвать метод не в том состоянии, потому что **у этого типа таких методов нет**.
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// States — zero-sized marker types
+// Состояния: типы-маркеры нулевого размера
 pub struct Idle;
-## Case Study: IPMI Session Lifecycle
+## Разбор: жизненный цикл сессии IPMI
 
 pub struct Authenticated;
 pub struct Active;
 pub struct Closed;
 
-/// IPMI session parameterised by its current state.
-/// The state exists ONLY in the type system (PhantomData is zero-sized).
+/// Сессия IPMI, параметризованная текущим состоянием.
+/// Состояние существует ТОЛЬКО в системе типов: PhantomData нулевого размера.
 pub struct IpmiSession<State> {
-    transport: String,     // e.g., "192.168.1.100"
+    transport: String,     // например, "192.168.1.100"
     session_id: Option<u32>,
     _state: PhantomData<State>,
 }
 
-// Transition: Idle → Authenticated
+// Переход: Idle → Authenticated
 impl IpmiSession<Idle> {
     pub fn new(host: &str) -> Self {
         IpmiSession {
@@ -98,7 +98,7 @@ impl IpmiSession<Idle> {
     }
 
     pub fn authenticate(
-        self,              // ← consumes Idle session
+        self,              // ← расходует сессию Idle
         user: &str,
         pass: &str,
     ) -> Result<IpmiSession<Authenticated>, String> {
@@ -111,10 +111,10 @@ impl IpmiSession<Idle> {
     }
 }
 
-// Transition: Authenticated → Active
+// Переход: Authenticated → Active
 impl IpmiSession<Authenticated> {
     pub fn activate(self) -> Result<IpmiSession<Active>, String> {
-        // session_id is guaranteed Some by the type-state transition path.
+        // Путь переходов гарантирует, что session_id равен Some.
         println!("Activating session {}", self.session_id.unwrap());
         Ok(IpmiSession {
             transport: self.transport,
@@ -124,16 +124,16 @@ impl IpmiSession<Authenticated> {
     }
 }
 
-// Operations available ONLY in Active state
+// Операции только в состоянии Active
 impl IpmiSession<Active> {
     pub fn send_command(&mut self, netfn: u8, cmd: u8, data: &[u8]) -> Vec<u8> {
-        // session_id is guaranteed Some in Active state.
+        // В состоянии Active session_id гарантированно равен Some.
         println!("Sending cmd 0x{cmd:02X} on session {}", self.session_id.unwrap());
-        vec![0x00] // stub: completion code OK
+        vec![0x00] // заглушка: код завершения в норме
     }
 
     pub fn close(self) -> IpmiSession<Closed> {
-        // session_id is guaranteed Some in Active state.
+        // В состоянии Active session_id гарантированно равен Some.
         println!("Closing session {}", self.session_id.unwrap());
         IpmiSession {
             transport: self.transport,
@@ -147,50 +147,50 @@ fn ipmi_workflow() -> Result<(), String> {
     let session = IpmiSession::new("192.168.1.100");
 
     // session.send_command(0x04, 0x2D, &[]);
-    //  ^^^^^^ ERROR: no method `send_command` on IpmiSession<Idle> ❌
+    //  ^^^^^^ ОШИБКА: у IpmiSession<Idle> нет метода send_command ❌
 
     let session = session.authenticate("admin", "password")?;
 
     // session.send_command(0x04, 0x2D, &[]);
-    //  ^^^^^^ ERROR: no method `send_command` on IpmiSession<Authenticated> ❌
+    //  ^^^^^^ ОШИБКА: у IpmiSession<Authenticated> нет метода send_command ❌
 
     let mut session = session.activate()?;
 
-    // ✅ NOW send_command exists:
+    // ✅ Теперь send_command существует:
     let response = session.send_command(0x04, 0x2D, &[1]);
 
     let _closed = session.close();
 
     // _closed.send_command(0x04, 0x2D, &[]);
-    //  ^^^^^^ ERROR: no method `send_command` on IpmiSession<Closed> ❌
+    //  ^^^^^^ ОШИБКА: у IpmiSession<Closed> нет метода send_command ❌
 
     Ok(())
 }
 ```
 
-**No runtime state checks anywhere.** The compiler enforces:
-- Authentication before activation
-- Activation before sending commands
-- No commands after close
+**Проверок состояния при работе нет нигде.** Компилятор обеспечивает:
+- аутентификацию до активации;
+- активацию до отправки команд;
+- запрет команд после закрытия.
 
-## PCIe Link Training State Machine
+## Конечный автомат обучения линии PCIe
 
-PCIe link training is a multi-phase protocol defined in the PCIe specification.
-Type-state prevents sending data before the link is ready:
+Обучение линии PCIe — многофазный протокол из спецификации PCIe. Типовое состояние
+не даёт передавать данные раньше готовности линии:
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// PCIe LTSSM states (simplified)
+// Состояния LTSSM PCIe: упрощённо
 pub struct Detect;
 pub struct Polling;
 pub struct Configuration;
-pub struct L0;         // fully operational
+pub struct L0;         // полностью рабочее
 pub struct Recovery;
 
 pub struct PcieLink<State> {
     slot: u32,
-    width: u8,          // negotiated width (x1, x4, x8, x16)
+    width: u8,          // согласованная ширина: x1, x4, x8, x16
     speed: u8,          // Gen1=1, Gen2=2, Gen3=3, Gen4=4, Gen5=5
     _state: PhantomData<State>,
 }
@@ -233,13 +233,13 @@ impl PcieLink<Configuration> {
 }
 
 impl PcieLink<L0> {
-    /// Send a TLP — only possible when the link is fully trained (L0).
+    /// Отправляет TLP: возможно только при полностью обученной линии, в L0.
     pub fn send_tlp(&mut self, tlp: &[u8]) -> Vec<u8> {
         println!("Slot {}: sending {} byte TLP", self.slot, tlp.len());
-        vec![0x00] // stub
+        vec![0x00] // заглушка
     }
 
-    /// Enter recovery — returns to Recovery state.
+    /// Переводит линию в восстановление.
     pub fn enter_recovery(self) -> PcieLink<Recovery> {
         PcieLink {
             slot: self.slot, width: self.width, speed: self.speed,
@@ -265,29 +265,29 @@ impl PcieLink<Recovery> {
 fn pcie_workflow() -> Result<(), String> {
     let link = PcieLink::new(0);
 
-    // link.send_tlp(&[0x01]);  // ❌ no method `send_tlp` on PcieLink<Detect>
+    // link.send_tlp(&[0x01]);  // ❌ у PcieLink<Detect> нет метода send_tlp
 
     let link = link.detect_receiver()?;
     let link = link.poll_compliance()?;
     let mut link = link.negotiate(16, 5)?; // x16 Gen5
 
-    // ✅ NOW we can send TLPs:
+    // ✅ Теперь TLP можно отправлять:
     let _resp = link.send_tlp(&[0x00, 0x01, 0x02]);
     println!("Link: {}", link.link_info());
 
-    // Recovery and retrain:
+    // Восстановление и переобучение:
     let recovery = link.enter_recovery();
-    let mut link = recovery.retrain(4)?;  // downgrade to Gen4
+    let mut link = recovery.retrain(4)?;  // понижение до Gen4
     let _resp = link.send_tlp(&[0x03]);
 
     Ok(())
 }
 ```
 
-## Combining Type-State with Capability Tokens
+## Сочетание с токенами полномочий
 
-Type-state and capability tokens compose naturally. A diagnostic that requires
-an active IPMI session AND admin privileges:
+Типовое состояние и токены полномочий складываются естественно. Диагностика, которой нужна
+и активная сессия IPMI, и права администратора:
 
 ```rust,ignore
 # use std::marker::PhantomData;
@@ -298,35 +298,35 @@ an active IPMI session AND admin privileges:
 #     pub fn send_command(&mut self, _nf: u8, _cmd: u8, _d: &[u8]) -> Vec<u8> { vec![] }
 # }
 
-/// Run a firmware update — requires:
-/// 1. Active IPMI session (type-state)
-/// 2. Admin privileges (capability token)
+/// Запуск обновления прошивки. Нужны:
+/// 1. Активная сессия IPMI: типовое состояние
+/// 2. Права администратора: токен полномочий
 pub fn firmware_update(
-    session: &mut IpmiSession<Active>,   // proves session is active
-    _admin: &AdminToken,                 // proves caller is admin
+    session: &mut IpmiSession<Active>,   // доказывает, что сессия активна
+    _admin: &AdminToken,                 // доказывает, что вызывающий администратор
     image: &[u8],
 ) -> Result<(), String> {
-    // No runtime checks needed — the signature IS the check
+    // Проверки при работе не нужны: сигнатура И ЕСТЬ проверка
     session.send_command(0x2C, 0x01, image);
     Ok(())
 }
 ```
 
-The caller must:
-1. Create a session (`Idle`)
-2. Authenticate it (`Authenticated`)
-3. Activate it (`Active`)
-4. Obtain an `AdminToken`
-5. Then and only then call `firmware_update()`
+Вызывающий должен:
+1. Создать сессию в состоянии `Idle`
+2. Пройти аутентификацию, получив `Authenticated`
+3. Активировать, получив `Active`
+4. Получить `AdminToken`
+5. И только после этого вызвать `firmware_update()`
 
-All enforced at compile time, zero runtime cost.
+Всё проверяется при компиляции, без затрат при работе.
 
-## Beat 3: Firmware Update — Multi-Phase FSM with Composition
+## Такт 3: обновление прошивки, многофазный автомат с композицией
 
-A firmware update lifecycle has more states than a session and composition with
-both capability tokens AND single-use types (ch03). This is the most complex
-type-state example in the book — if you're comfortable with it, you've mastered
-the pattern.
+У жизненного цикла обновления прошивки больше состояний, чем у сессии, и он
+складывается и с токенами полномочий, и с одноразовыми типами из главы 3.
+Это самый сложный пример типового состояния в книге: если вы разобрались с ним,
+приём освоен.
 
 ```mermaid
 stateDiagram-v2
@@ -336,18 +336,18 @@ stateDiagram-v2
     Uploading --> Idle : abort()
     Verifying --> Verified : verify_ok()
     Verifying --> Idle : verify_fail()
-    Verified --> Applying : apply(single-use VerifiedImage token)
+    Verified --> Applying : apply(одноразовый токен VerifiedImage)
     Applying --> WaitingReboot : apply_complete()
     WaitingReboot --> [*] : reboot()
 
-    note right of Verified : VerifiedImage token consumed by apply()
-    note right of Uploading : abort() returns to Idle (safe)
+    note right of Verified : токен VerifiedImage расходуется в apply()
+    note right of Uploading : abort() безопасно возвращает в Idle
 ```
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// ── States ──
+// ── Состояния ──
 pub struct Idle;
 pub struct Uploading;
 pub struct Verifying;
@@ -355,13 +355,13 @@ pub struct Verified;
 pub struct Applying;
 pub struct WaitingReboot;
 
-// ── Single-use proof that image passed verification (ch03) ──
+// ── Одноразовое доказательство проверки образа, глава 3 ──
 pub struct VerifiedImage {
     _private: (),
     pub digest: [u8; 32],
 }
 
-// ── Capability token: only admins can initiate (ch04) ──
+// ── Токен полномочий: начать может только администратор, глава 4 ──
 pub struct FirmwareAdminToken { _private: () }
 
 pub struct FwUpdate<S> {
@@ -374,7 +374,7 @@ impl FwUpdate<Idle> {
         FwUpdate { version: String::new(), _state: PhantomData }
     }
 
-    /// Begin upload — requires admin privilege.
+    /// Начинает загрузку: нужны права администратора.
     pub fn begin_upload(
         self,
         _admin: &FirmwareAdminToken,
@@ -391,7 +391,7 @@ impl FwUpdate<Uploading> {
         FwUpdate { version: self.version, _state: PhantomData }
     }
 
-    /// Abort returns to Idle — safe at any point during upload.
+    /// Прерывание возвращает в Idle: безопасно на любом шаге загрузки.
     pub fn abort(self) -> FwUpdate<Idle> {
         println!("Upload aborted.");
         FwUpdate { version: String::new(), _state: PhantomData }
@@ -399,7 +399,7 @@ impl FwUpdate<Uploading> {
 }
 
 impl FwUpdate<Verifying> {
-    /// On success, produces a single-use VerifiedImage token.
+    /// При успехе порождает одноразовый токен VerifiedImage.
     pub fn verify_ok(self, digest: [u8; 32]) -> (FwUpdate<Verified>, VerifiedImage) {
         println!("Verification passed for v{}", self.version);
         (
@@ -415,10 +415,10 @@ impl FwUpdate<Verifying> {
 }
 
 impl FwUpdate<Verified> {
-    /// Apply CONSUMES the VerifiedImage token — can't apply twice.
+    /// Применение РАСХОДУЕТ токен VerifiedImage: применить дважды нельзя.
     pub fn apply(self, proof: VerifiedImage) -> FwUpdate<Applying> {
         println!("Applying v{} (digest: {:02x?})", self.version, &proof.digest[..4]);
-        // proof is moved — can't be reused
+        // proof перемещён: повторно применить нельзя
         FwUpdate { version: self.version, _state: PhantomData }
     }
 }
@@ -436,57 +436,59 @@ impl FwUpdate<WaitingReboot> {
     }
 }
 
-// ── Usage ──
+// ── Применение ──
 
 fn firmware_workflow() {
     let fw = FwUpdate::new();
 
-    // fw.finish_upload();  // ❌ no method `finish_upload` on FwUpdate<Idle>
+    // fw.finish_upload();  // ❌ у FwUpdate<Idle> нет метода finish_upload
 
-    let admin = FirmwareAdminToken { _private: () }; // from auth system
+    let admin = FirmwareAdminToken { _private: () }; // из системы аутентификации
     let fw = fw.begin_upload(&admin, "2.10.1");
     let fw = fw.finish_upload();
 
-    let digest = [0xAB; 32]; // computed during verification
+    let digest = [0xAB; 32]; // вычислен при проверке
     let (fw, token) = fw.verify_ok(digest);
 
     let fw = fw.apply(token);
-    // fw.apply(token);  // ❌ use of moved value: `token`
+    // fw.apply(token);  // ❌ применение перемещённого значения: `token`
 
     let fw = fw.apply_complete();
     fw.reboot();
 }
 ```
 
-**What the three beats illustrate together:**
+**Что показывают три такта вместе:**
 
-| Beat | Protocol | States | Composition |
+| Такт | Протокол | Состояний | Композиция |
 |:----:|----------|:------:|-------------|
-| 1 | IPMI session | 4 | Pure type-state |
-| 2 | PCIe LTSSM | 5 | Type-state + recovery branch |
-| 3 | Firmware update | 6 | Type-state + capability tokens (ch04) + single-use proof (ch03) |
+| 1 | Сессия IPMI | 4 | Чистое типовое состояние |
+| 2 | LTSSM PCIe | 5 | Типовое состояние и ветвь восстановления |
+| 3 | Обновление прошивки | 6 | Типовое состояние, токены полномочий из главы 4 и одноразовое доказательство из главы 3 |
 
-Each beat adds a layer of complexity. By beat 3, the compiler enforces state
-ordering, admin privilege, AND one-time application — three bug classes
-eliminated in a single FSM.
+Каждый такт добавляет слой сложности. К третьему такту компилятор обеспечивает
+порядок состояний, права администратора И однократное применение: три класса ошибок
+устранены в одном автомате.
 
-### When to Use Type-State
+### Когда нужно типовое состояние
 
-| Protocol | Type-State worthwhile? |
+| Протокол | Типовое состояние оправдано? |
 |----------|:------:|
-| IPMI session lifecycle | ✅ Yes — authenticate → activate → command → close |
-| PCIe link training | ✅ Yes — detect → poll → configure → L0 |
-| TLS handshake | ✅ Yes — ClientHello → ServerHello → Finished |
-| USB enumeration | ✅ Yes — Attached → Powered → Default → Addressed → Configured |
-| Simple request/response | ⚠️ Probably not — only 2 states |
-| Fire-and-forget messages | ❌ No — no state to track |
+| Жизненный цикл сессии IPMI | ✅ Да: аутентификация, активация, команда, закрытие |
+| Обучение линии PCIe | ✅ Да: обнаружение, опрос, конфигурация, L0 |
+| Рукопожатие TLS | ✅ Да: ClientHello, ServerHello, Finished |
+| Перечисление USB | ✅ Да: подключено, запитано, по умолчанию, адресовано, сконфигурировано |
+| Простой запрос и ответ | ⚠️ Скорее нет: всего два состояния |
+| Сообщения без ответа | ❌ Нет: состояние отслеживать нечего |
 
-## Exercise: USB Device Enumeration Type-State
+## Упражнение: типовое состояние перечисления устройств USB
 
-Model a USB device that must go through: `Attached` → `Powered` → `Default` → `Addressed` → `Configured`. Each transition should consume the previous state and produce the next. `send_data()` should only be available in `Configured`.
+Смоделируйте устройство USB, проходящее шаги: `Attached` → `Powered` → `Default`
+→ `Addressed` → `Configured`. Каждый переход расходует предыдущее состояние
+и порождает следующее. Метод `send_data()` должен быть доступен только в `Configured`.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust,ignore
 use std::marker::PhantomData;
@@ -531,21 +533,20 @@ impl UsbDevice<Addressed> {
 
 impl UsbDevice<Configured> {
     pub fn send_data(&self, _data: &[u8]) {
-        // Only available in Configured state
+        // Доступно только в состоянии Configured
     }
 }
 ```
 
 </details>
 
-## Key Takeaways
+## Главное
 
-1. **Type-state makes wrong-order calls impossible** — methods only exist on the state where they're valid.
-2. **Each transition consumes `self`** — you can't hold onto an old state after transitioning.
-3. **Combine with capability tokens** — `firmware_update()` requires *both* `Session<Active>` and `AdminToken`.
-4. **Three beats, increasing complexity** — IPMI (pure FSM), PCIe LTSSM (recovery branches), and firmware update (FSM + tokens + single-use proofs) show the pattern scales from simple to richly composed.
-5. **Don't over-apply** — two-state request/response protocols are simpler without type-state.
-6. **The pattern extends to full Redfish workflows** — ch17 applies type-state to Redfish session lifecycles, and ch18 uses builder type-state for response construction.
+1. **Типовое состояние делает вызовы не в том порядке невозможными**: методы есть только в том состоянии, где они допустимы.
+2. **Каждый переход расходует `self`**: сохранить старое состояние после перехода нельзя.
+3. **Сочетайте с токенами полномочий**: `firmware_update()` требует И `Session<Active>`, И `AdminToken`.
+4. **Три такта нарастающей сложности**: сессия IPMI даёт чистый автомат, LTSSM PCIe добавляет ветвь восстановления, обновление прошивки складывает автомат, токены и одноразовые доказательства.
+5. **Не применяйте без нужды**: у протоколов запроса и ответа с двумя состояниями типовое состояние только усложняет код.
+6. **Приём расширяется на весь Redfish**: глава 17 применяет типовое состояние к жизненному циклу сессии Redfish, глава 18 — к сборке ответов.
 
 ---
-

@@ -1,52 +1,52 @@
-## Iterator Power Tools Reference
+## Справочник по мощным средствам итераторов
 
-> **What you'll learn:** Advanced iterator combinators beyond `filter`/`map`/`collect` — `enumerate`, `zip`, `chain`, `flat_map`, `scan`, `windows`, and `chunks`. Essential for replacing C-style indexed `for` loops with safe, expressive Rust iterators.
+> **Что вы изучите:** продвинутые комбинаторы итераторов сверх `filter`, `map` и `collect`: `enumerate`, `zip`, `chain`, `flat_map`, `scan`, `windows` и `chunks`. Нужны, чтобы заменить циклы C с ручными индексами на безопасные и выразительные итераторы Rust.
 
-The basic `filter`/`map`/`collect` chain covers many cases, but Rust's iterator library
-is far richer. This section covers the tools you'll reach for daily — especially when
-translating C loops that manually track indices, accumulate results, or process
-data in fixed-size chunks.
+Базовая цепочка `filter`, `map` и `collect` покрывает много случаев, но библиотека итераторов
+Rust гораздо богаче. В этом разделе средства, к которым обращаются ежедневно, особенно при
+переносе циклов C с ручным отслеживанием индексов, накоплением результатов и обработкой
+данных блоками фиксированного размера.
 
-### Quick Reference Table
+### Краткая справочная таблица
 
-| Method | C Equivalent | What it does | Returns |
+| Метод | Аналог в C | Что делает | Возвращает |
 |--------|-------------|-------------|---------|
-| `enumerate()` | `for (int i=0; ...)` | Pairs each element with its index | `(usize, T)` |
-| `zip(other)` | Parallel arrays with same index | Pairs elements from two iterators | `(A, B)` |
-| `chain(other)` | Process array1 then array2 | Concatenates two iterators | `T` |
-| `flat_map(f)` | Nested loops | Maps then flattens one level | `U` |
-| `windows(n)` | `for (int i=0; i<len-n+1; i++) &arr[i..i+n]` | Overlapping slices of size `n` | `&[T]` |
-| `chunks(n)` | Process `n` elements at a time | Non-overlapping slices of size `n` | `&[T]` |
-| `fold(init, f)` | `int acc = init; for (...) acc = f(acc, x);` | Reduce to single value | `Acc` |
-| `scan(init, f)` | Running accumulator with output | Like `fold` but yields intermediate results | `Option<B>` |
-| `take(n)` / `skip(n)` | Start loop at offset / limit | First `n` / skip first `n` elements | `T` |
-| `take_while(f)` / `skip_while(f)` | `while (pred) {...}` | Take/skip while predicate holds | `T` |
-| `peekable()` | Lookahead with `arr[i+1]` | Allows `.peek()` without consuming | `T` |
-| `step_by(n)` | `for (i=0; i<len; i+=n)` | Take every nth element | `T` |
-| `unzip()` | Split parallel arrays | Collect pairs into two collections | `(A, B)` |
-| `sum()` / `product()` | Accumulate sum/product | Reduce with `+` or `*` | `T` |
-| `min()` / `max()` | Find extremes | Return `Option<T>` | `Option<T>` |
-| `any(f)` / `all(f)` | `bool found = false; for (...) ...` | Short-circuit boolean search | `bool` |
-| `position(f)` | `for (i=0; ...) if (pred) return i;` | Index of first match | `Option<usize>` |
+| `enumerate()` | `for (int i=0; ...)` | Сопоставляет каждому элементу его индекс | `(usize, T)` |
+| `zip(other)` | Параллельные массивы с одним индексом | Соединяет элементы двух итераторов в пары | `(A, B)` |
+| `chain(other)` | Обработка массива1, затем массива2 | Соединяет два итератора | `T` |
+| `flat_map(f)` | Вложенные циклы | Преобразует и разворачивает на один уровень | `U` |
+| `windows(n)` | `for (int i=0; i<len-n+1; i++) &arr[i..i+n]` | Перекрывающиеся срезы размера `n` | `&[T]` |
+| `chunks(n)` | Обработка по `n` элементов | Неперекрывающиеся срезы размера `n` | `&[T]` |
+| `fold(init, f)` | `int acc = init; for (...) acc = f(acc, x);` | Сводит к одному значению | `Acc` |
+| `scan(init, f)` | Накопитель с выдачей | Как `fold`, но выдаёт промежуточные результаты | `Option<B>` |
+| `take(n)` и `skip(n)` | Начать цикл со смещения или ограничить | Первые `n` или пропуск первых `n` элементов | `T` |
+| `take_while(f)` и `skip_while(f)` | `while (pred) {...}` | Брать или пропускать, пока условие истинно | `T` |
+| `peekable()` | Загляд вперёд через `arr[i+1]` | Позволяет `.peek()` без расхода элемента | `T` |
+| `step_by(n)` | `for (i=0; i<len; i+=n)` | Берёт каждый `n`-й элемент | `T` |
+| `unzip()` | Разделение параллельных массивов | Раскладывает пары в две коллекции | `(A, B)` |
+| `sum()` и `product()` | Накопление суммы или произведения | Сводит через `+` или `*` | `T` |
+| `min()` и `max()` | Поиск крайних значений | Возвращает `Option<T>` | `Option<T>` |
+| `any(f)` и `all(f)` | `bool found = false; for (...) ...` | Логический поиск с обрывом | `bool` |
+| `position(f)` | `for (i=0; ...) if (pred) return i;` | Индекс первого совпадения | `Option<usize>` |
 
-### `enumerate` — Index + Value (replaces C index loops)
+### `enumerate`: индекс и значение вместо цикла с индексом
 
 ```rust
 fn main() {
     let sensors = ["GPU_TEMP", "CPU_TEMP", "FAN_RPM", "PSU_WATT"];
 
-    // C style: for (int i = 0; i < 4; i++) printf("[%d] %s\n", i, sensors[i]);
+    // В стиле C: for (int i = 0; i < 4; i++) printf("[%d] %s\n", i, sensors[i]);
     for (i, name) in sensors.iter().enumerate() {
         println!("[{i}] {name}");
     }
 
-    // Find the index of a specific sensor
+    // Индекс конкретного датчика
     let gpu_idx = sensors.iter().position(|&s| s == "GPU_TEMP");
     println!("GPU sensor at index: {gpu_idx:?}");  // Some(0)
 }
 ```
 
-### `zip` — Parallel Iteration (replaces parallel array loops)
+### `zip`: параллельный перебор вместо циклов по параллельным массивам
 
 ```rust
 fn main() {
@@ -54,7 +54,7 @@ fn main() {
     let statuses = [true, false, true];
     let durations_ms = [1200, 850, 3400];
 
-    // C: for (int i=0; i<3; i++) printf("%s: %s (%d ms)\n", names[i], ...);
+    // В C: for (int i=0; i<3; i++) printf("%s: %s (%d ms)\n", names[i], ...);
     for ((name, passed), ms) in names.iter().zip(&statuses).zip(&durations_ms) {
         let status = if *passed { "PASS" } else { "FAIL" };
         println!("{name}: {status} ({ms} ms)");
@@ -62,27 +62,27 @@ fn main() {
 }
 ```
 
-### `chain` — Concatenate Iterators
+### `chain`: соединение итераторов
 
 ```rust
 fn main() {
     let critical = vec!["ECC error", "Thermal shutdown"];
     let warnings = vec!["Link degraded", "Fan slow"];
 
-    // Process all events in priority order
+    // Обрабатываем все события по порядку важности
     let all_events: Vec<_> = critical.iter().chain(warnings.iter()).collect();
     println!("{all_events:?}");
     // ["ECC error", "Thermal shutdown", "Link degraded", "Fan slow"]
 }
 ```
 
-### `flat_map` — Flatten Nested Results
+### `flat_map`: разворачивание вложенных результатов
 
 ```rust
 fn main() {
     let lines = vec!["gpu:42:ok", "nic:99:fail", "cpu:7:ok"];
 
-    // Extract all numeric values from colon-separated lines
+    // Извлекаем все числа из строк с разделителем-двоеточием
     let numbers: Vec<u32> = lines.iter()
         .flat_map(|line| line.split(':'))
         .filter_map(|token| token.parse::<u32>().ok())
@@ -91,41 +91,41 @@ fn main() {
 }
 ```
 
-### `windows` and `chunks` — Sliding and Fixed-Size Groups
+### `windows` и `chunks`: скользящие и фиксированные группы
 
 ```rust
 fn main() {
     let temps = [65, 68, 72, 71, 75, 80, 78, 76];
 
-    // windows(3): overlapping groups of 3 (like a sliding average)
-    // C: for (int i = 0; i <= len-3; i++) avg(arr[i], arr[i+1], arr[i+2]);
+    // windows(3): перекрывающиеся группы по 3, как скользящее среднее
+    // В C: for (int i = 0; i <= len-3; i++) avg(arr[i], arr[i+1], arr[i+2]);
     let moving_avg: Vec<f64> = temps.windows(3)
         .map(|w| w.iter().sum::<i32>() as f64 / 3.0)
         .collect();
     println!("Moving avg: {moving_avg:.1?}");
 
-    // chunks(2): non-overlapping groups of 2
-    // C: for (int i = 0; i < len; i += 2) process(arr[i], arr[i+1]);
+    // chunks(2): неперекрывающиеся группы по 2
+    // В C: for (int i = 0; i < len; i += 2) process(arr[i], arr[i+1]);
     for pair in temps.chunks(2) {
         println!("Chunk: {pair:?}");
     }
 
-    // chunks_exact(2): same but panics if remainder exists
-    // Also: .remainder() gives leftover elements
+    // chunks_exact(2): то же, но паникует при наличии остатка
+    // Остаток доступен через .remainder()
 }
 ```
 
-### `fold` and `scan` — Accumulation
+### `fold` и `scan`: накопление
 
 ```rust
 fn main() {
     let values = [10, 20, 30, 40, 50];
 
-    // fold: single final result (like C's accumulator loop)
+    // fold: один итоговый результат, как цикл с накопителем в C
     let sum = values.iter().fold(0, |acc, &x| acc + x);
     println!("Sum: {sum}");  // 150
 
-    // Build a string with fold
+    // Собираем строку через fold
     let csv = values.iter()
         .fold(String::new(), |acc, x| {
             if acc.is_empty() { format!("{x}") }
@@ -133,7 +133,7 @@ fn main() {
         });
     println!("CSV: {csv}");  // "10,20,30,40,50"
 
-    // scan: like fold but yields intermediate results
+    // scan: как fold, но выдаёт промежуточные результаты
     let running_sum: Vec<i32> = values.iter()
         .scan(0, |state, &x| {
             *state += x;
@@ -144,17 +144,17 @@ fn main() {
 }
 ```
 
-### Exercise: Sensor Data Pipeline
+### Упражнение: конвейер данных датчиков
 
-Given raw sensor readings (one per line, format `"sensor_name:value:unit"`), write an
-iterator pipeline that:
-1. Parses each line into `(name, f64, unit)`
-2. Filters out readings below a threshold
-3. Groups by sensor name using `fold` into a `HashMap`
-4. Prints the average reading per sensor
+Даны сырые показания датчиков, по одному в строке, в формате `"sensor_name:value:unit"`.
+Напишите конвейер итераторов, который:
+1. Разбирает каждую строку в `(name, f64, unit)`
+2. Отбрасывает показания ниже порога
+3. Группирует по имени датчика через `fold` в `HashMap`
+4. Печатает среднее показание по каждому датчику
 
 ```rust
-// Starter code
+// Начальный код
 fn main() {
     let raw_data = vec![
         "gpu_temp:72.5:C",
@@ -166,11 +166,12 @@ fn main() {
         "fan_rpm:1150.0:RPM",
     ];
     let threshold = 70.0;
-    // TODO: Parse, filter values >= threshold, group by name, compute averages
+    // TODO: разберите строки, отбросьте значения ниже threshold,
+    // сгруппируйте по имени и посчитайте средние
 }
 ```
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 use std::collections::HashMap;
@@ -187,7 +188,7 @@ fn main() {
     ];
     let threshold = 70.0;
 
-    // Parse → filter → group → average
+    // Разбор, отбор, группировка, среднее
     let grouped = raw_data.iter()
         .filter_map(|line| {
             let parts: Vec<&str> = line.splitn(3, ':').collect();
@@ -209,7 +210,7 @@ fn main() {
         println!("{name}: avg={avg:.1} ({} readings)", values.len());
     }
 }
-// Output (order may vary):
+// Вывод, порядок может меняться:
 // gpu_temp: avg=75.6 (3 readings)
 // fan_rpm: avg=1175.0 (2 readings)
 ```
@@ -217,12 +218,10 @@ fn main() {
 </details>
 
 
-# Rust iterators
-- The ```Iterator``` trait is used to implement iteration over user-defined types (https://doc.rust-lang.org/std/iter/trait.IntoIterator.html)
-    - In the example, we'll implement an iterator for the Fibonacci sequence, which starts with 1, 1, 2, ... and the successor is the sum of the previous two numbers
-    - The ```associated type``` in the ```Iterator``` (```type Item = u32;```) defines the output type from our iterator (```u32```)
-    - The ```next()``` method simply contains the logic for implementing our iterator. In this case, all state information is available in the ```Fibonacci``` structure
-    - We could have implemented another trait called ```IntoIterator``` to implement the ```into_iter()``` method for more specialized iterators
+# Итераторы в Rust
+- Трейт ```Iterator``` применяют, чтобы реализовать перебор для своих типов, см. https://doc.rust-lang.org/std/iter/trait.IntoIterator.html
+    - В примере реализуем итератор для последовательности Фибоначчи. Она начинается с 1, 1, 2, ..., а каждое следующее число это сумма двух предыдущих
+    - ```Ассоциированный тип``` в ```Iterator```, то есть ```type Item = u32;```, задаёт тип, который выдаёт наш итератор, в примере ```u32```
+    - Метод ```next()``` содержит логику итератора. Здесь всё состояние хранится в структуре ```Fibonacci```
+    - Можно было реализовать и трейт ```IntoIterator```, чтобы получить метод ```into_iter()``` для более специализированных итераторов
     - https://play.rust-lang.org/?version=stable&mode=debug&edition=2021&gist=ab367dc2611e1b5a0bf98f1185b38f3f
-
-

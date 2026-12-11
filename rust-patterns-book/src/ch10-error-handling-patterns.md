@@ -1,18 +1,18 @@
-# 10. Error Handling Patterns 🟢
+# 10. Приёмы обработки ошибок 🟢
 
-> **What you'll learn:**
-> - When to use `thiserror` (libraries) vs `anyhow` (applications)
-> - Error conversion chains with `#[from]` and `.context()` wrappers
-> - How the `?` operator desugars and works in `main()`
-> - When to panic vs return errors, and `catch_unwind` for FFI boundaries
+> **Что вы изучите:**
+> - Когда применять `thiserror` (библиотеки) и `anyhow` (приложения)
+> - Цепочки преобразования ошибок через `#[from]` и обёртки `.context()`
+> - Как разворачивается оператор `?` и как он работает в `main()`
+> - Когда паниковать, когда возвращать ошибку и зачем `catch_unwind` на границах FFI
 
-## thiserror vs anyhow — Library vs Application
+## thiserror и anyhow: библиотека и приложение
 
-Rust error handling centers on the `Result<T, E>` type. Two crates dominate:
+Обработка ошибок в Rust строится на типе `Result<T, E>`. Здесь главные два крейта:
 
 ```rust,ignore
-// --- thiserror: For LIBRARIES ---
-// Generates Display, Error, and From impls via derive macros
+// --- thiserror: для БИБЛИОТЕК ---
+// Порождает реализации Display, Error и From через макросы derive
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -29,12 +29,12 @@ pub enum DatabaseError {
     #[error("record not found: table={table} id={id}")]
     NotFound { table: String, id: u64 },
 
-    #[error(transparent)] // Delegate Display to the inner error
-    Io(#[from] std::io::Error), // Auto-generates From<io::Error>
+    #[error(transparent)] // Display передаётся внутренней ошибке
+    Io(#[from] std::io::Error), // Сам создаёт From<io::Error>
 }
 
-// --- anyhow: For APPLICATIONS ---
-// Dynamic error type — great for top-level code where you just want errors to propagate
+// --- anyhow: для ПРИЛОЖЕНИЙ ---
+// Динамический тип ошибки: удобен на верхнем уровне, где нужно только передать ошибку
 use anyhow::{Context, Result, bail, ensure};
 
 fn read_config(path: &str) -> Result<Config> {
@@ -53,23 +53,23 @@ fn main() -> Result<()> {
     let config = read_config("server.toml")?;
 
     if config.name.is_empty() {
-        bail!("server name cannot be empty"); // Return Err immediately
+        bail!("server name cannot be empty"); // Сразу вернуть Err
     }
 
     Ok(())
 }
 ```
 
-**When to use which**:
+**Когда что применять**:
 
 | | `thiserror` | `anyhow` |
 |---|---|---|
-| **Use in** | Libraries, shared crates | Applications, binaries |
-| **Error types** | Concrete enums — callers can match | `anyhow::Error` — opaque |
-| **Effort** | Define your error enum | Just use `Result<T>` |
-| **Downcasting** | Not needed — pattern match | `error.downcast_ref::<MyError>()` |
+| **Где применять** | Библиотеки, общие крейты | Приложения, двоичные файлы |
+| **Типы ошибок** | Конкретные перечисления: вызывающий код сопоставляет | `anyhow::Error` без конкретного типа |
+| **Трудозатраты** | Нужно объявить перечисление ошибок | Достаточно `Result<T>` |
+| **Приведение типа** | Не нужно: работает сопоставление | `error.downcast_ref::<MyError>()` |
 
-### Error Conversion Chains (#[from])
+### Цепочки преобразования ошибок (#[from])
 
 ```rust,ignore
 use thiserror::Error;
@@ -86,7 +86,7 @@ enum AppError {
     Http(#[from] reqwest::Error),
 }
 
-// Now ? automatically converts:
+// Теперь ? преобразует автоматически:
 fn fetch_and_parse(url: &str) -> Result<Config, AppError> {
     let body = reqwest::blocking::get(url)?.text()?;  // reqwest::Error → AppError::Http
     let config: Config = serde_json::from_str(&body)?; // serde_json::Error → AppError::Json
@@ -94,9 +94,9 @@ fn fetch_and_parse(url: &str) -> Result<Config, AppError> {
 }
 ```
 
-### Context and Error Wrapping
+### Контекст и обёртки ошибок
 
-Add human-readable context to errors without losing the original:
+Добавляйте понятный человеку контекст, не теряя исходную ошибку:
 
 ```rust,ignore
 use anyhow::{Context, Result};
@@ -114,7 +114,7 @@ fn process_file(path: &str) -> Result<Data> {
     Ok(data)
 }
 
-// Error output:
+// Вывод ошибки:
 // Error: validation failed
 //
 // Caused by:
@@ -122,48 +122,48 @@ fn process_file(path: &str) -> Result<Data> {
 //    1: expected ',' at line 5 column 12
 ```
 
-### The ? Operator in Depth
+### Оператор ? подробно
 
-`?` is syntactic sugar for a `match` + `From` conversion + early return:
+`?` — синтаксический сахар для `match`, преобразования через `From` и раннего возврата:
 
 ```rust
-// This:
+// Этот код:
 let value = operation()?;
 
-// Desugars to:
+// Разворачивается в:
 let value = match operation() {
     Ok(v) => v,
     Err(e) => return Err(From::from(e)),
     //                  ^^^^^^^^^^^^^^
-    //                  Automatic conversion via From trait
+    //                  Автоматическое преобразование через трейт From
 };
 ```
 
-**`?` also works with `Option`** (in functions returning `Option`):
+**`?` работает и с `Option`** в функциях, возвращающих `Option`:
 
 ```rust
 fn find_user_email(users: &[User], name: &str) -> Option<String> {
-    let user = users.iter().find(|u| u.name == name)?; // Returns None if not found
-    let email = user.email.as_ref()?; // Returns None if email is None
+    let user = users.iter().find(|u| u.name == name)?; // Возврат None, если не найден
+    let email = user.email.as_ref()?; // Возврат None, если почты нет
     Some(email.to_uppercase())
 }
 ```
 
-### Panics, catch_unwind, and When to Abort
+### Паники, catch_unwind и когда прерывать работу
 
 ```rust
-// Panics: for BUGS, not expected errors
+// Паники: для ОШИБОК В КОДЕ, а не для ожидаемых ошибок
 fn get_element(data: &[i32], index: usize) -> &i32 {
-    // If this panics, it's a programming error (bug).
-    // Don't "handle" it — fix the caller.
+    // Паника здесь означает ошибку программиста.
+    // Не «обрабатывайте» её: исправьте вызывающий код.
     &data[index]
 }
 
-// catch_unwind: for boundaries (FFI, thread pools)
+// catch_unwind: для границ (FFI, пулы потоков)
 use std::panic;
 
 let result = panic::catch_unwind(|| {
-    // Run potentially panicking code safely
+    // Безопасно запускаем код, который может возбудить панику
     risky_operation()
 });
 
@@ -172,31 +172,31 @@ match result {
     Err(_) => eprintln!("Operation panicked — continuing safely"),
 }
 
-// When to use which:
-// - Result<T, E> → expected failures (file not found, network timeout)
-// - panic!()     → programming bugs (index out of bounds, invariant violated)
-// - process::abort() → unrecoverable state (security violation, corrupt data)
+// Когда что применять:
+// - Result<T, E> → ожидаемые отказы: файл не найден, таймаут сети
+// - panic!()     → ошибки программиста: выход за границы, нарушенный инвариант
+// - process::abort() → невосстановимое состояние: нарушение безопасности, повреждённые данные
 ```
 
-> **C++ comparison**: `Result<T, E>` replaces exceptions for expected errors.
-> `panic!()` is like `assert()` or `std::terminate()` — it's for bugs, not
-> control flow. Rust's `?` operator makes error propagation as ergonomic as
-> exceptions without the unpredictable control flow.
+> **Сравнение с C++**: `Result<T, E>` заменяет исключения для ожидаемых ошибок.
+> `panic!()` похож на `assert()` или `std::terminate()`: он для ошибок в коде, а не для
+> управления ходом выполнения. Оператор `?` делает передачу ошибок такой же удобной, как
+> исключения, но без непредсказуемого хода выполнения.
 
-> **Key Takeaways — Error Handling**
-> - Libraries: `thiserror` for structured error enums; applications: `anyhow` for ergonomic propagation
-> - `#[from]` auto-generates `From` impls; `.context()` adds human-readable wrappers
-> - `?` desugars to `From::from()` + early return; works in `main()` returning `Result`
+> **Главное — обработка ошибок**
+> - Библиотеки: `thiserror` для структурированных перечислений ошибок. Приложения: `anyhow` для удобной передачи ошибок
+> - `#[from]` сам создаёт реализации `From`. `.context()` добавляет понятные обёртки
+> - `?` разворачивается в `From::from()` и ранний возврат. Работает в `main()`, возвращающей `Result`
 
-> **See also:** [Ch 14 — API Design](ch15-crate-architecture-and-api-design.md) for "parse, don't validate" patterns. [Ch 11 — Serialization](ch11-serialization-zero-copy-and-binary-data.md) for serde error handling.
+> **См. также:** [глава 15 — проектирование API](ch15-crate-architecture-and-api-design.md) разбирает приём «разбирай, не проверяй». [Глава 11 — сериализация](ch11-serialization-zero-copy-and-binary-data.md) объясняет обработку ошибок serde.
 
 ```mermaid
 flowchart LR
     A["std::io::Error"] -->|"#[from]"| B["AppError::Io"]
     C["serde_json::Error"] -->|"#[from]"| D["AppError::Json"]
-    E["Custom validation"] -->|"manual"| F["AppError::Validation"]
+    E["Своя проверка"] -->|"вручную"| F["AppError::Validation"]
 
-    B --> G["? operator"]
+    B --> G["Оператор ?"]
     D --> G
     F --> G
     G --> H["Result&lt;T, AppError&gt;"]
@@ -213,12 +213,12 @@ flowchart LR
 
 ---
 
-### Exercise: Error Hierarchy with thiserror ★★ (~30 min)
+### Упражнение: иерархия ошибок через thiserror ★★ (около 30 минут)
 
-Design an error type hierarchy for a file-processing application that can fail during I/O, parsing (JSON and CSV), and validation. Use `thiserror` and demonstrate `?` propagation.
+Спроектируйте иерархию типов ошибок для приложения обработки файлов. Отказы возможны при вводе-выводе, разборе (JSON и CSV) и проверке данных. Примените `thiserror` и покажите передачу через `?`.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust,ignore
 use thiserror::Error;
@@ -239,7 +239,7 @@ pub enum AppError {
 }
 
 fn read_file(path: &str) -> Result<String, AppError> {
-    Ok(std::fs::read_to_string(path)?) // io::Error → AppError::Io via #[from]
+    Ok(std::fs::read_to_string(path)?) // io::Error → AppError::Io через #[from]
 }
 
 fn parse_json(content: &str) -> Result<serde_json::Value, AppError> {
@@ -282,4 +282,3 @@ fn main() {
 </details>
 
 ***
-

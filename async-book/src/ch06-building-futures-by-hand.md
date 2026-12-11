@@ -1,16 +1,16 @@
-# 6. Building Futures by Hand 🟡
+# 6. Фьючеры вручную 🟡
 
-> **What you'll learn:**
-> - Implementing a `TimerFuture` with thread-based waking
-> - Building a `Join` combinator: run two futures concurrently
-> - Building a `Select` combinator: race two futures
-> - How combinators compose — futures all the way down
+> **Что вы изучите:**
+> - Реализацию `TimerFuture` с пробуждением из потока
+> - Комбинатор `Join`: два фьючера одновременно
+> - Комбинатор `Select`: гонка двух фьючеров
+> - Как комбинаторы складываются: фьючеры на всех уровнях
 
-## A Simple Timer Future
+## Простой таймер
 
-Now let's build real, useful futures from scratch. This cements the theory from chapters 2-5.
+Теперь напишем настоящие полезные фьючеры с нуля. Это закрепит теорию из глав 2–5.
 
-### TimerFuture: A Complete Example
+### TimerFuture: полный пример
 
 ```rust
 use std::future::Future;
@@ -36,14 +36,14 @@ impl TimerFuture {
             waker: None,
         }));
 
-        // Spawn a thread that sets completed=true after the duration
+        // Запускаем поток, который ставит completed = true через заданное время
         let thread_shared_state = Arc::clone(&shared_state);
         thread::spawn(move || {
             thread::sleep(duration);
             let mut state = thread_shared_state.lock().unwrap();
             state.completed = true;
             if let Some(waker) = state.waker.take() {
-                waker.wake(); // Notify the executor
+                waker.wake(); // Уведомляем исполнитель
             }
         });
 
@@ -59,37 +59,37 @@ impl Future for TimerFuture {
         if state.completed {
             Poll::Ready(())
         } else {
-            // Store the waker so the timer thread can wake us
-            // IMPORTANT: Always update the waker — the executor may
-            // have changed it between polls
+            // Сохраняем Waker: поток таймера через него разбудит фьючер.
+            // ВАЖНО: всегда обновляйте Waker. Исполнитель мог заменить
+            // его между опросами.
             state.waker = Some(cx.waker().clone());
             Poll::Pending
         }
     }
 }
 
-// Usage:
+// Применение:
 // async fn example() {
 //     println!("Starting timer...");
 //     TimerFuture::new(Duration::from_secs(2)).await;
 //     println!("Timer done!");
 // }
 //
-// ⚠️ This spawns an OS thread per timer — fine for learning, but in
-// production use `tokio::time::sleep` which is backed by a shared
-// timer wheel and requires zero extra threads.
+// ⚠️ Каждый таймер создаёт поток ОС. Для обучения это допустимо.
+// В рабочем коде применяйте `tokio::time::sleep`: его обслуживает
+// общее колесо таймеров, дополнительные потоки не нужны.
 ```
 
-### Join: Running Two Futures Concurrently
+### Join: два фьючера одновременно
 
-`Join` polls two futures and completes when *both* finish. This is how `tokio::join!` works internally:
+`Join` опрашивает два фьючера и завершается, когда завершились *оба*. Так устроен `tokio::join!`:
 
 ```rust
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-/// Polls two futures concurrently, returns both results as a tuple
+/// Опрашивает два фьючера и возвращает оба результата кортежем
 pub struct Join<A, B>
 where
     A: Future,
@@ -102,13 +102,13 @@ where
 enum MaybeDone<F: Future> {
     Pending(F),
     Done(F::Output),
-    Taken, // Output has been taken
+    Taken, // Результат уже забран
 }
 
-// MaybeDone<F> stores F::Output, which the compiler can't prove
-// is Unpin even when F: Unpin. Since we only use Join with Unpin
-// futures and never pin-project into fields, implementing Unpin
-// by hand is safe and lets us call self.get_mut() in poll().
+// MaybeDone<F> хранит F::Output. Компилятор не может доказать Unpin
+// для F::Output, даже когда F: Unpin. Join применяют только с
+// Unpin-фьючерами и не проецируют закрепление в поля. Поэтому ручная
+// реализация Unpin безопасна и разрешает вызов self.get_mut() в poll().
 impl<A: Future + Unpin, B: Future + Unpin> Unpin for Join<A, B> {}
 
 impl<A, B> Join<A, B>
@@ -134,24 +134,24 @@ where
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let this = self.get_mut();
 
-        // Poll A if not done
+        // Опрашиваем A, если он не завершён
         if let MaybeDone::Pending(ref mut fut) = this.a {
             if let Poll::Ready(val) = Pin::new(fut).poll(cx) {
                 this.a = MaybeDone::Done(val);
             }
         }
 
-        // Poll B if not done
+        // Опрашиваем B, если он не завершён
         if let MaybeDone::Pending(ref mut fut) = this.b {
             if let Poll::Ready(val) = Pin::new(fut).poll(cx) {
                 this.b = MaybeDone::Done(val);
             }
         }
 
-        // Both done?
+        // Оба готовы?
         match (&this.a, &this.b) {
             (MaybeDone::Done(_), MaybeDone::Done(_)) => {
-                // Take both outputs
+                // Забираем оба результата
                 let a_val = match std::mem::replace(&mut this.a, MaybeDone::Taken) {
                     MaybeDone::Done(v) => v,
                     _ => unreachable!(),
@@ -162,31 +162,30 @@ where
                 };
                 Poll::Ready((a_val, b_val))
             }
-            _ => Poll::Pending, // At least one is still pending
+            _ => Poll::Pending, // Хотя бы один ещё не готов
         }
     }
 }
 
-// Usage (async blocks are !Unpin, so wrap them with Box::pin):
+// Применение: асинхронные блоки имеют !Unpin, поэтому их
+// оборачивают в Box::pin.
 // let (page1, page2) = Join::new(
 //     Box::pin(http_get("https://example.com/a")),
 //     Box::pin(http_get("https://example.com/b")),
 // ).await;
-// Both requests run concurrently!
+// Оба запроса выполняются одновременно.
 ```
 
-> **Key insight**: "Concurrent" here means *interleaved on the same thread*.
-> Join doesn't spawn threads — it polls both futures in the same `poll()` call.
-> This is cooperative concurrency, not parallelism.
+> **Главное:** «одновременно» здесь означает *поочерёдную работу в одном потоке*. `Join` не создаёт потоки. Он опрашивает оба фьючера в одном вызове `poll()`. Это кооперативная многозадачность, а не распараллеливание.
 
 ```mermaid
 graph LR
-    subgraph "Future Combinators"
+    subgraph "Комбинаторы фьючеров"
         direction TB
-        TIMER["TimerFuture<br/>Single future, wake after delay"]
-        JOIN["Join&lt;A, B&gt;<br/>Wait for BOTH"]
-        SELECT["Select&lt;A, B&gt;<br/>Wait for FIRST"]
-        RETRY["RetryFuture<br/>Re-create on failure"]
+        TIMER["TimerFuture<br/>Один фьючер, пробуждение по таймеру"]
+        JOIN["Join&lt;A, B&gt;<br/>Ждёт ОБА"]
+        SELECT["Select&lt;A, B&gt;<br/>Ждёт ПЕРВЫЙ"]
+        RETRY["RetryFuture<br/>Повтор при ошибке"]
     end
 
     TIMER --> JOIN
@@ -199,9 +198,9 @@ graph LR
     style RETRY fill:#fadbd8,stroke:#e74c3c,color:#000
 ```
 
-### Select: Racing Two Futures
+### Select: гонка двух фьючеров
 
-`Select` completes when *either* future finishes first (the other is dropped):
+`Select` завершается, когда завершился *любой* из фьючеров. Второй уничтожают:
 
 ```rust
 use std::future::Future;
@@ -213,7 +212,7 @@ pub enum Either<A, B> {
     Right(B),
 }
 
-/// Returns whichever future completes first; drops the other
+/// Возвращает первый завершившийся фьючер, второй уничтожает
 pub struct Select<A, B> {
     a: A,
     b: B,
@@ -233,12 +232,12 @@ where
     type Output = Either<A::Output, B::Output>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // Poll A first
+        // Сначала опрашиваем A
         if let Poll::Ready(val) = Pin::new(&mut self.a).poll(cx) {
             return Poll::Ready(Either::Left(val));
         }
 
-        // Then poll B
+        // Затем опрашиваем B
         if let Poll::Ready(val) = Pin::new(&mut self.b).poll(cx) {
             return Poll::Ready(Either::Right(val));
         }
@@ -247,25 +246,24 @@ where
     }
 }
 
-// Usage with timeout:
+// Применение с таймаутом:
 // match Select::new(http_get(url), TimerFuture::new(timeout)).await {
 //     Either::Left(response) => println!("Got response: {}", response),
 //     Either::Right(()) => println!("Request timed out!"),
 // }
 ```
 
-> **Fairness note**: Our `Select` always polls A first — if both are ready, A
-> always wins. Tokio's `select!` macro randomizes the poll order for fairness.
+> **О справедливости:** наш `Select` всегда опрашивает A первым. Если готовы оба фьючера, побеждает A. Макрос `select!` в tokio выбирает порядок опроса случайно, чтобы один фьючер не получал постоянное преимущество.
 
 <details>
-<summary><strong>🏋️ Exercise: Build a RetryFuture</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: постройте RetryFuture</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Build a `RetryFuture<F, Fut>` that takes a closure `F: Fn() -> Fut` and retries up to N times if the inner future returns `Err`. It should return the first `Ok` result or the last `Err`.
+**Задача:** постройте `RetryFuture<F, Fut>`. Он принимает замыкание `F: Fn() -> Fut` и повторяет попытку до N раз, если внутренний фьючер вернул `Err`. Результат — первый `Ok` или последний `Err`.
 
-*Hint*: You'll need states for "running attempt" and "all attempts exhausted."
+*Подсказка:* понадобятся состояния «попытка выполняется» и «попытки исчерпаны».
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::future::Future;
@@ -308,8 +306,9 @@ where
     type Output = Result<T, E>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // Pin<Box<Fut>> is always Unpin, so the struct is Unpin when F and E are.
-        // This lets us safely use get_mut() without any unsafe code.
+        // Pin<Box<Fut>> всегда Unpin. Поэтому структура Unpin, когда
+        // Unpin реализуют F и E. Это позволяет безопасно вызывать
+        // get_mut() без unsafe.
         loop {
             if let Some(ref mut fut) = self.current {
                 match fut.as_mut().poll(cx) {
@@ -319,7 +318,7 @@ where
                         if self.remaining > 0 {
                             self.remaining -= 1;
                             self.current = Some(Box::pin((self.factory)()));
-                            // Loop to poll the new future immediately
+                            // Сразу опрашиваем новый фьючер в следующей итерации
                         } else {
                             return Poll::Ready(Err(self.last_error.take().unwrap()));
                         }
@@ -333,25 +332,23 @@ where
     }
 }
 
-// Usage:
+// Применение:
 // let result = RetryFuture::new(3, || async {
 //     http_get("https://flaky-server.com/api").await
 // }).await;
 ```
 
-**Key takeaway**: The retry future is itself a state machine: it holds the current attempt and creates new inner futures on failure. Wrapping the inner future in `Pin<Box<Fut>>` removes the `Fut: Unpin` bound — since `Pin<Box<T>>` is always `Unpin`, the struct remains easy to work with while supporting any future type. This is how combinators compose — futures all the way down.
+**Главное:** фьючер повтора сам является конечным автоматом. Он хранит текущую попытку и создаёт новые внутренние фьючеры при ошибке. Обёртка `Pin<Box<Fut>>` снимает требование `Fut: Unpin`. `Pin<Box<T>>` всегда реализует `Unpin`, поэтому с такой структурой удобно работать, а внутренний фьючер может быть любым. Так комбинаторы и складываются: фьючеры на всех уровнях.
 
 </details>
 </details>
 
-> **Key Takeaways — Building Futures by Hand**
-> - A future needs three things: state, a `poll()` implementation, and a waker registration
-> - `Join` polls both sub-futures; `Select` returns whichever finishes first
-> - Combinators are themselves futures wrapping other futures — it's turtles all the way down
-> - Building futures by hand gives deep insight, but in production use `tokio::join!`/`select!`
+> **Главное — фьючеры вручную**
+> - Фьючеру нужны три вещи: состояние, реализация `poll()` и регистрация `Waker`
+> - `Join` опрашивает оба вложенных фьючера. `Select` возвращает первый завершившийся
+> - Комбинаторы сами являются фьючерами и оборачивают другие фьючеры. Цепочка уходит вниз без конца
+> - Ручная реализация даёт глубокое понимание. В рабочем коде применяйте `tokio::join!` и `select!`
 
-> **See also:** [Ch 2 — The Future Trait](ch02-the-future-trait.md) for the trait definition, [Ch 8 — Tokio Deep Dive](ch08-tokio-deep-dive.md) for production-grade equivalents
+> **См. также:** [глава 2 — трейт Future](ch02-the-future-trait.md) даёт определение трейта. [Глава 8 — tokio подробно](ch08-tokio-deep-dive.md) показывает готовые промышленные аналоги.
 
 ***
-
-

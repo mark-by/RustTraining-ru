@@ -1,32 +1,29 @@
-# Tricks from the Trenches 🟡
+# Приёмы из практики 🟡
 
-> **What you'll learn:**
-> - Battle-tested patterns that don't fit neatly into one chapter
-> - Common pitfalls and their fixes — from CI flake to binary bloat
-> - Quick-win techniques you can apply to any Rust project today
+> **Что вы изучите:**
+> - Проверенные приёмы, которые не помещаются в одну главу
+> - Частые ловушки и исправления: от нестабильного CI до лишнего объёма файла
+> - Быстрые улучшения для любого проекта Rust
 >
-> **Cross-references:** Every chapter in this book — these tricks cut across all topics
+> **Связанные главы:** все главы книги: приёмы затрагивают все темы
 
-This chapter collects engineering patterns that come up repeatedly in
-production Rust codebases. Each trick is self-contained — read them in
-any order.
+Глава собирает инженерные приёмы, которые постоянно встречаются в рабочем коде на Rust. Каждый приём самостоятелен: читайте в любом порядке.
 
 ---
 
-### 1. The `deny(warnings)` Trap
+### 1. Ловушка `deny(warnings)`
 
-**Problem**: `#![deny(warnings)]` in source code breaks builds when Clippy
-adds new lints — your code that compiled yesterday fails today.
+**Проблема:** атрибут `#![deny(warnings)]` в исходном коде ломает сборку, когда Clippy добавляет новые проверки. Код, который компилировался вчера, падает сегодня.
 
-**Fix**: Use `CARGO_ENCODED_RUSTFLAGS` in CI instead of a source-level attribute:
+**Исправление:** применяйте `CARGO_ENCODED_RUSTFLAGS` в CI вместо атрибута в коде:
 
 ```yaml
-# CI: treat warnings as errors without touching source
+# CI: предупреждения как ошибки без правки кода
 env:
   CARGO_ENCODED_RUSTFLAGS: "-Dwarnings"
 ```
 
-Or use `[workspace.lints]` for finer control:
+Или задайте точную настройку через `[workspace.lints]`:
 
 ```toml
 # Cargo.toml
@@ -38,93 +35,85 @@ all = { level = "deny", priority = -1 }
 pedantic = { level = "warn", priority = -1 }
 ```
 
-> See [Compile-Time Tools, Workspace Lints](ch08-compile-time-and-developer-tools.md) for the full pattern.
+> Полный приём см. в [инструментах времени компиляции](ch08-compile-time-and-developer-tools.md).
 
 ---
 
-### 2. Compile Once, Test Everywhere
+### 2. Соберите один раз, проверяйте везде
 
-**Problem**: `cargo test` recompiles when switching between `--lib`, `--doc`,
-and `--test` because they use different profiles.
+**Проблема:** `cargo test` пересобирает код при переключении между `--lib`, `--doc` и `--test`: профили разные.
 
-**Fix**: Use `cargo nextest` for unit/integration tests and run doc-tests
-separately:
+**Исправление:** применяйте `cargo nextest` для модульных и интеграционных тестов, а тесты документации запускайте отдельно:
 
 ```bash
-cargo nextest run --workspace        # Fast: parallel, cached
-cargo test --workspace --doc         # Doc-tests (nextest can't run these)
+cargo nextest run --workspace        # Быстро: параллельно, с кэшем
+cargo test --workspace --doc         # Тесты документации: nextest их не запускает
 ```
 
-> See [Compile-Time Tools](ch08-compile-time-and-developer-tools.md) for `cargo-nextest` setup.
+> Настройку `cargo-nextest` см. в [инструментах времени компиляции](ch08-compile-time-and-developer-tools.md).
 
 ---
 
-### 3. Feature Flag Hygiene
+### 3. Гигиена возможностей
 
-**Problem**: A library crate has `default = ["std"]` but nobody tests
-`--no-default-features`. One day an embedded user reports it doesn't compile.
+**Проблема:** у библиотеки есть `default = ["std"]`, но никто не проверяет `--no-default-features`. Однажды пользователь встраиваемой системы сообщает, что сборка не работает.
 
-**Fix**: Add `cargo-hack` to CI:
+**Исправление:** добавьте `cargo-hack` в CI:
 
 ```yaml
-- name: Feature matrix
+- name: Матрица возможностей
   run: |
     cargo hack check --each-feature --no-dev-deps
     cargo check --no-default-features
     cargo check --all-features
 ```
 
-> See [`no_std` and Feature Verification](ch09-no-std-and-feature-verification.md) for the full pattern.
+> Полный приём см. в главе [`no_std` и проверка возможностей](ch09-no-std-and-feature-verification.md).
 
 ---
 
-### 4. The Lock File Debate — Commit or Ignore?
+### 4. Спор о файле блокировки
 
-**Rule of thumb:**
+**Правило:**
 
-| Crate Type | Commit `Cargo.lock`? | Why |
+| Тип крейта | Фиксировать `Cargo.lock`? | Почему |
 |------------|---------------------|-----|
-| Binary / application | **Yes** | Reproducible builds |
-| Library | **No** (`.gitignore`) | Let downstream choose versions |
-| Workspace with both | **Yes** | Binary wins |
+| Двоичный файл или приложение | **Да** | Воспроизводимые сборки |
+| Библиотека | **Нет**, файл в `.gitignore` | Пусть версии выбирает потребитель |
+| Рабочее пространство с обоими | **Да** | Приоритет у двоичного файла |
 
-Add a CI check to ensure the lock file stays up-to-date:
+Добавьте в CI проверку актуальности файла блокировки:
 
 ```yaml
 - name: Check lock file
-  run: cargo update --locked  # Fails if Cargo.lock is stale
+  run: cargo update --locked  # Ошибка, если Cargo.lock устарел
 ```
 
 ---
 
-### 5. Debug Builds with Optimized Dependencies
+### 5. Сборка разработки с оптимизированными зависимостями
 
-**Problem**: Debug builds are painfully slow because dependencies (especially
-`serde`, `regex`) aren't optimized.
+**Проблема:** сборка разработки идёт очень медленно, потому что зависимости, особенно `serde` и `regex`, не оптимизированы.
 
-**Fix**: Optimize deps in dev profile while keeping your code unoptimized
-for fast recompilation:
+**Исправление:** оптимизируйте зависимости в профиле разработки, а свой код оставьте неоптимизированным для быстрой пересборки:
 
 ```toml
 # Cargo.toml
 [profile.dev.package."*"]
-opt-level = 2  # Optimize all dependencies in dev mode
+opt-level = 2  # Оптимизируем все зависимости в режиме разработки
 ```
 
-This slows the first build slightly but makes runtime dramatically faster
-during development. Particularly impactful for database-backed services and
-parsers.
+Первая сборка станет чуть дольше, но код во время разработки будет работать заметно быстрее. Особенно это важно сервисам с базой данных и разборщикам.
 
-> See [Release Profiles](ch07-release-profiles-and-binary-size.md) for per-crate profile overrides.
+> Переопределения профиля см. в [профилях выпуска](ch07-release-profiles-and-binary-size.md).
 
 ---
 
-### 6. CI Cache Thrashing
+### 6. Вытеснение кэша CI
 
-**Problem**: `Swatinem/rust-cache@v2` saves a new cache on every PR, bloating
-storage and slowing restore times.
+**Проблема:** `Swatinem/rust-cache@v2` сохраняет новый кэш при каждом запросе на слияние. Хранилище растёт, восстановление замедляется.
 
-**Fix**: Only save cache from `main`, restore from anywhere:
+**Исправление:** сохраняйте кэш только из `main`, читайте из любой ветки:
 
 ```yaml
 - uses: Swatinem/rust-cache@v2
@@ -132,7 +121,7 @@ storage and slowing restore times.
     save-if: ${{ github.ref == 'refs/heads/main' }}
 ```
 
-For workspaces with multiple binaries, add a `shared-key`:
+Для рабочих пространств с несколькими двоичными файлами добавьте `shared-key`:
 
 ```yaml
 - uses: Swatinem/rust-cache@v2
@@ -141,39 +130,35 @@ For workspaces with multiple binaries, add a `shared-key`:
     save-if: ${{ github.ref == 'refs/heads/main' }}
 ```
 
-> See [CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) for the full workflow.
+> Полный конвейер см. в главе [конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md).
 
 ---
 
-### 7. `RUSTFLAGS` vs `CARGO_ENCODED_RUSTFLAGS`
+### 7. `RUSTFLAGS` и `CARGO_ENCODED_RUSTFLAGS`
 
-**Problem**: `RUSTFLAGS="-Dwarnings"` applies to *everything* — including
-build scripts and proc-macros. A warning in `serde_derive`'s build.rs
-fails your CI.
+**Проблема:** `RUSTFLAGS="-Dwarnings"` действует на *всё*, включая сценарии сборки и процедурные макросы. Предупреждение в `build.rs` крейта `serde_derive` ломает ваш CI.
 
-**Fix**: Use `CARGO_ENCODED_RUSTFLAGS` which only applies to the top-level
-crate:
+**Исправление:** применяйте `CARGO_ENCODED_RUSTFLAGS`: переменная действует только на основной крейт:
 
 ```bash
-# BAD — breaks on third-party build script warnings
+# ПЛОХО: ломается на предупреждениях сторонних сценариев сборки
 RUSTFLAGS="-Dwarnings" cargo build
 
-# GOOD — only affects your crate
+# ХОРОШО: влияет только на ваш крейт
 CARGO_ENCODED_RUSTFLAGS="-Dwarnings" cargo build
 
-# ALSO GOOD — workspace lints (Cargo.toml)
+# ТОЖЕ ХОРОШО: проверки рабочего пространства в Cargo.toml
 [workspace.lints.rust]
 warnings = "deny"
 ```
 
 ---
 
-### 8. Reproducible Builds with `SOURCE_DATE_EPOCH`
+### 8. Воспроизводимые сборки с `SOURCE_DATE_EPOCH`
 
-**Problem**: Embedding `chrono::Utc::now()` in `build.rs` makes builds
-non-reproducible — every build produces a different binary hash.
+**Проблема:** `chrono::Utc::now()` в `build.rs` делает сборку невоспроизводимой: каждая сборка даёт другой хеш файла.
 
-**Fix**: Honor `SOURCE_DATE_EPOCH`:
+**Исправление:** учитывайте `SOURCE_DATE_EPOCH`:
 
 ```rust
 // build.rs
@@ -184,49 +169,48 @@ let timestamp = std::env::var("SOURCE_DATE_EPOCH")
 println!("cargo:rustc-env=BUILD_TIMESTAMP={timestamp}");
 ```
 
-> See [Build Scripts](ch01-build-scripts-buildrs-in-depth.md) for the full build.rs patterns.
+> Полные приёмы `build.rs` см. в главе [сценарии сборки](ch01-build-scripts-buildrs-in-depth.md).
 
 ---
 
-### 9. The `cargo tree` Deduplication Workflow
+### 9. Порядок дедупликации через cargo tree
 
-**Problem**: `cargo tree --duplicates` shows 5 versions of `syn` and 3 of
-`tokio-util`. Compile time is painful.
+**Проблема:** `cargo tree --duplicates` показывает 5 версий `syn` и 3 версии `tokio-util`. Сборка идёт долго.
 
-**Fix**: Systematic deduplication:
+**Исправление:** систематическая дедупликация:
 
 ```bash
-# Step 1: Find duplicates
+# Шаг 1. Ищем повторы
 cargo tree --duplicates
 
-# Step 2: Find who pulls the old version
+# Шаг 2. Кто тянет старую версию
 cargo tree --invert --package syn@1.0.109
 
-# Step 3: Update the culprit
-cargo update -p serde_derive  # Might pull in syn 2.x
+# Шаг 3. Обновляем виновника: может подтянуть syn 2.x
+cargo update -p serde_derive
 
-# Step 4: If no update available, pin in [patch]
+# Шаг 4. Если обновления нет, фиксируем версию в [patch]
 # [patch.crates-io]
 # old-crate = { git = "...", branch = "syn2-migration" }
 
-# Step 5: Verify
-cargo tree --duplicates  # Should be shorter
+# Шаг 5. Проверяем: список должен стать короче
+cargo tree --duplicates
 ```
 
-> See [Dependency Management](ch06-dependency-management-and-supply-chain-s.md) for `cargo-deny` and supply chain security.
+> См. [управление зависимостями](ch06-dependency-management-and-supply-chain-s.md) о `cargo-deny` и безопасности цепочки поставок.
 
 ---
 
-### 10. Pre-Push Smoke Test
+### 10. Быстрая проверка перед отправкой
 
-**Problem**: You push, CI takes 10 minutes, fails on a formatting issue.
+**Проблема:** вы отправляете изменения, CI идёт 10 минут и падает из-за форматирования.
 
-**Fix**: Run the fast checks locally before push:
+**Исправление:** запускайте быстрые проверки локально до отправки:
 
 ```toml
 # Makefile.toml (cargo-make)
 [tasks.pre-push]
-description = "Local smoke test before pushing"
+description = "Быстрая локальная проверка перед отправкой"
 script = '''
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
@@ -235,11 +219,11 @@ cargo test --workspace --lib
 ```
 
 ```bash
-cargo make pre-push  # < 30 seconds
+cargo make pre-push  # меньше 30 секунд
 git push
 ```
 
-Or use a git pre-push hook:
+Или примените хук git перед отправкой:
 
 ```bash
 #!/bin/sh
@@ -247,73 +231,74 @@ Or use a git pre-push hook:
 cargo fmt --all -- --check && cargo clippy --workspace -- -D warnings
 ```
 
-> See [CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) for `Makefile.toml` patterns.
+> Приёмы `Makefile.toml` см. в главе [конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md).
 
 ---
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟢 Exercise 1: Apply Three Tricks
+#### 🟢 Упражнение 1: примените три приёма
 
-Pick three tricks from this chapter and apply them to an existing Rust project. Which had the biggest impact?
+Возьмите три приёма из главы и примените их к существующему проекту Rust. Какой дал наибольший эффект?
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
-Typical high-impact combination:
+Обычно наибольший эффект даёт такое сочетание.
 
-1. **`[profile.dev.package."*"] opt-level = 2`** — Immediate improvement in dev-mode runtime (2-10× faster for parsing-heavy code)
+1. **`[profile.dev.package."*"] opt-level = 2`** сразу ускоряет работу в режиме разработки: в 2–10 раз для кода с интенсивным разбором.
 
-2. **`CARGO_ENCODED_RUSTFLAGS`** — Eliminates false CI failures from third-party warnings
+2. **`CARGO_ENCODED_RUSTFLAGS`** убирает ложные падения CI из-за предупреждений сторонних крейтов.
 
-3. **`cargo-hack --each-feature`** — Usually finds at least one broken feature combination in any project with 3+ features
+3. **`cargo-hack --each-feature`** обычно находит хотя бы одну сломанную комбинацию возможностей в проекте с тремя и более возможностями.
 
 ```bash
-# Apply trick 5:
+# Приём 5:
 echo '[profile.dev.package."*"]' >> Cargo.toml
 echo 'opt-level = 2' >> Cargo.toml
 
-# Apply trick 7 in CI:
-# Replace RUSTFLAGS with CARGO_ENCODED_RUSTFLAGS
+# Приём 7 в CI:
+# Замените RUSTFLAGS на CARGO_ENCODED_RUSTFLAGS
 
-# Apply trick 3:
+# Приём 3:
 cargo install cargo-hack
 cargo hack check --each-feature --no-dev-deps
 ```
 </details>
 
-#### 🟡 Exercise 2: Deduplicate Your Dependency Tree
+#### 🟡 Упражнение 2: дедупликация дерева зависимостей
 
-Run `cargo tree --duplicates` on a real project. Eliminate at least one duplicate. Measure compile-time before and after.
+Запустите `cargo tree --duplicates` на настоящем проекте. Устраните хотя бы один повтор. Измерьте время сборки до и после.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
-# Before
+# До
 time cargo build --release 2>&1 | tail -1
-cargo tree --duplicates | wc -l  # Count duplicate lines
+cargo tree --duplicates | wc -l  # Считаем строки повторов
 
-# Find and fix one duplicate
+# Находим и исправляем один повтор
 cargo tree --duplicates
 cargo tree --invert --package <duplicate-crate>@<old-version>
 cargo update -p <parent-crate>
 
-# After
+# После
 time cargo build --release 2>&1 | tail -1
-cargo tree --duplicates | wc -l  # Should be fewer
+cargo tree --duplicates | wc -l  # Должно стать меньше
 
-# Typical result: 5-15% compile time reduction per eliminated
-# duplicate (especially for heavy crates like syn, tokio)
+# Обычный результат: время сборки меньше на 5–15 %
+# на каждый устранённый повтор, особенно для тяжёлых
+# крейтов вроде syn и tokio
 ```
 </details>
 
-### Key Takeaways
+### Главное
 
-- Use `CARGO_ENCODED_RUSTFLAGS` instead of `RUSTFLAGS` to avoid breaking third-party build scripts
-- `[profile.dev.package."*"] opt-level = 2` is the single highest-impact dev experience trick
-- Cache tuning (`save-if` on main only) prevents CI cache bloat on active repositories
-- `cargo tree --duplicates` + `cargo update` is a free compile-time win — do it monthly
-- Run fast checks locally with `cargo make pre-push` to avoid CI round-trip waste
+- Применяйте `CARGO_ENCODED_RUSTFLAGS` вместо `RUSTFLAGS`: так сторонние сценарии сборки не ломают CI
+- `[profile.dev.package."*"] opt-level = 2` — самый заметный приём для удобства разработки
+- Настройка кэша, то есть `save-if` только для `main`, не даёт кэшу CI разрастаться в активных репозиториях
+- `cargo tree --duplicates` и `cargo update` бесплатно ускоряют сборку. Проводите дедупликацию раз в месяц
+- Запускайте `cargo make pre-push` локально: это экономит неудачные круги CI
 
 ---

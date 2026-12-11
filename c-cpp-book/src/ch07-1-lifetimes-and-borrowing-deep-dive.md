@@ -1,9 +1,9 @@
-# Rust lifetime and borrowing
+# Времена жизни и заимствование в Rust
 
-> **What you'll learn:** How Rust's lifetime system ensures references never dangle — from implicit lifetimes through explicit annotations to the three elision rules that make most code annotation-free. Understanding lifetimes here is essential before moving on to smart pointers in the next section.
+> **Что вы изучите:** как система времён жизни не даёт ссылкам стать висячими: от неявных времён жизни через явные аннотации к трём правилам вывода, которые избавляют большую часть кода от аннотаций. Понимание времён жизни важно до перехода к умным указателям в следующем разделе.
 
-- Rust enforces a single mutable reference and any number of immutable references
-    - The lifetime of any reference must be at least as long as the original owning lifetime. These are implicit lifetimes and are inferred by the compiler (see https://doc.rust-lang.org/nomicon/lifetime-elision.html)
+- Rust требует одну изменяемую ссылку и любое число неизменяемых
+    - Время жизни любой ссылки должно быть не меньше времени жизни исходного владельца. Это неявные времена жизни, их выводит компилятор, см. https://doc.rust-lang.org/nomicon/lifetime-elision.html
 ```rust
 fn borrow_mut(x: &mut u32) {
     *x = 43;
@@ -12,34 +12,34 @@ fn main() {
     let mut x = 42;
     let y = &mut x;
     borrow_mut(y);
-    let _z = &x; // Permitted because the compiler knows y isn't subsequently used
-    //println!("{y}"); // Will not compile if this is uncommented
-    borrow_mut(&mut x); // Permitted because _z isn't used 
-    let z = &x; // Ok -- mutable borrow of x ended after borrow_mut() returned
+    let _z = &x; // Допустимо: компилятор знает, что y дальше не применяется
+    //println!("{y}"); // Не скомпилируется, если раскомментировать
+    borrow_mut(&mut x); // Допустимо: _z не применяется
+    let z = &x; // Можно: изменяемое заимствование x закончилось после возврата borrow_mut()
     println!("{z}");
 }
 ```
 
-# Rust lifetime annotations
-- Explicit lifetime annotations are needed when dealing with multiple lifetimes
-    - Lifetimes are denoted with `'` and can be any identifier (`'a`, `'b`, `'static`, etc.)
-    - The compiler needs help when it can't figure out how long references should live
-- **Common scenario**: Function returns a reference, but which input does it come from?
+# Аннотации времён жизни в Rust
+- Явные аннотации времён жизни нужны при нескольких временах жизни
+    - Времена жизни обозначают знаком `'` и любым идентификатором: `'a`, `'b`, `'static` и прочими
+    - Компилятору нужна помощь, когда он не может определить, сколько должны жить ссылки
+- **Частый случай**: функция возвращает ссылку, но из какого входа она взята?
 ```rust
 #[derive(Debug)]
 struct Point {x: u32, y: u32}
 
-// Without lifetime annotation, this won't compile:
+// Без аннотации времени жизни это не скомпилируется:
 // fn left_or_right(pick_left: bool, left: &Point, right: &Point) -> &Point
 
-// With lifetime annotation - all references share the same lifetime 'a
+// С аннотацией: все ссылки имеют одно время жизни 'a
 fn left_or_right<'a>(pick_left: bool, left: &'a Point, right: &'a Point) -> &'a Point {
     if pick_left { left } else { right }
 }
 
-// More complex: different lifetimes for inputs
+// Сложнее: разные времена жизни входов
 fn get_x_coordinate<'a, 'b>(p1: &'a Point, _p2: &'b Point) -> &'a u32 {
-    &p1.x  // Return value lifetime tied to p1, not p2
+    &p1.x  // Время жизни результата связано с p1, а не с p2
 }
 
 fn main() {
@@ -48,16 +48,16 @@ fn main() {
     {
         let p2 = Point {x: 42, y: 50};
         result = left_or_right(true, &p1, &p2);
-        // This works because we use result before p2 goes out of scope
+        // Это работает, потому что result применяется до выхода p2 из области видимости
         println!("Selected: {result:?}");
     }
-    // This would NOT work - result references p2 which is now gone:
+    // А это НЕ сработало бы: result ссылается на p2, которого уже нет
     // println!("After scope: {result:?}");
 }
 ```
 
-# Rust lifetime annotations
-- Lifetime annotations are also needed for references in data structures
+# Аннотации времён жизни в Rust
+- Аннотации времён жизни нужны и для ссылок в структурах данных
 ```rust
 use std::collections::HashMap;
 #[derive(Debug)]
@@ -73,30 +73,32 @@ fn main() {
     m.map.insert(1, &p1);
     {
         let p3 = Point{x: 60, y:70};
-        //m.map.insert(3, &p3); // Will not compile
-        // p3 is dropped here, but m will outlive
+        //m.map.insert(3, &p3); // Не скомпилируется
+        // здесь p3 уничтожается, а m будет жить дольше
     }
     for (k, v) in m.map {
         println!("{v:?}");
     }
-    // m is dropped here
-    // p1 and p are dropped here in that order
+    // здесь m уничтожается
+    // затем уничтожаются p1 и p
 } 
 ```
 
-# Exercise: First word with lifetimes
+# Упражнение: первое слово и времена жизни
 
-🟢 **Starter** — practice lifetime elision in action
+🟢 **Для начала**: отработайте вывод времён жизни на практике
 
-Write a function `fn first_word(s: &str) -> &str` that returns the first whitespace-delimited word from a string. Think about why this compiles without explicit lifetime annotations (hint: elision rule #1 and #2).
+Напишите функцию `fn first_word(s: &str) -> &str`, которая возвращает первое слово строки,
+разделённое пробельными символами. Подумайте, почему это компилируется без явных аннотаций
+времени жизни. Подсказка: правила вывода 1 и 2.
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 fn first_word(s: &str) -> &str {
-    // The compiler applies elision rules:
-    // Rule 1: input &str gets lifetime 'a → fn first_word(s: &'a str) -> &str
-    // Rule 2: single input lifetime → output gets same → fn first_word(s: &'a str) -> &'a str
+    // Компилятор применяет правила вывода:
+    // Правило 1: вход &str получает время жизни 'a, то есть fn first_word(s: &'a str) -> &str
+    // Правило 2: входное время жизни одно, значит выход получает его же, то есть fn first_word(s: &'a str) -> &'a str
     match s.find(' ') {
         Some(pos) => &s[..pos],
         None => s,
@@ -115,14 +117,14 @@ fn main() {
 
 </details>
 
-# Exercise: Slice storage with lifetimes
+# Упражнение: хранение среза с временами жизни
 
-🟡 **Intermediate** — your first encounter with lifetime annotations
-- Create a structure that stores references to the slice of a ```&str```
-    - Create a long ```&str``` and store references slices from it inside the structure
-    - Write a function that accepts the structure and returns the contained slice
+🟡 **Средний уровень**: первая встреча с аннотациями времён жизни
+- Создайте структуру, хранящую ссылку на срез ```&str```
+    - Создайте длинный ```&str``` и сохраните в структуре ссылки на его части
+    - Напишите функцию, которая принимает структуру и возвращает хранящийся срез
 ```rust
-// TODO: Create a structure to store a reference to a slice
+// TODO: создайте структуру для хранения ссылки на срез
 struct SliceStore {
 
 }
@@ -135,7 +137,7 @@ fn main() {
 }
 ```
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 struct SliceStore<'a> {
@@ -159,7 +161,7 @@ fn main() {
     println!("store1: {}", store1.get_slice());
     println!("store2: {}", store2.get_slice());
 }
-// Output:
+// Вывод:
 // store1: This
 // store2: is
 ```
@@ -168,154 +170,154 @@ fn main() {
 
 ---
 
-## Lifetime Elision Rules Deep Dive
+## Правила вывода времён жизни: подробный разбор
 
-C programmers often ask: "If lifetimes are so important, why don't most Rust functions
-have `'a` annotations?" The answer is **lifetime elision** — the compiler applies three
-deterministic rules to infer lifetimes automatically.
+Программисты на C часто спрашивают: «Если времена жизни так важны, почему у большинства
+функций Rust нет аннотаций `'a`?» Ответ: **вывод времён жизни**. Компилятор применяет три
+детерминированных правила и выводит времена жизни сам.
 
-### The Three Elision Rules
+### Три правила вывода
 
-The Rust compiler applies these rules **in order** to function signatures. If all output
-lifetimes are determined after applying the rules, no annotations are needed.
+Компилятор Rust применяет эти правила к сигнатурам функций **по порядку**. Если после
+применения правил все времена жизни выходов определены, аннотации не нужны.
 
 ```mermaid
 flowchart TD
-    A["Function signature<br/>with references"] --> R1
-    R1["Rule 1: Each input<br/>reference gets its own<br/>lifetime<br/><br/>fn f(&amp;str, &amp;str)<br/>→ fn f&lt;'a,'b&gt;(&amp;'a str,<br/>&amp;'b str)"]
+    A["Сигнатура функции<br/>со ссылками"] --> R1
+    R1["Правило 1. Каждая входная<br/>ссылка получает своё<br/>время жизни<br/><br/>fn f(&amp;str, &amp;str)<br/>превращается в fn f&lt;'a,'b&gt;(&amp;'a str,<br/>&amp;'b str)"]
     R1 --> R2
-    R2["Rule 2: If exactly ONE<br/>input lifetime, assign it<br/>to ALL outputs<br/><br/>fn f(&amp;str) → &amp;str<br/>→ fn f&lt;'a&gt;(&amp;'a str)<br/>→ &amp;'a str"]
+    R2["Правило 2. Если входное<br/>время жизни ровно одно,<br/>оно назначается ВСЕМ выходам<br/><br/>fn f(&amp;str) в &amp;str<br/>превращается в fn f&lt;'a&gt;(&amp;'a str)<br/>в &amp;'a str"]
     R2 --> R3
-    R3["Rule 3: If one input is<br/>&amp;self or &amp;mut self,<br/>assign its lifetime to<br/>ALL outputs<br/><br/>fn f(&amp;self, &amp;str) → &amp;str<br/>→ fn f&lt;'a&gt;(&amp;'a self, &amp;str)<br/>→ &amp;'a str"]
-    R3 --> CHECK{{"All output<br/>lifetimes<br/>determined?"}}
-    CHECK -->|Yes| OK["✅ No annotations<br/>needed"]
-    CHECK -->|No| ERR["❌ Compile error:<br/>must annotate<br/>manually"]
+    R3["Правило 3. Если один вход это<br/>&amp;self или &amp;mut self,<br/>его время жизни назначается<br/>ВСЕМ выходам<br/><br/>fn f(&amp;self, &amp;str) в &amp;str<br/>превращается в fn f&lt;'a&gt;(&amp;'a self, &amp;str)<br/>в &amp;'a str"]
+    R3 --> CHECK{{"Все времена жизни<br/>выходов<br/>определены?"}}
+    CHECK -->|Да| OK["✅ Аннотации<br/>не нужны"]
+    CHECK -->|Нет| ERR["❌ Ошибка компиляции:<br/>нужна ручная<br/>аннотация"]
     
     style OK fill:#91e5a3,color:#000
     style ERR fill:#ff6b6b,color:#000
 ```
 
-### Rule-by-Rule Examples
+### Примеры по правилам
 
-**Rule 1** — each input reference gets its own lifetime parameter:
+**Правило 1**: каждая входная ссылка получает свой параметр времени жизни
 ```rust
-// What you write:
+// Что пишете вы:
 fn first_word(s: &str) -> &str { ... }
 
-// What the compiler sees after Rule 1:
+// Что видит компилятор после правила 1:
 fn first_word<'a>(s: &'a str) -> &str { ... }
-// Only one input lifetime → Rule 2 applies
+// Входное время жизни одно, значит применяется правило 2
 ```
 
-**Rule 2** — single input lifetime propagates to all outputs:
+**Правило 2**: единственное входное время жизни передаётся всем выходам
 ```rust
-// After Rule 2:
+// После правила 2:
 fn first_word<'a>(s: &'a str) -> &'a str { ... }
-// ✅ All output lifetimes determined — no annotation needed!
+// ✅ Все времена жизни выходов определены: аннотация не нужна!
 ```
 
-**Rule 3** — `&self` lifetime propagates to outputs:
+**Правило 3**: время жизни `&self` передаётся выходам
 ```rust
-// What you write:
+// Что пишете вы:
 impl SliceStore<'_> {
     fn get_slice(&self) -> &str { self.slice }
 }
 
-// What the compiler sees after Rules 1 + 3:
+// Что видит компилятор после правил 1 и 3:
 impl SliceStore<'_> {
     fn get_slice<'a>(&'a self) -> &'a str { self.slice }
 }
-// ✅ No annotation needed — &self lifetime used for output
+// ✅ Аннотация не нужна: время жизни &self применено к выходу
 ```
 
-**When elision fails** — you must annotate:
+**Когда вывод не срабатывает**, аннотация обязательна:
 ```rust
-// Two input references, no &self → Rules 2 and 3 don't apply
-// fn longest(a: &str, b: &str) -> &str  ← WON'T COMPILE
+// Две входные ссылки, &self нет, правила 2 и 3 не применяются
+// fn longest(a: &str, b: &str) -> &str  ← НЕ СКОМПИЛИРУЕТСЯ
 
-// Fix: tell the compiler which input the output borrows from
+// Исправление: скажите компилятору, из какого входа заимствован выход
 fn longest<'a>(a: &'a str, b: &'a str) -> &'a str {
     if a.len() >= b.len() { a } else { b }
 }
 ```
 
-### C Programmer Mental Model
+### Как это понимать программисту на C
 
-In C, every pointer is independent — the programmer mentally tracks which allocation
-each pointer refers to, and the compiler trusts you completely. In Rust, lifetimes make
-this tracking **explicit and compiler-verified**:
+В C каждый указатель независим: программист держит в голове, к какому выделению относится
+каждый указатель, а компилятор полностью доверяет ему. В Rust времена жизни делают это
+отслеживание **явным и проверяемым компилятором**:
 
-| C | Rust | What happens |
+| C | Rust | Что происходит |
 |---|------|-------------|
-| `char* get_name(struct User* u)` | `fn get_name(&self) -> &str` | Rule 3 elides: output borrows from `self` |
-| `char* concat(char* a, char* b)` | `fn concat<'a>(a: &'a str, b: &'a str) -> &'a str` | Must annotate — two inputs |
-| `void process(char* in, char* out)` | `fn process(input: &str, output: &mut String)` | No output reference — no lifetime needed |
-| `char* buf; /* who owns this? */` | Compile error if lifetime is wrong | Compiler catches dangling pointers |
+| `char* get_name(struct User* u)` | `fn get_name(&self) -> &str` | Правило 3 выводит: выход заимствован у `self` |
+| `char* concat(char* a, char* b)` | `fn concat<'a>(a: &'a str, b: &'a str) -> &'a str` | Нужна аннотация: входов два |
+| `void process(char* in, char* out)` | `fn process(input: &str, output: &mut String)` | Ссылки на выход нет, времена жизни не нужны |
+| `char* buf; /* кому это принадлежит? */` | Ошибка компиляции при неверном времени жизни | Компилятор ловит висячие указатели |
 
-### The `'static` Lifetime
+### Время жизни `'static`
 
-`'static` means the reference is valid for the **entire program duration**. It's the
-Rust equivalent of a C global or string literal:
+`'static` означает, что ссылка годна **всё время работы программы**. Это аналог глобальной
+переменной или строкового литерала в C:
 
 ```rust
-// String literals are always 'static — they live in the binary's read-only section
-let s: &'static str = "hello";  // Same as: static const char* s = "hello"; in C
+// Строковые литералы всегда 'static: они лежат в разделе только для чтения
+let s: &'static str = "hello";  // То же, что static const char* s = "hello"; в C
 
-// Constants are also 'static
+// Константы тоже 'static
 static GREETING: &str = "hello";
 
-// Common in trait bounds for thread spawning:
+// Часто встречается в границах трейтов при запуске потоков:
 fn spawn<F: FnOnce() + Send + 'static>(f: F) { /* ... */ }
-// 'static here means: "the closure must not borrow any local variables"
-// (either move them in, or use only 'static data)
+// Здесь 'static означает: «замыкание не должно заимствовать локальные переменные»,
+// либо переместите их внутрь, либо применяйте только данные 'static
 ```
 
-### Exercise: Predict the Elision
+### Упражнение: предскажите вывод
 
-🟡 **Intermediate**
+🟡 **Средний уровень**
 
-For each function signature below, predict whether the compiler can elide lifetimes.
-If not, add the necessary annotations:
+Для каждой сигнатуры ниже предскажите, сможет ли компилятор вывести времена жизни.
+Если нет, добавьте нужные аннотации.
 
 ```rust
-// 1. Can the compiler elide?
+// 1. Сможет ли компилятор вывести?
 fn trim_prefix(s: &str) -> &str { &s[1..] }
 
-// 2. Can the compiler elide?
+// 2. Сможет ли компилятор вывести?
 fn pick(flag: bool, a: &str, b: &str) -> &str {
     if flag { a } else { b }
 }
 
-// 3. Can the compiler elide?
+// 3. Сможет ли компилятор вывести?
 struct Parser { data: String }
 impl Parser {
     fn next_token(&self) -> &str { &self.data[..5] }
 }
 
-// 4. Can the compiler elide?
+// 4. Сможет ли компилятор вывести?
 fn split_at(s: &str, pos: usize) -> (&str, &str) {
     (&s[..pos], &s[pos..])
 }
 ```
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust,ignore
-// 1. YES — Rule 1 gives 'a to s, Rule 2 propagates to output
+// 1. ДА: правило 1 даёт 'a параметру s, правило 2 передаёт его выходу
 fn trim_prefix(s: &str) -> &str { &s[1..] }
 
-// 2. NO — Two input references, no &self. Must annotate:
+// 2. НЕТ: две входные ссылки, &self отсутствует. Нужна аннотация:
 fn pick<'a>(flag: bool, a: &'a str, b: &'a str) -> &'a str {
     if flag { a } else { b }
 }
 
-// 3. YES — Rule 1 gives 'a to &self, Rule 3 propagates to output
+// 3. ДА: правило 1 даёт 'a параметру &self, правило 3 передаёт его выходу
 impl Parser {
     fn next_token(&self) -> &str { &self.data[..5] }
 }
 
-// 4. YES — Rule 1 gives 'a to s (only one input reference),
-//    Rule 2 propagates to BOTH outputs. Both slices borrow from s.
+// 4. ДА: правило 1 даёт 'a параметру s, так как входная ссылка одна,
+//    правило 2 передаёт его ОБОИМ выходам. Оба среза заимствованы у s.
 fn split_at(s: &str, pos: usize) -> (&str, &str) {
     (&s[..pos], &s[pos..])
 }

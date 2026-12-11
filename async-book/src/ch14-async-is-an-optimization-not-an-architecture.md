@@ -1,84 +1,87 @@
-# 14. Async Is an Optimization, Not an Architecture 🔴
+# 14. Асинхронность — оптимизация, а не архитектура 🔴
 
-> **What you'll learn:**
-> - Why async tends to contaminate entire codebases — and why that's a design flaw, not a feature
-> - The "sync core, async shell" pattern for keeping most code testable and debuggable
-> - How to handle the hard case: logic that *also* needs I/O
-> - When `spawn_blocking` is a fix vs. a symptom
-> - When async genuinely belongs in your core logic
-> - Why sync-first libraries are more composable than async-first ones
+> **Что вы изучите:**
+> - Почему асинхронность заражает весь код и почему это ошибка дизайна, а не достоинство
+> - Приём «синхронное ядро, асинхронная оболочка»: большая часть кода остаётся проверяемой и отлаживаемой
+> - Что делать в сложном случае: логика тоже требует ввода-вывода
+> - Когда `spawn_blocking` — исправление, а когда симптом
+> - Когда асинхронность действительно нужна в ядре логики
+> - Почему синхронные библиотеки удобнее для композиции, чем асинхронные
 
-You've now spent 13 chapters learning async Rust. Here's the most important thing the book hasn't told you: **most of your code shouldn't be async.**
+Вы прочитали 13 глав об асинхронном Rust. Вот главное, чего книга ещё не сказала: **большая часть вашего кода не должна быть асинхронной.**
 
-## The Function Coloring Problem
+## Проблема раскраски функций
 
-Bob Nystrom's ["What Color is Your Function?"](https://journal.stuffwithstuff.com/2015/02/01/what-color-is-your-function/) identifies the core issue: async functions can call sync functions, but sync functions cannot call async functions. Once one function goes async, everything above it in the call chain must follow.
+Боб Нистром в статье ["What Color is Your Function?"](https://journal.stuffwithstuff.com/2015/02/01/what-color-is-your-function/) называет основную причину. Асинхронная функция может вызывать синхронную. Синхронная не может вызывать асинхронную. Если одна функция стала асинхронной, вся цепочка вызовов выше тоже обязана стать асинхронной.
 
-In Rust this is **worse** than in C# or JavaScript, because async doesn't just infect function signatures — it infects types:
+В Rust это **хуже**, чем в C# или JavaScript. Асинхронность заражает не только подписи функций, но и типы:
 
-| Sync code | Async equivalent | Why it's different |
+| Синхронный код | Асинхронный аналог | Чем отличается |
 |---|---|---|
-| `fn process(&self)` | `async fn process(&self)` | Callers must be async too |
-| `&mut T` | `Arc<Mutex<T>>` | Spawned tasks need `'static + Send` |
-| `std::sync::Mutex` | `tokio::sync::Mutex` | Different type if held across `.await` |
-| `impl Trait` return | `impl Future<Output = T> + Send` | Simpler since RPITIT (Rust 1.75, ch10), but still colored |
-| `#[test]` | `#[tokio::test]` | Tests need a runtime |
-| Stack trace: 5 frames | Stack trace: 25 frames | Half are runtime internals |
+| `fn process(&self)` | `async fn process(&self)` | Вызывающий код тоже должен быть асинхронным |
+| `&mut T` | `Arc<Mutex<T>>` | Запущенным задачам нужны `'static + Send` |
+| `std::sync::Mutex` | `tokio::sync::Mutex` | Другой тип, если блокировка удерживается через `.await` |
+| Возврат `impl Trait` | `impl Future<Output = T> + Send` | Проще с RPITIT (Rust 1.75, глава 10), но раскраска остаётся |
+| `#[test]` | `#[tokio::test]` | Тестам нужна среда исполнения |
+| Трассировка стека: 5 кадров | Трассировка стека: 25 кадров | Половина кадров — внутренние кадры среды |
 
-Every row is a decision someone must make, get right, and maintain — and none of it is about business logic. The industry is moving *away* from this: Java's Project Loom (virtual threads) and Go's goroutines both let you write synchronous-looking code that the runtime multiplexes cheaply. Rust chose explicit async for zero-cost control, but that control has a complexity cost that should be paid consciously, not by default.
+Каждая строка — решение, которое нужно принять, реализовать верно и поддерживать. И ни одно из них не относится к прикладной логике. Отрасль движется в обратную сторону. Виртуальные потоки Project Loom в Java и горутины Go позволяют писать синхронный на вид код, который среда исполнения дёшево распределяет. Rust выбрал явную асинхронность ради управления без накладных расходов. Но это управление стоит сложности, и платить за него нужно осознанно, а не по умолчанию.
 
-## "But Threads Are Expensive"
+## «Но потоки дороги»
 
-The reflexive counter: "we need async because threads are expensive." Mostly wrong at the scale where most teams operate.
+Обычное возражение: «нам нужна асинхронность, потому что потоки дороги». В большинстве случаев команды ошибаются в оценке масштаба.
 
-- **Stack memory:** Each OS thread reserves 8MB of virtual address space (Linux default), but the OS only commits pages as touched — a mostly-idle thread uses 20-80KB of physical memory.
-- **Context switches:** ~1-5µs on modern hardware. At 50 concurrent requests, this is noise. At 100K switches/second, it's measurable.
-- **Creation cost:** ~10-30µs per thread on Linux. A thread pool (rayon, `std::thread::scope`) amortizes this to zero.
+- **Память стека.** Каждый поток ОС резервирует 8 МБ виртуального адресного пространства (значение по умолчанию в Linux). Но ОС выделяет физические страницы только при обращении. Почти простаивающий поток занимает 20–80 КБ физической памяти.
+- **Переключение контекста.** 1–5 мкс на современном оборудовании. При 50 одновременных запросах это незаметно. При 100 000 переключений в секунду это уже измеримо.
+- **Создание потока.** 10–30 мкс в Linux. Пул потоков (rayon, `std::thread::scope`) сводит эту цену к нулю.
 
-The honest threshold where async earns its complexity is roughly **1K-10K concurrent mostly-idle connections** — the epoll/io_uring sweet spot where per-connection stacks become a real cost. Below that, a thread pool is simpler, faster to debug, and fast enough. Above that, async wins. Most services are below that.
+Честный порог, где асинхронность оправдывает сложность, — примерно **1–10 тысяч одновременных соединений, которые почти всё время ждут**. Здесь раскрываются epoll и io_uring: стек на каждое соединение становится заметной ценой. Ниже порога пул потоков проще, быстрее в отладке и достаточно быстр. Выше порога выигрывает асинхронность. Большинство сервисов остаются ниже порога.
 
-## The Hard Example: Logic That Also Needs I/O
+## Сложный пример: логика тоже требует ввода-вывода
 
-A trivial pure function — `fn add(a: i32, b: i32) -> i32` — obviously doesn't need async. That's not an interesting lesson. The interesting case is when business logic *seems* to need I/O in the middle: validation that checks inventory, pricing that queries an exchange rate, an order pipeline that looks up a customer.
+Простая чистая функция `fn add(a: i32, b: i32) -> i32` явно не требует асинхронности. Это неинтересный урок. Интересен случай, когда прикладной логике ввод-вывод *кажется* нужным: проверка остатков на складе, расчёт цены с запросом курса, конвейер заказа с поиском клиента.
 
-Consider an order processing service. The async-everywhere version looks natural:
+Рассмотрим сервис обработки заказов. Вариант «всё асинхронно» выглядит естественно.
 
-### Version A: Async Through the Core
+### Вариант A: асинхронность во всём ядре
 
 ```rust
-// orders.rs — async all the way down
+// orders.rs: асинхронность на всех уровнях
 
 pub async fn process_order(order: Order) -> Result<Receipt, OrderError> {
-    // Step 1: Validate — pure business rules, no I/O
+    // Шаг 1. Проверка: чистые бизнес-правила без ввода-вывода
     validate_items(&order)?;
     validate_quantities(&order)?;
 
-    // Step 2: Check inventory — needs a database call
+    // Шаг 2. Проверка остатков: нужен запрос к базе данных
     let stock = inventory_client.check(&order.items).await?;
     if !stock.all_available() {
         return Err(OrderError::OutOfStock(stock.missing()));
     }
 
-    // Step 3: Calculate pricing — pure math, but async because we're already here
+    // Шаг 3. Расчёт цены: чистая математика, но функция асинхронная,
+    // потому что мы уже в асинхронном контексте
     let pricing = calculate_pricing(&order, &stock);
 
-    // Step 4: Apply discount — needs an external service call
+    // Шаг 4. Скидка: нужен вызов внешнего сервиса
     let discount = discount_service.lookup(order.customer_id).await?;
     let final_price = pricing.apply_discount(discount);
 
-    // Step 5: Format receipt — pure
+    // Шаг 5. Формирование чека: чистая функция
     Ok(Receipt::new(order, final_price))
 }
 ```
 
-This is *reasonable* async code. No `Arc<Mutex>` abuse — just sequential awaits. Most developers would write it this way and move on. But look at what happened: `validate_items`, `validate_quantities`, `calculate_pricing`, and `Receipt::new` are all pure functions that got dragged into an async context because steps 2 and 4 need I/O. The entire function must be async, its tests need a runtime, and every caller up the chain is now colored.
+Это *разумный* асинхронный код. Злоупотребления `Arc<Mutex>` нет, есть только последовательные `await`. Большинство разработчиков напишут так и пойдут дальше.
 
-### Version B: Sync Core, Async Shell
+Но посмотрите, что получилось. `validate_items`, `validate_quantities`, `calculate_pricing` и `Receipt::new` — чистые функции. Они попали в асинхронный контекст только потому, что шаги 2 и 4 требуют ввода-вывода. Вся функция обязана быть асинхронной. Её тесты требуют среды исполнения. Каждый вызывающий наверх по цепочке тоже получил раскраску.
 
-The alternative: separate *what to decide* from *how to fetch*:
+### Вариант B: синхронное ядро, асинхронная оболочка
+
+Альтернатива: отделить *что решить* от *как получить данные*.
 
 ```rust
-// core.rs — pure business logic, zero async, zero tokio dependency
+// core.rs: чистая бизнес-логика, без асинхронности и без зависимости от tokio
 
 pub fn validate_order(order: &Order) -> Result<ValidatedOrder, OrderError> {
     validate_items(order)?;
@@ -107,42 +110,43 @@ pub fn finalize(
 ```
 
 ```rust
-// shell.rs — thin async orchestrator
+// shell.rs: тонкая асинхронная оболочка.
 //
-// Note: the `?` on network calls requires `impl From<reqwest::Error> for OrderError`
-// (or a unified error enum). See ch12 for async error handling patterns.
+// Примечание: оператор ? на сетевых вызовах требует
+// impl From<reqwest::Error> for OrderError или единого перечисления
+// ошибок. См. главу 12.
 
 use crate::core;
 
 pub async fn process_order(order: Order) -> Result<Receipt, OrderError> {
-    // Sync: validate
+    // Синхронно: проверка
     let validated = core::validate_order(&order)?;
 
-    // Async: fetch inventory (this is the shell's job)
+    // Асинхронно: получаем остатки. Это задача оболочки
     let stock = inventory_client.check(&validated.items).await?;
 
-    // Sync: apply business rule to fetched data
+    // Синхронно: применяем бизнес-правило к полученным данным
     let stocked = core::check_stock(&validated, &stock)?;
 
-    // Async: fetch discount
+    // Асинхронно: получаем скидку
     let discount = discount_service.lookup(order.customer_id).await?;
 
-    // Sync: finalize
+    // Синхронно: завершаем
     Ok(core::finalize(&stocked, discount))
 }
 ```
 
-The async shell is a **pipeline of fetch → decide → fetch → decide**. Each "decide" step is a sync function that takes the I/O result as input instead of reaching out for it.
+Асинхронная оболочка — это **конвейер «получить → решить → получить → решить»**. Каждый шаг «решить» — синхронная функция. Она принимает результат ввода-вывода как аргумент, а не запрашивает его сама.
 
-### Testing the Difference
+### Сравнение тестов
 
-The sync core tests every business rule without a runtime or mocks:
+Синхронное ядро проверяет каждое бизнес-правило без среды исполнения и подмен:
 
 ```rust
 #[test]
 fn out_of_stock_rejects_order() {
     let order = validated_order(vec![item("widget", 10)]);
-    let stock = stock_result(vec![("widget", 3)]); // only 3 available
+    let stock = stock_result(vec![("widget", 3)]); // доступно только 3
 
     let result = core::check_stock(&order, &stock);
     assert_eq!(result.unwrap_err(), OrderError::OutOfStock(vec!["widget"]));
@@ -150,137 +154,135 @@ fn out_of_stock_rejects_order() {
 
 #[test]
 fn discount_applied_correctly() {
-    let order = stocked_order(100_00); // price in cents
+    let order = stocked_order(100_00); // цена в копейках
     let receipt = core::finalize(&order, Discount::Percent(15));
     assert_eq!(receipt.final_price, 85_00);
 }
 ```
 
-The async shell gets a thinner *integration* test that verifies the wiring, not the logic:
+Асинхронная оболочка получает тонкий *интеграционный* тест. Он проверяет связи, а не логику:
 
 ```rust
 #[tokio::test]
 async fn process_order_integration() {
-    let mock_inventory = mock_service(/* returns stock */);
-    let mock_discounts = mock_service(/* returns 10% */);
+    let mock_inventory = mock_service(/* возвращает остатки */);
+    let mock_discounts = mock_service(/* возвращает 10 % */);
     let receipt = process_order(sample_order()).await.unwrap();
     assert!(receipt.final_price > 0);
-    // Logic correctness is already proven by core tests above
+    // Корректность логики уже доказана тестами ядра выше
 }
 ```
 
-### Why This Matters
+### Почему это важно
 
-| Concern | Async through the core | Sync core + async shell |
+| Свойство | Асинхронность во всём ядре | Синхронное ядро и асинхронная оболочка |
 |---|---|---|
-| Business rules testable without runtime | No | **Yes** |
-| Number of unit tests needing `#[tokio::test]` | All of them | **Only integration tests** |
-| I/O failures entangled with logic errors | Yes — one `Result` type for both | **No** — sync returns logic errors, shell handles I/O errors |
-| `validate_order` reusable in CLI / WASM / batch | No — pulls in tokio transitively | **Yes** — pure `fn` |
-| Stack traces through business logic | Interleaved with runtime frames | **Clean** |
-| Can swap HTTP client for gRPC later | Requires changing core functions | **Shell change only** |
+| Бизнес-правила проверяют без среды исполнения | Нет | **Да** |
+| Число модульных тестов с `#[tokio::test]` | Все | **Только интеграционные** |
+| Ошибки ввода-вывода смешаны с ошибками логики | Да, один тип `Result` для обоих | **Нет**: ядро возвращает ошибки логики, оболочка обрабатывает ошибки ввода-вывода |
+| `validate_order` применяют в утилите, WASM и пакетной обработке | Нет: tokio попадает транзитивно | **Да**: чистая `fn` |
+| Трассировки стека через бизнес-логику | Перемешаны с кадрами среды | **Чистые** |
+| Замена HTTP-клиента на gRPC | Требует правки функций ядра | **Правка только в оболочке** |
 
-The key insight: **the I/O calls in steps 2 and 4 don't *need* to be inside the business logic. They're inputs to it.** The sync core takes `StockResult` and `Discount` as arguments. Where those values came from — HTTP, gRPC, a test fixture, a cache — is the shell's concern.
+Главная мысль: **вызовы ввода-вывода на шагах 2 и 4 не обязаны быть внутри бизнес-логики. Это её входные данные.** Синхронное ядро принимает `StockResult` и `Discount` как аргументы. Откуда они пришли — HTTP, gRPC, тестовая заготовка или кэш — забота оболочки.
 
-## The `spawn_blocking` Smell
+## Запах `spawn_blocking`
 
-Chapter 12 introduced `spawn_blocking` as a fix for accidentally blocking the executor. That's the right fix when you have a one-off blocking call — `std::fs::read`, a compression library, a legacy FFI function.
+В главе 12 `spawn_blocking` показан как исправление случайной блокировки исполнителя. Это верное исправление для разового блокирующего вызова: `std::fs::read`, библиотека сжатия, старая функция FFI.
 
-But if you find yourself wrapping large sections of code in `spawn_blocking`:
+Но если вы оборачиваете в `spawn_blocking` большие участки кода:
 
 ```rust
 async fn handler(req: Request) -> Response {
-    // If this is your codebase, the boundary is in the wrong place
+    // Если так выглядит ваш код, граница проведена неверно
     tokio::task::spawn_blocking(move || {
-        let validated = validate(&req);       // sync
-        let enriched = enrich(validated);      // sync
-        let result = process(enriched);        // sync
-        let output = format_response(result);  // sync
+        let validated = validate(&req);       // синхронно
+        let enriched = enrich(validated);      // синхронно
+        let result = process(enriched);        // синхронно
+        let output = format_response(result);  // синхронно
         output
     }).await.unwrap()
 }
 ```
 
-...that's the codebase telling you: **this logic was never async to begin with.** You don't need `spawn_blocking` — you need a sync module that the async handler calls directly:
+...этот код говорит вам: **логика никогда не была асинхронной.** Вам не нужен `spawn_blocking`. Вам нужен синхронный модуль, который асинхронный обработчик вызывает напрямую:
 
 ```rust
 async fn handler(req: Request) -> Response {
-    // validate → enrich → process → format are all sync.
-    // No spawn_blocking needed — they're fast and CPU-light.
+    // validate, enrich, process и format синхронны.
+    // spawn_blocking не нужен: они быстры и почти не нагружают процессор.
     let response = my_core::handle(req);
     response
 }
 ```
 
-Reserve `spawn_blocking` for genuinely heavy CPU work (parsing large payloads, image processing, compression) where the time cost would actually starve the executor. For ordinary business logic that runs in microseconds, a direct sync call is simpler and correct.
+Оставляйте `spawn_blocking` для действительно тяжёлых вычислений: разбор больших сообщений, обработка изображений, сжатие. Там время работы действительно заморит исполнитель. Для обычной бизнес-логики, которая выполняется за микросекунды, прямой синхронный вызов проще и правильнее.
 
-## Libraries: Sync First, Async Wrapper Optional
+## Библиотеки: сначала синхронный API
 
-The boundary question is even more consequential for library authors. A sync library can be used from both sync and async callers:
+Для авторов библиотек вопрос границы ещё важнее. Синхронную библиотеку применяют и синхронный, и асинхронный код:
 
 ```rust
-// A sync library — usable everywhere
+// Синхронная библиотека: применима везде
 let report = my_lib::analyze(&data);
 
-// Caller A: sync CLI
+// Вызывающий A: синхронная утилита
 fn main() {
     let report = my_lib::analyze(&data);
     println!("{report}");
 }
 
-// Caller B: async handler, works fine
+// Вызывающий B: асинхронный обработчик, всё работает
 async fn handler() -> Json<Report> {
-    let report = my_lib::analyze(&data); // sync call in async context — fine
+    let report = my_lib::analyze(&data); // синхронный вызов в асинхронном контексте допустим
     Json(report)
 }
 
-// Caller C: heavy analysis — caller decides to offload
+// Вызывающий C: тяжёлый анализ. Он сам решает вынести работу в отдельный поток
 async fn handler_heavy() -> Json<Report> {
     let data = data.clone();
     let report = tokio::task::spawn_blocking(move || {
-        my_lib::analyze(&data) // caller controls the async boundary
+        my_lib::analyze(&data) // границу асинхронности задаёт вызывающий
     }).await.unwrap();
     Json(report)
 }
 ```
 
-An async library forces *all* callers into a runtime:
+Асинхронная библиотека загоняет *всех* вызывающих в среду исполнения:
 
 ```rust
-// An async library — only usable from async contexts
-let report = my_lib::analyze(&data).await; // caller MUST be async
+// Асинхронная библиотека: применима только в асинхронном контексте
+let report = my_lib::analyze(&data).await; // вызывающий обязан быть асинхронным
 
-// Sync caller? Now you need block_on — and hope there's no nested runtime
+// Синхронный вызывающий? Нужен block_on, и надежда, что вложенной среды нет.
 let report = tokio::runtime::Runtime::new().unwrap().block_on(
     my_lib::analyze(&data)
-); // fragile, panic-prone if already inside a runtime
+); // хрупко: паника, если среда уже запущена
 ```
 
-**Default to sync APIs.** If your library does pure computation, data transformation, or parsing, there is no reason for it to be async. If it does I/O, consider offering a sync core with an optional async convenience layer behind a feature flag — let the caller own the boundary decision.
+**По умолчанию делайте синхронный API.** Если библиотека только вычисляет, преобразует данные или разбирает текст, асинхронность ей не нужна. Если библиотека работает с вводом-выводом, дайте синхронное ядро и необязательный асинхронный слой за флагом сборки. Пусть границу выбирает вызывающий.
 
-## When Async Belongs in the Core
+## Когда асинхронность нужна в ядре
 
-Not everything can be cleanly separated. Async belongs in your core logic when:
+Не всё можно разделить чисто. Асинхронность нужна в ядре логики в трёх случаях.
 
-- **Fan-out/fan-in is the logic.** If your business rule is "query 5 pricing services concurrently and return the cheapest," the concurrency *is* the logic, not plumbing. Forcing this through sync + threads is reinventing a worse async.
+- **Разветвление и сбор — это и есть логика.** Если правило звучит «опроси 5 сервисов цен одновременно и верни минимальную», одновременность *является* логикой, а не технической обвязкой. Если вынести её в синхронный код с потоками, получится худшая копия асинхронности.
+- **Потоковая обработка — это логика.** Обработка непрерывного потока событий с обратным давлением — нетривиальная прикладная логика, а не просто обёртка над вводом-выводом.
+- **Долгоживущие соединения с состоянием.** Обработчики WebSocket, двунаправленные потоки gRPC и автоматы протоколов имеют переходы состояний, связанные с событиями ввода-вывода. Итоговый проект в [главе 17](ch17-capstone-project.md), асинхронный чат-сервер, — ровно этот случай: одновременные соединения, рассылка по комнатам и корректное завершение по своей природе асинхронны.
 
-- **Streaming is the logic.** Processing a continuous event stream with backpressure — the stream management is non-trivial business logic, not just an I/O wrapper.
+**Проверка:** если без `async` функцию пришлось бы заменять потоками, каналами или ручным опросом, асинхронность оправдана. Если без `async` достаточно удалить ключевое слово и ничего не менять, асинхронность была не нужна.
 
-- **Long-lived stateful connections.** WebSocket handlers, gRPC bidirectional streams, and protocol state machines have state transitions inherently tied to I/O events. The capstone project in [ch17](ch17-capstone-project.md) — an async chat server — is exactly this case: concurrent connections, room-based fan-out, and graceful shutdown are fundamentally async work.
-
-**The test:** if removing `async` from a function would require replacing it with threads, channels, or manual polling, then async is pulling its weight. If removing `async` would just mean deleting the keyword with no other changes, it never needed to be async.
-
-## Decision Rule
+## Правило выбора
 
 ```mermaid
 graph TD
-    START["Should this function be async?"] --> IO{"Does it do I/O?"}
-    IO -->|No| SYNC["sync fn — always"]
-    IO -->|Yes| BOUNDARY{"Is it at the boundary?<br/>handler, main loop, accept()"}
-    BOUNDARY -->|Yes| ASYNC_SHELL["async fn — this is the shell"]
-    BOUNDARY -->|No| CORE_IO{"Is the I/O the core logic?<br/>fan-out, streaming, stateful conn"}
-    CORE_IO -->|Yes| ASYNC_CORE["async fn — justified"]
-    CORE_IO -->|No| EXTRACT["Extract logic into sync fn.<br/>Pass I/O results in as arguments."]
+    START["Нужна ли этой функции асинхронность?"] --> IO{"Работает с вводом-выводом?"}
+    IO -->|Нет| SYNC["синхронная fn: всегда"]
+    IO -->|Да| BOUNDARY{"Находится на границе?<br/>обработчик, главный цикл, accept()"}
+    BOUNDARY -->|Да| ASYNC_SHELL["async fn: это оболочка"]
+    BOUNDARY -->|Нет| CORE_IO{"Ввод-вывод — суть логики?<br/>разветвление, поток,<br/>соединение с состоянием"}
+    CORE_IO -->|Да| ASYNC_CORE["async fn: оправдана"]
+    CORE_IO -->|Нет| EXTRACT["Вынесите логику в синхронную fn.<br/>Передайте результаты ввода-вывода<br/>аргументами."]
 
     style SYNC fill:#d4efdf,stroke:#27ae60,color:#000
     style ASYNC_SHELL fill:#e8f4f8,stroke:#2980b9,color:#000
@@ -288,26 +290,27 @@ graph TD
     style EXTRACT fill:#d4efdf,stroke:#27ae60,color:#000
 ```
 
-> **Rule of thumb:** Start sync. Add async only at the outermost I/O boundary. Pull it inward only when you can articulate *which concurrent I/O operations* justify the complexity tax.
+> **Правило:** начинайте с синхронного кода. Добавляйте асинхронность только на внешней границе ввода-вывода. Переносите её внутрь, только если можете назвать *конкретные одновременные операции ввода-вывода*, которые оправдывают сложность.
 
 ---
 
 <details>
-<summary><strong>🏋️ Exercise: Extract the Sync Core</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: вынесите синхронное ядро</strong> (нажмите, чтобы раскрыть)</summary>
 
-The following axum handler has async contamination — business logic mixed with I/O. Refactor it into a sync core module and a thin async shell.
+Этот обработчик axum смешивает логику и ввод-вывод. Перестройте его в синхронный модуль ядра и тонкую асинхронную оболочку.
 
 ```rust
 use axum::{Json, extract::Path};
 
 async fn get_device_report(Path(device_id): Path<String>) -> Result<Json<Report>, AppError> {
-    // Fetch raw telemetry from the device over HTTP
+    // Получаем исходные данные телеметрии устройства по HTTP
     let raw = reqwest::get(format!("http://bmc-{device_id}/telemetry"))
         .await?
         .json::<RawTelemetry>()
         .await?;
 
-    // Business logic: convert raw sensor readings to calibrated values
+    // Бизнес-логика: преобразуем исходные показания датчиков
+    // в откалиброванные значения
     let mut readings = Vec::new();
     for sensor in &raw.sensors {
         let calibrated = (sensor.raw_value as f64) * sensor.scale + sensor.offset;
@@ -324,7 +327,7 @@ async fn get_device_report(Path(device_id): Path<String>) -> Result<Json<Report>
         });
     }
 
-    // Business logic: classify device health
+    // Бизнес-логика: определяем состояние устройства
     let critical_count = readings.iter()
         .filter(|r| r.value > 90.0)
         .count();
@@ -332,7 +335,7 @@ async fn get_device_report(Path(device_id): Path<String>) -> Result<Json<Report>
                  else if critical_count > 0 { Health::Warning }
                  else { Health::Ok };
 
-    // Fetch device metadata from inventory service
+    // Получаем метаданные устройства из сервиса инвентаризации
     let meta = reqwest::get(format!("http://inventory/devices/{device_id}"))
         .await?
         .json::<DeviceMetadata>()
@@ -348,21 +351,21 @@ async fn get_device_report(Path(device_id): Path<String>) -> Result<Json<Report>
 }
 ```
 
-**Your goals:**
+**Цели:**
 
-1. Create `core.rs` with sync functions: `calibrate_sensors`, `classify_health`, and `build_report`
-2. Create `shell.rs` with a thin async handler that fetches, then calls the sync core
-3. Write `#[test]` (not `#[tokio::test]`) for: a sensor out of range, health classification thresholds, and a normal report
+1. Создайте `core.rs` с синхронными функциями `calibrate_sensors`, `classify_health` и `build_report`
+2. Создайте `shell.rs` с тонким асинхронным обработчиком: получает данные, затем вызывает синхронное ядро
+3. Напишите тесты `#[test]`, а не `#[tokio::test]`, для трёх случаев: показание вне диапазона, пороги классификации, обычный отчёт
 
-**Hints:**
-- The sync core should take `RawTelemetry` and `DeviceMetadata` as inputs — it should never know those came from HTTP.
-- You'll need to define small test helper functions (e.g., `raw_telemetry()`, `sensor()`, `reading()`, `device_meta()`) that construct test fixtures. Their signatures should be obvious from usage.
+**Подсказки:**
+- Синхронное ядро принимает `RawTelemetry` и `DeviceMetadata` как входные данные. Оно не должно знать, что они пришли по HTTP.
+- Понадобятся небольшие вспомогательные функции для тестовых данных: `raw_telemetry()`, `sensor()`, `reading()`, `device_meta()`. Их подписи понятны из примеров применения.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
-// core.rs — zero async dependency
+// core.rs: без асинхронных зависимостей
 
 pub fn calibrate_sensors(raw: &RawTelemetry) -> Result<Vec<CalibratedReading>, AppError> {
     raw.sensors.iter().map(|sensor| {
@@ -406,7 +409,7 @@ pub fn build_report(
 ```
 
 ```rust
-// shell.rs — async boundary only
+// shell.rs: только граница асинхронности
 
 pub async fn get_device_report(
     Path(device_id): Path<String>,
@@ -428,9 +431,9 @@ pub async fn get_device_report(
 ```
 
 ```rust
-// core_tests.rs — no runtime needed
+// core_tests.rs: среда исполнения не нужна
 
-// Test fixture helpers — construct data without any I/O
+// Вспомогательные функции для тестовых данных: без ввода-вывода
 fn sensor(name: &str, raw_value: f64, valid_range: std::ops::Range<f64>) -> RawSensor {
     RawSensor {
         name: name.into(),
@@ -465,10 +468,10 @@ fn sensor_out_of_range_rejected() {
 #[test]
 fn health_classification() {
     let readings = vec![
-        reading("a", 50.0),  // ok
-        reading("b", 95.0),  // critical
-        reading("c", 91.0),  // critical
-        reading("d", 92.0),  // critical
+        reading("a", 50.0),  // норма
+        reading("b", 95.0),  // критично
+        reading("c", 91.0),  // критично
+        reading("d", 92.0),  // критично
     ];
     assert_eq!(core::classify_health(&readings), Health::Critical);
 }
@@ -484,19 +487,19 @@ fn normal_report() {
 }
 ```
 
-**What changed:** The async handler went from 30 lines of mixed logic and I/O to 8 lines of pure orchestration. The business rules (calibration math, range validation, health thresholds) are now tested with `#[test]`, run in milliseconds, and have zero dependency on tokio, reqwest, or any HTTP mock server.
+**Что изменилось:** асинхронный обработчик уменьшился с 30 строк смешанной логики и ввода-вывода до 8 строк чистой оркестрации. Бизнес-правила (калибровка, проверка диапазона, пороги состояния) проверяют через `#[test]`. Тест идёт миллисекунды и не зависит от tokio, reqwest и поддельного HTTP-сервера.
 
 </details>
 </details>
 
 ---
 
-> **Key Takeaways:**
+> **Главное:**
 >
-> 1. Async is an **I/O multiplexing optimization**, not an application architecture. Most business logic is sync.
-> 2. **Sync core, async shell:** keep business rules in pure sync functions that take I/O results as arguments. The async shell orchestrates fetches and calls the core.
-> 3. If you're wrapping large blocks in `spawn_blocking`, **the boundary is in the wrong place** — refactor the logic into a sync module instead.
-> 4. **Libraries should default to sync APIs.** An async library forces all callers into a runtime; a sync library lets the caller own the async boundary.
-> 5. Async earns its keep for **fan-out/fan-in, streaming, and stateful connections** — the cases where the concurrency *is* the business logic.
+> 1. Асинхронность — **оптимизация мультиплексирования ввода-вывода**, а не архитектура приложения. Большая часть бизнес-логики синхронна.
+> 2. **Синхронное ядро, асинхронная оболочка.** Бизнес-правила живут в чистых синхронных функциях и получают результаты ввода-вывода аргументами. Асинхронная оболочка строит последовательность запросов и вызывает ядро.
+> 3. Если вы оборачиваете большие блоки в `spawn_blocking`, **граница проведена неверно**. Перенесите логику в синхронный модуль.
+> 4. **Библиотекам нужен синхронный API по умолчанию.** Асинхронная библиотека загоняет всех вызывающих в среду исполнения. Синхронная позволяет вызывающему самому задать границу.
+> 5. Асинхронность оправдана при **разветвлении и сборе, потоковой обработке и соединениях с состоянием**. Там одновременность *является* бизнес-логикой.
 >
-> **See also:** [Ch12 — Common Pitfalls](ch12-common-pitfalls.md) (spawn_blocking as a tactical fix) · [Ch13 — Production Patterns](ch13-production-patterns.md) (backpressure, structured concurrency) · [Ch17 — Capstone: Async Chat Server](ch17-capstone-project.md) (a case where async is the right architecture)
+> **См. также:** [глава 12 — типичные ошибки](ch12-common-pitfalls.md) о `spawn_blocking` как тактическом исправлении · [глава 13 — промышленные приёмы](ch13-production-patterns.md) об обратном давлении и структурированной многозадачности · [глава 17 — итоговый проект: асинхронный чат-сервер](ch17-capstone-project.md), где асинхронность — верная архитектура

@@ -1,24 +1,24 @@
-# 10. Async Traits 🟡
+# 10. Асинхронные трейты 🟡
 
-> **What you'll learn:**
-> - Why async methods in traits took years to stabilize
-> - RPITIT: native async trait methods (Rust 1.75+)
-> - The dyn dispatch challenge and `Send` bounds via `trait_variant`
-> - Async closures (Rust 1.85+): `async Fn()` and `async FnOnce()`
+> **Что вы изучите:**
+> - Почему асинхронные методы в трейтах стабилизировали только через несколько лет
+> - RPITIT: асинхронные методы трейта в языке, Rust 1.75+
+> - Сложность динамической диспетчеризации и ограничения `Send` через `trait_variant`
+> - Асинхронные замыкания, Rust 1.85+: `async Fn()` и `async FnOnce()`
 
 ```mermaid
 graph TD
-    subgraph "Async Trait Approaches"
+    subgraph "Подходы к асинхронным трейтам"
         direction TB
-        RPITIT["RPITIT (Rust 1.75+)<br/>async fn in trait<br/>Static dispatch only"]
-        VARIANT["trait_variant<br/>Auto-generates Send variant<br/>Static dispatch only"]
-        BOXED["Box&lt;dyn Future&gt;<br/>Manual boxing<br/>Works everywhere"]
-        CLOSURE["Async Closures (1.85+)<br/>async Fn() / async FnOnce()<br/>Callbacks & middleware"]
+        RPITIT["RPITIT (Rust 1.75+)<br/>async fn в трейте<br/>Только статическая диспетчеризация"]
+        VARIANT["trait_variant<br/>Сам создаёт вариант с Send<br/>Только статическая диспетчеризация"]
+        BOXED["Box&lt;dyn Future&gt;<br/>Ручная упаковка<br/>Работает везде"]
+        CLOSURE["Асинхронные замыкания (1.85+)<br/>async Fn() / async FnOnce()<br/>Обратные вызовы и промежуточные слои"]
     end
 
-    RPITIT -->|"Need Send?"| VARIANT
-    RPITIT -->|"Need dyn?"| BOXED
-    CLOSURE -->|"Replaces"| BOXED
+    RPITIT -->|"Нужен Send?"| VARIANT
+    RPITIT -->|"Нужна dyn?"| BOXED
+    CLOSURE -->|"Заменяет"| BOXED
 
     style RPITIT fill:#d4efdf,stroke:#27ae60,color:#000
     style VARIANT fill:#e8f4f8,stroke:#2980b9,color:#000
@@ -26,29 +26,29 @@ graph TD
     style CLOSURE fill:#e8daef,stroke:#8e44ad,color:#000
 ```
 
-## The History: Why It Took So Long
+## История: почему это заняло годы
 
-Async methods in traits were Rust's most requested feature for years. The problem:
+Асинхронные методы в трейтах много лет были самой запрашиваемой возможностью Rust. Проблема:
 
 ```rust
-// This didn't compile until Rust 1.75 (Dec 2023):
+// Код не компилировался до Rust 1.75 (декабрь 2023):
 trait DataStore {
     async fn get(&self, key: &str) -> Option<String>;
 }
-// Why? Because async fn returns `impl Future<Output = T>`,
-// and `impl Trait` in trait return position wasn't supported.
+// Причина: async fn возвращает impl Future<Output = T>,
+// а impl Trait в позиции возврата трейта не поддерживался.
 ```
 
-The fundamental challenge: when a trait method returns `impl Future`, each implementor returns a *different concrete type*. The compiler needs to know the size of the return type, but trait methods are dynamically dispatched.
+Основная сложность: когда метод трейта возвращает `impl Future`, каждая реализация возвращает *свой конкретный тип*. Компилятору нужен размер типа возврата, но методы трейта вызывают динамически.
 
-### RPITIT: Return Position Impl Trait in Trait
+### RPITIT: impl Trait в позиции возврата трейта
 
-Since Rust 1.75, this just works for static dispatch:
+С Rust 1.75 это работает для статической диспетчеризации:
 
 ```rust
 trait DataStore {
     async fn get(&self, key: &str) -> Option<String>;
-    // Desugars to:
+    // Разворачивается в:
     // fn get(&self, key: &str) -> impl Future<Output = Option<String>>;
 }
 
@@ -62,7 +62,7 @@ impl DataStore for InMemoryStore {
     }
 }
 
-// ✅ Works with generics (static dispatch):
+// ✅ Работает с обобщениями (статическая диспетчеризация):
 async fn lookup<S: DataStore>(store: &S, key: &str) {
     if let Some(val) = store.get(key).await {
         println!("{key} = {val}");
@@ -70,51 +70,51 @@ async fn lookup<S: DataStore>(store: &S, key: &str) {
 }
 ```
 
-### dyn Dispatch and Send Bounds
+### Динамическая диспетчеризация и ограничения Send
 
-The limitation: you can't use `dyn DataStore` directly because the compiler doesn't know the size of the returned future:
+Ограничение: `dyn DataStore` напрямую применить нельзя. Компилятор не знает размер возвращаемого фьючера.
 
 ```rust
-// ❌ Doesn't work:
+// ❌ Не работает:
 // async fn lookup_dyn(store: &dyn DataStore, key: &str) { ... }
-// Error: the trait `DataStore` is not dyn-compatible because method `get`
-//        is `async`
+// Ошибка: трейт `DataStore` несовместим с dyn: метод `get`
+//        объявлен как `async`
 
-// ✅ Workaround: Return a boxed future
+// ✅ Обход: возвращаем упакованный фьючер
 trait DynDataStore {
     fn get(&self, key: &str) -> Pin<Box<dyn Future<Output = Option<String>> + Send + '_>>;
 }
 ```
 
-**The Send problem**: In multi-threaded runtimes, spawned tasks must be `Send`. But async trait methods don't automatically add `Send` bounds:
+**Проблема `Send`.** В многопоточных средах запущенные задачи должны реализовать `Send`. Асинхронные методы трейта не добавляют ограничение `Send` автоматически.
 
 ```rust
 trait Worker {
-    async fn run(self); // Future might or might not be Send
+    async fn run(self); // Фьючер может быть Send, а может и не быть
 }
 
 struct MyWorker;
 
 impl Worker for MyWorker {
     async fn run(self) {
-        // If this uses !Send types, the future is !Send
+        // Если здесь применяются типы !Send, фьючер тоже !Send
         let rc = std::rc::Rc::new(42);
         some_work().await;
         println!("{rc}");
     }
 }
 
-// ❌ This fails because the future is !Send (Rc is !Send):
-// tokio::spawn(worker.run()); // Requires Send + 'static
+// ❌ Ошибка: фьючер имеет !Send, потому что Rc имеет !Send.
+// tokio::spawn(worker.run()); // Требуется Send + 'static
 //
-// Note: We use `self` (owned) here because tokio::spawn also
-// requires 'static — a future borrowing &self can't be 'static.
-// Even without Rc, `async fn run(&self)` wouldn't be spawnable.
+// Примечание: здесь применён self по значению. tokio::spawn требует
+// 'static, а фьючер, который заимствует &self, не может быть 'static.
+// Даже без Rc метод async fn run(&self) нельзя запустить через spawn.
 ```
 
-### The trait_variant Crate
+### Крейт trait_variant
 
-The `trait_variant` crate (from the Rust async working group) generates a `Send` variant automatically:
+Крейт `trait_variant` из рабочей группы Rust по асинхронности сам создаёт вариант с `Send`:
 
 ```rust
 // Cargo.toml: trait-variant = "0.1"
@@ -125,63 +125,60 @@ trait DataStore {
     async fn set(&self, key: &str, value: String);
 }
 
-// Now you have two traits:
-// - DataStore: no Send bound on the futures
-// - SendDataStore: all futures are Send
-// Both have the same methods, implementors implement DataStore
-// and get SendDataStore for free if their futures are Send.
+// Теперь есть два трейта:
+// - DataStore: без ограничения Send у фьючеров
+// - SendDataStore: все фьючеры реализуют Send
+// Методы совпадают. Реализации пишут только DataStore и бесплатно
+// получают SendDataStore, если их фьючеры реализуют Send.
 
-// Use SendDataStore when you need to spawn tasks:
+// Применяйте SendDataStore, когда нужен spawn задач:
 async fn spawn_lookup<S: SendDataStore + 'static>(store: Arc<S>) {
     tokio::spawn(async move {
         store.get("key").await;
     });
 }
 
-// ⚠️ Note: trait_variant does NOT enable dyn dispatch.
-// The generated trait still uses `impl Future`, so `dyn SendDataStore`
-// is not dyn compatible. For dyn dispatch, you still need manual boxing
-// (see the Box::pin approach above) or the `async-trait` crate.
+// ⚠️ Примечание: trait_variant НЕ включает динамическую диспетчеризацию.
+// Порождаемый трейт по-прежнему возвращает impl Future, поэтому
+// dyn SendDataStore несовместим с dyn. Для динамической диспетчеризации
+// нужна ручная упаковка (Box::pin, см. выше) или крейт async-trait.
 ```
 
-### Quick Reference: Async Traits
+### Краткая справка: асинхронные трейты
 
-| Approach | Static Dispatch | Dynamic Dispatch | Send | Syntax Overhead |
+| Подход | Статическая диспетчеризация | Динамическая диспетчеризация | Send | Накладные расходы на синтаксис |
 |----------|:---:|:---:|:---:|---|
-| Native `async fn` in trait | ✅ | ❌ | Implicit | None |
-| `trait_variant` | ✅ | ❌ | Explicit | `#[trait_variant::make]` |
-| Manual `Box::pin` | ✅ | ✅ | Explicit | High |
-| `async-trait` crate | ✅ | ✅ | `#[async_trait]` | Medium (proc macro) |
+| `async fn` в трейте | ✅ | ❌ | Неявно | Нет |
+| `trait_variant` | ✅ | ❌ | Явно | `#[trait_variant::make]` |
+| Ручной `Box::pin` | ✅ | ✅ | Явно | Высокие |
+| Крейт `async-trait` | ✅ | ✅ | `#[async_trait]` | Средние, процедурный макрос |
 
-> **Recommendation**: For new code (Rust 1.75+), use native async traits. Add
-> `trait_variant` when you need `Send` bounds for spawning tasks. For `dyn`
-> dispatch, use manual `Box::pin` or the `async-trait` crate. The native
-> approach is zero-cost for static dispatch.
+> **Рекомендация:** в новом коде (Rust 1.75+) применяйте асинхронные трейты языка. Добавляйте `trait_variant`, когда для `spawn` нужны ограничения `Send`. Для `dyn` применяйте ручной `Box::pin` или крейт `async-trait`. Встроенный подход не даёт накладных расходов при статической диспетчеризации.
 
-### Async Closures (Rust 1.85+)
+### Асинхронные замыкания (Rust 1.85+)
 
-Since Rust 1.85, `async closures` are stable — closures that capture their environment and return a future:
+С Rust 1.85 стабильны асинхронные замыкания. Такое замыкание захватывает окружение и возвращает фьючер:
 
 ```rust
-// Before 1.85: awkward workaround
+// До 1.85: неудобный обход
 let urls = vec!["https://a.com", "https://b.com"];
 let fetchers: Vec<_> = urls.iter().map(|url| {
     let url = url.to_string();
-    // Returns a non-async closure that returns an async block
+    // Возвращает обычное замыкание, которое возвращает асинхронный блок
     move || async move { reqwest::get(&url).await }
 }).collect();
 
-// After 1.85: async closures just work
+// С 1.85 асинхронные замыкания работают напрямую
 let fetchers: Vec<_> = urls.iter().map(|url| {
     async move || { reqwest::get(url).await }
-    // ↑ This is an async closure — captures url, returns a Future
+    // ↑ Асинхронное замыкание: захватывает url и возвращает Future
 }).collect();
 ```
 
-Async closures implement the new `AsyncFn`, `AsyncFnMut`, and `AsyncFnOnce` traits, which mirror `Fn`, `FnMut`, `FnOnce`:
+Асинхронные замыкания реализуют новые трейты `AsyncFn`, `AsyncFnMut` и `AsyncFnOnce`. Они повторяют `Fn`, `FnMut` и `FnOnce`:
 
 ```rust
-// Generic function accepting an async closure
+// Обобщённая функция, принимающая асинхронное замыкание
 async fn retry<F>(max: usize, f: F) -> Result<String, Error>
 where
     F: AsyncFn() -> Result<String, Error>,
@@ -195,16 +192,15 @@ where
 }
 ```
 
-> **Migration tip**: If you have code using `Fn() -> impl Future<Output = T>`,
-> consider switching to `AsyncFn() -> T` for cleaner signatures.
+> **При переходе:** если в коде есть `Fn() -> impl Future<Output = T>`, рассмотрите замену на `AsyncFn() -> T`. Подпись станет проще.
 
 <details>
-<summary><strong>🏋️ Exercise: Design an Async Service Trait</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: трейт асинхронного сервиса</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Design a `Cache` trait with async `get` and `set` methods. Implement it twice: once with a `HashMap` (in-memory) and once with a simulated Redis backend (use `tokio::time::sleep` to simulate network latency). Write a generic function that works with both.
+**Задача:** спроектируйте трейт `Cache` с асинхронными методами `get` и `set`. Сделайте две реализации. Первая применяет `HashMap` в памяти. Вторая имитирует Redis и применяет `tokio::time::sleep` для задержки сети. Напишите обобщённую функцию, которая работает с обеими реализациями.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::collections::HashMap;
@@ -217,7 +213,7 @@ trait Cache {
     async fn set(&self, key: &str, value: String);
 }
 
-// --- In-memory implementation ---
+// --- Реализация в памяти ---
 struct MemoryCache {
     store: Mutex<HashMap<String, String>>,
 }
@@ -240,7 +236,7 @@ impl Cache for MemoryCache {
     }
 }
 
-// --- Simulated Redis implementation ---
+// --- Имитация Redis ---
 struct RedisCache {
     store: Mutex<HashMap<String, String>>,
     latency: Duration,
@@ -257,7 +253,7 @@ impl RedisCache {
 
 impl Cache for RedisCache {
     async fn get(&self, key: &str) -> Option<String> {
-        sleep(self.latency).await; // Simulate network round-trip
+        sleep(self.latency).await; // Имитируем сетевой обмен
         self.store.lock().await.get(key).cloned()
     }
 
@@ -267,7 +263,7 @@ impl Cache for RedisCache {
     }
 }
 
-// --- Generic function working with any Cache ---
+// --- Обобщённая функция для любого Cache ---
 async fn cache_demo<C: Cache>(cache: &C, label: &str) {
     cache.set("greeting", "Hello, async!".into()).await;
     let val = cache.get("greeting").await;
@@ -284,19 +280,17 @@ async fn main() {
 }
 ```
 
-**Key takeaway**: The same generic function works with both implementations through static dispatch. No boxing, no allocation overhead. If you need to spawn these futures on a multi-threaded runtime, add `trait_variant::make(SendCache: Send)` to get `Send` bounds. For dynamic dispatch, use manual `Box::pin` or the `async-trait` crate.
+**Главное:** одна обобщённая функция работает с обеими реализациями через статическую диспетчеризацию. Упаковки и лишних выделений памяти нет. Если такие фьючеры нужно запускать в многопоточной среде, добавьте `trait_variant::make(SendCache: Send)` и получите ограничения `Send`. Для динамической диспетчеризации применяйте ручной `Box::pin` или крейт `async-trait`.
 
 </details>
 </details>
 
-> **Key Takeaways — Async Traits**
-> - Since Rust 1.75, you can write `async fn` directly in traits (no `#[async_trait]` crate needed)
-> - `trait_variant::make` auto-generates a `Send` variant for spawning tasks (static dispatch only)
-> - Async closures (`async Fn()`) stabilized in 1.85 — use for callbacks and middleware
-> - Prefer static dispatch (`<S: Service>`) over `dyn` for performance-critical code
+> **Главное — асинхронные трейты**
+> - С Rust 1.75 метод `async fn` можно писать прямо в трейте, без крейта `#[async_trait]`
+> - `trait_variant::make` сам создаёт вариант с `Send` для запуска задач; только статическая диспетчеризация
+> - Асинхронные замыкания `async Fn()` стабильны с 1.85. Применяйте их для обратных вызовов и промежуточных слоёв
+> - В коде с жёсткими требованиями к быстродействию предпочитайте статическую диспетчеризацию `dyn`
 
-> **See also:** [Ch 13 — Production Patterns](ch13-production-patterns.md) for Tower's `Service` trait, [Ch 6 — Building Futures by Hand](ch06-building-futures-by-hand.md) for manual trait implementations
+> **См. также:** [глава 13 — промышленные приёмы](ch13-production-patterns.md) разбирает трейт `Service` из Tower. [Глава 6 — фьючеры вручную](ch06-building-futures-by-hand.md) показывает ручные реализации трейтов.
 
 ***
-
-

@@ -1,40 +1,36 @@
-# 16. Async/Await Essentials 🔴
+# 16. Основы async/await 🔴
 
-> **What you'll learn:**
-> - How Rust's `Future` trait differs from Go's goroutines and Python's asyncio
-> - Tokio quick-start: spawning tasks, `join!`, and runtime configuration
-> - Common async pitfalls and how to fix them
-> - When to offload blocking work with `spawn_blocking`
+> **Что вы изучите:**
+> - Чем трейт `Future` в Rust отличается от горутин Go и asyncio в Python
+> - Быстрый старт с Tokio: запуск задач, `join!`, настройка среды
+> - Частые ошибки асинхронного кода и способы их исправить
+> - Когда выносить блокирующую работу через `spawn_blocking`
 
-## Futures, Runtimes, and `async fn`
+## Фьючеры, среды исполнения и `async fn`
 
-Rust's async model is *fundamentally different* from Go's goroutines or Python's `asyncio`.
-Understanding three concepts is enough to get started:
+Асинхронная модель Rust *принципиально отличается* от горутин Go и `asyncio` в Python. Для начала достаточно понять три понятия.
 
-1. **A `Future` is a lazy state machine** — calling `async fn` doesn't execute anything;
-   it returns a `Future` that must be polled.
-2. **You need a runtime** to poll futures — `tokio`, `async-std`, or `smol`.
-   The standard library defines `Future` but provides no runtime.
-3. **`async fn` is sugar** — the compiler transforms it into a state machine that
-   implements `Future`.
+1. **`Future` — ленивый конечный автомат.** Вызов `async fn` ничего не выполняет: он возвращает `Future`, который нужно опросить.
+2. **Нужна среда исполнения** для опроса фьючеров: `tokio`, `async-std` или `smol`. Стандартная библиотека объявляет `Future`, но среды не даёт.
+3. **`async fn` — синтаксический сахар.** Компилятор превращает функцию в конечный автомат, реализующий `Future`.
 
 ```rust
-// A Future is just a trait:
+// Future — это просто трейт:
 pub trait Future {
     type Output;
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output>;
 }
 
-// async fn desugars to:
+// async fn разворачивается в:
 // fn fetch_data(url: &str) -> impl Future<Output = Result<Vec<u8>, Error>>
 async fn fetch_data(url: &str) -> Result<Vec<u8>, reqwest::Error> {
-    let response = reqwest::get(url).await?;  // .await yields until ready
+    let response = reqwest::get(url).await?;  // .await ждёт готовности
     let bytes = response.bytes().await?;
     Ok(bytes.to_vec())
 }
 ```
 
-### Tokio Quick Start
+### Быстрый старт с Tokio
 
 ```toml
 # Cargo.toml
@@ -48,7 +44,7 @@ use tokio::task;
 
 #[tokio::main]
 async fn main() {
-    // Spawn concurrent tasks (like lightweight threads):
+    // Запускаем одновременные задачи, как лёгкие потоки:
     let handle_a = task::spawn(async {
         sleep(Duration::from_millis(100)).await;
         "task A done"
@@ -59,45 +55,44 @@ async fn main() {
         "task B done"
     });
 
-    // .await both — they run concurrently, not sequentially:
+    // .await для обоих: они работают одновременно, а не последовательно
     let (a, b) = tokio::join!(handle_a, handle_b);
     println!("{}, {}", a.unwrap(), b.unwrap());
 }
 ```
 
-### Async Common Pitfalls
+### Частые ошибки асинхронного кода
 
-| Pitfall | Why It Happens | Fix |
+| Ошибка | Причина | Исправление |
 |---------|---------------|-----|
-| Blocking in async | `std::thread::sleep` or CPU work blocks the executor | Use `tokio::task::spawn_blocking` or `rayon` |
-| `Send` bound errors | Future held across `.await` contains `!Send` type (e.g., `Rc`, `MutexGuard`) | Restructure to drop non-Send values before `.await` |
-| Future not polled | Calling `async fn` without `.await` or spawning — nothing happens | Always `.await` or `tokio::spawn` the returned future |
-| Holding `MutexGuard` across `.await` | `std::sync::MutexGuard` is `!Send`; async tasks may resume on different thread | Use `tokio::sync::Mutex` or drop the guard before `.await` |
-| Accidental sequential execution | `let a = foo().await; let b = bar().await;` runs sequentially | Use `tokio::join!` or `tokio::spawn` for concurrency |
+| Блокировка в асинхронном коде | `std::thread::sleep` или вычисления блокируют исполнитель | Применяйте `tokio::task::spawn_blocking` или `rayon` |
+| Ошибки границы `Send` | Фьючер, живущий через `.await`, содержит тип `!Send`: например, `Rc` или `MutexGuard` | Перестройте код: уничтожьте значение вне `Send` до `.await` |
+| Фьючер не опрашивают | Вызов `async fn` без `.await` и без запуска ничего не делает | Всегда вызывайте `.await` или `tokio::spawn` |
+| `MutexGuard` через `.await` | `std::sync::MutexGuard` имеет `!Send`, а задача может продолжиться в другом потоке | Применяйте `tokio::sync::Mutex` или уничтожайте guard до `.await` |
+| Случайное последовательное выполнение | `let a = foo().await; let b = bar().await;` идёт последовательно | Для одновременности применяйте `tokio::join!` или `tokio::spawn` |
 
 ```rust
-// ❌ Blocking the async executor:
+// ❌ Блокируем асинхронный исполнитель:
 async fn bad() {
-    std::thread::sleep(std::time::Duration::from_secs(5)); // Blocks entire thread!
+    std::thread::sleep(std::time::Duration::from_secs(5)); // Блокирует весь поток
 }
 
-// ✅ Offload blocking work:
+// ✅ Выносим блокирующую работу:
 async fn good() {
     tokio::task::spawn_blocking(|| {
-        std::thread::sleep(std::time::Duration::from_secs(5)); // Runs on blocking pool
+        std::thread::sleep(std::time::Duration::from_secs(5)); // Работа в блокирующем пуле
     }).await.unwrap();
 }
 ```
 
-> **Comprehensive async coverage**: For `Stream`, `select!`, cancellation safety,
-> structured concurrency, and `tower` middleware, see our dedicated
-> **Async Rust Training** guide. This section covers just enough to read and
-> write basic async code.
+> **Подробный разбор асинхронности.** О `Stream`, `select!`, безопасности отмены,
+> структурированной многозадачности и промежуточных слоях `tower` см. отдельную книгу
+> **«Асинхронный Rust»**. Здесь описано ровно столько, сколько нужно для чтения
+> и написания простого асинхронного кода.
 
-### Spawning and Structured Concurrency
+### Запуск задач и структурированная многозадачность
 
-Tokio's `spawn` creates a new asynchronous task — similar to `thread::spawn` but
-much lighter:
+`spawn` в Tokio создаёт новую асинхронную задачу: похоже на `thread::spawn`, но намного легче:
 
 ```rust,ignore
 use tokio::task;
@@ -105,7 +100,7 @@ use tokio::time::{sleep, Duration};
 
 #[tokio::main]
 async fn main() {
-    // Spawn three concurrent tasks
+    // Запускаем три одновременные задачи
     let h1 = task::spawn(async {
         sleep(Duration::from_millis(200)).await;
         "fetched user profile"
@@ -121,7 +116,7 @@ async fn main() {
         "fetched recommendations"
     });
 
-    // Wait for all three concurrently (not sequentially!)
+    // Ждём все три одновременно, а не последовательно
     let (r1, r2, r3) = tokio::join!(h1, h2, h3);
     println!("{}", r1.unwrap());
     println!("{}", r2.unwrap());
@@ -129,85 +124,84 @@ async fn main() {
 }
 ```
 
-**`join!` vs `try_join!` vs `select!`**:
+**`join!`, `try_join!` и `select!`**:
 
-| Macro | Behavior | Use when |
+| Макрос | Поведение | Когда применять |
 |-------|----------|----------|
-| `join!` | Waits for ALL futures | All tasks must complete |
-| `try_join!` | Waits for all, short-circuits on first `Err` | Tasks return `Result` |
-| `select!` | Returns when FIRST future completes | Timeouts, cancellation |
+| `join!` | Ждёт ВСЕ фьючеры | Все задачи должны завершиться |
+| `try_join!` | Ждёт все, но выходит на первой ошибке `Err` | Задачи возвращают `Result` |
+| `select!` | Возвращает результат ПЕРВОГО завершившегося | Таймауты, отмена |
 
 ```rust,ignore
 use tokio::time::{timeout, Duration};
 
 async fn fetch_with_timeout() -> Result<String, Box<dyn std::error::Error>> {
     let result = timeout(Duration::from_secs(5), async {
-        // Simulate slow network call
+        // Имитируем медленный сетевой вызов
         tokio::time::sleep(Duration::from_millis(100)).await;
         Ok::<_, Box<dyn std::error::Error>>("data".to_string())
-    }).await??; // First ? unwraps Elapsed, second ? unwraps inner Result
+    }).await??; // Первый ? снимает Elapsed, второй — внутренний Result
 
     Ok(result)
 }
 ```
 
-### `Send` Bounds and Why Futures Must Be `Send`
+### Границы Send и почему фьючеры должны их соблюдать
 
-When you `tokio::spawn` a future, it may resume on a different OS thread.
-This means the future must be `Send`. Common pitfalls:
+Когда вы передаёте фьючер в `tokio::spawn`, он может продолжиться в другом потоке ОС.
+Значит, фьючер должен реализовать `Send`. Частые ошибки:
 
 ```rust,ignore
 use std::rc::Rc;
 
 async fn not_send() {
-    let rc = Rc::new(42); // Rc is !Send
+    let rc = Rc::new(42); // Rc имеет !Send
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    println!("{}", rc); // rc is held across .await — future is !Send
+    println!("{}", rc); // rc жив через .await, поэтому фьючер !Send
 }
 
-// Fix 1: Drop before .await
+// Исправление 1: уничтожить значение до .await
 async fn fixed_drop() {
     let data = {
         let rc = Rc::new(42);
-        *rc // Copy the value out
-    }; // rc dropped here
+        *rc // Копируем значение наружу
+    }; // Здесь rc уничтожается
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    println!("{}", data); // Just an i32, which is Send
+    println!("{}", data); // Просто i32, а он реализует Send
 }
 
-// Fix 2: Use Arc instead of Rc
+// Исправление 2: применить Arc вместо Rc
 async fn fixed_arc() {
-    let arc = std::sync::Arc::new(42); // Arc is Send
+    let arc = std::sync::Arc::new(42); // Arc реализует Send
     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-    println!("{}", arc); // ✅ Future is Send
+    println!("{}", arc); // ✅ Фьючер реализует Send
 }
 ```
 
-> **Comprehensive async coverage**: For `Stream`, `select!`, cancellation safety,
-> structured concurrency, and `tower` middleware, see our dedicated
-> **Async Rust Training** guide. This section covers just enough to read and
-> write basic async code.
+> **Подробный разбор асинхронности.** О `Stream`, `select!`, безопасности отмены,
+> структурированной многозадачности и промежуточных слоях `tower` см. отдельную книгу
+> **«Асинхронный Rust»**. Здесь описано ровно столько, сколько нужно для чтения
+> и написания простого асинхронного кода.
 
-> **See also:** [Ch 5 — Channels](ch05-channels-and-message-passing.md) for synchronous channels. [Ch 6 — Concurrency](ch06-concurrency-vs-parallelism-vs-threads.md) for OS threads vs async tasks.
+> **См. также:** [глава 5 — каналы](ch05-channels-and-message-passing.md) разбирает синхронные каналы. [Глава 6 — одновременность](ch06-concurrency-vs-parallelism-vs-threads.md) сравнивает потоки ОС и асинхронные задачи.
 
-> **Key Takeaways — Async**
-> - `async fn` returns a lazy `Future` — nothing runs until you `.await` or spawn it
-> - Use `tokio::task::spawn_blocking` for CPU-heavy or blocking work inside async contexts
-> - Don't hold `std::sync::MutexGuard` across `.await` — use `tokio::sync::Mutex` instead
-> - Futures must be `Send` when spawned — drop `!Send` types before `.await` points
+> **Главное — асинхронность**
+> - `async fn` возвращает ленивый `Future`: ничего не выполняется до `.await` или запуска
+> - Для вычислений и блокирующей работы внутри асинхронного кода применяйте `tokio::task::spawn_blocking`
+> - Не удерживайте `std::sync::MutexGuard` через `.await`: применяйте `tokio::sync::Mutex`
+> - При запуске фьючер должен реализовать `Send`: уничтожайте типы `!Send` до точек `.await`
 
 ---
 
-### Exercise: Concurrent Fetcher with Timeout ★★ (~25 min)
+### Упражнение: одновременная загрузка с таймаутом ★★ (около 25 минут)
 
-Write an async function `fetch_all` that spawns three `tokio::spawn` tasks, each
-simulating a network call with `tokio::time::sleep`. Join all three with
-`tokio::try_join!` wrapped in `tokio::time::timeout(Duration::from_secs(5), ...)`.
-Return `Result<Vec<String>, ...>` or an error if any task fails or the deadline
-expires.
+Напишите асинхронную функцию `fetch_all`, которая запускает три задачи через `tokio::spawn`.
+Каждая имитирует сетевой вызов через `tokio::time::sleep`. Дождитесь всех трёх через
+`tokio::try_join!`, обёрнутый в `tokio::time::timeout(Duration::from_secs(5), ...)`.
+Верните `Result<Vec<String>, ...>` или ошибку, если задача отказала или истёк срок.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust,ignore
 use tokio::time::{sleep, timeout, Duration};
@@ -243,4 +237,3 @@ async fn main() {
 </details>
 
 ***
-

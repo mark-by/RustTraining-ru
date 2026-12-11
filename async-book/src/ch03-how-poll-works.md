@@ -1,45 +1,45 @@
-# 3. How Poll Works 🟡
+# 3. Как работает опрос 🟡
 
-> **What you'll learn:**
-> - The executor's poll loop: poll → pending → wake → poll again
-> - How to build a minimal executor from scratch
-> - Spurious wake rules and why they matter
-> - Utility functions: `poll_fn()` and `yield_now()`
+> **Что вы изучите:**
+> - Цикл опроса в исполнителе: опрос → ожидание → пробуждение → новый опрос
+> - Как написать простейший исполнитель с нуля
+> - Правила ложных пробуждений и их значение
+> - Вспомогательные функции: `poll_fn()` и `yield_now()`
 
-## The Polling State Machine
+## Конечный автомат опроса
 
-The executor runs a loop: poll a future, if it's `Pending`, park it until its waker fires, then poll again. This is fundamentally different from OS threads where the kernel handles scheduling.
+Исполнитель работает в цикле. Он опрашивает фьючер. Если фьючер вернул `Pending`, исполнитель откладывает его до срабатывания `Waker`. Затем опрашивает снова. Это иная схема, чем потоки операционной системы, где планированием управляет ядро.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Idle : Future created
-    Idle --> Polling : executor calls poll()
+    [*] --> Idle : Фьючер создан
+    Idle --> Polling : исполнитель вызывает poll()
     Polling --> Complete : Ready(value)
     Polling --> Waiting : Pending
-    Waiting --> Polling : waker.wake() called
-    Complete --> [*] : Value returned
+    Waiting --> Polling : вызван waker.wake()
+    Complete --> [*] : значение возвращено
 ```
 
-> **Important:** While in the *Waiting* state the future **must** have registered
-> the waker with an I/O source. No registration = hang forever.
+> **Важно:** в состоянии *Waiting* фьючер **обязан** зарегистрировать `Waker` в источнике ввода-вывода. Без регистрации программа зависнет навсегда.
 
-### A Minimal Executor
+### Простейший исполнитель
 
-To demystify executors, let's build the simplest possible one:
+Чтобы понять устройство исполнителей, напишем самый простой.
 
 ```rust
 use std::future::Future;
 use std::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 use std::pin::Pin;
 
-/// The simplest possible executor: busy-loop poll until Ready
+/// Простейший исполнитель: опрашивает в цикле до Ready
 fn block_on<F: Future>(mut future: F) -> F::Output {
-    // Pin the future on the stack
-    // SAFETY: `future` is never moved after this point — we only
-    // access it through the pinned reference until it completes.
+    // Закрепляем фьючер в стеке
+    // БЕЗОПАСНОСТЬ: после этой точки future не перемещается. Мы обращаемся
+    // к нему только через закреплённую ссылку до завершения.
     let mut future = unsafe { Pin::new_unchecked(&mut future) };
 
-    // Create a no-op waker (just keeps polling — inefficient but simple)
+    // Создаём пустой Waker: он только разрешает повторный опрос.
+    // Нерационально, но просто.
     fn noop_raw_waker() -> RawWaker {
         fn no_op(_: *const ()) {}
         fn clone(_: *const ()) -> RawWaker { noop_raw_waker() }
@@ -47,24 +47,25 @@ fn block_on<F: Future>(mut future: F) -> F::Output {
         RawWaker::new(std::ptr::null(), vtable)
     }
 
-    // SAFETY: noop_raw_waker() returns a valid RawWaker with a correct vtable.
+    // БЕЗОПАСНОСТЬ: noop_raw_waker() возвращает корректный RawWaker
+    // с правильной таблицей методов.
     let waker = unsafe { Waker::from_raw(noop_raw_waker()) };
     let mut cx = Context::from_waker(&waker);
 
-    // Busy-loop until the future completes
+    // Активно опрашиваем до завершения
     loop {
         match future.as_mut().poll(&mut cx) {
             Poll::Ready(value) => return value,
             Poll::Pending => {
-                // A real executor would park the thread here
-                // and wait for waker.wake() — we just spin
+                // Настоящий исполнитель усыпил бы поток и ждал waker.wake().
+                // Здесь простое вращение.
                 std::thread::yield_now();
             }
         }
     }
 }
 
-// Usage:
+// Применение:
 fn main() {
     let result = block_on(async {
         println!("Hello from our mini executor!");
@@ -74,73 +75,71 @@ fn main() {
 }
 ```
 
-> **Don't use this in production!** It busy-loops, wasting CPU. Real executors
-> (tokio, smol) use `epoll`/`kqueue`/`io_uring` to sleep until I/O is ready.
-> But this shows the core idea: an executor is just a loop that calls `poll()`.
+> **Не применяйте этот код в рабочей системе.** Он непрерывно опрашивает и тратит процессор. Настоящие исполнители (tokio, smol) применяют `epoll`, `kqueue` или `io_uring` и спят до готовности ввода-вывода. Но пример показывает главную идею: исполнитель — это цикл с вызовом `poll()`.
 
-### Wake-Up Notifications
+### Уведомления о пробуждении
 
-A real executor is event-driven. When all futures are `Pending`, the executor sleeps. The waker is an interrupt mechanism:
+Настоящий исполнитель работает по событиям. Когда все фьючеры вернули `Pending`, исполнитель спит. `Waker` — механизм прерывания.
 
 ```rust
-// Conceptual model of a real executor's main loop:
+// Условная модель главного цикла настоящего исполнителя:
 fn executor_loop(tasks: &mut TaskQueue) {
     loop {
-        // 1. Poll all tasks that have been woken
+        // 1. Опрашиваем все разбуженные задачи
         while let Some(task) = tasks.get_woken_task() {
             match task.poll() {
                 Poll::Ready(result) => task.complete(result),
-                Poll::Pending => { /* task stays in queue, waiting for wake */ }
+                Poll::Pending => { /* задача остаётся в очереди и ждёт пробуждения */ }
             }
         }
 
-        // 2. Sleep until something wakes us up (epoll_wait, kevent, etc.)
-        //    This is where mio/polling does the heavy lifting
-        tasks.wait_for_events(); // blocks until an I/O event or waker fires
+        // 2. Спим до события (epoll_wait, kevent и другие).
+        //    Основную работу выполняет mio или polling.
+        tasks.wait_for_events(); // блокируется до события ввода-вывода или Waker
     }
 }
 ```
 
-### Spurious Wakes
+### Ложные пробуждения
 
-A future may be polled even when its I/O isn't ready. This is called a *spurious wake*. Futures must handle this correctly:
+Фьючер могут опросить, когда ввод-вывод ещё не готов. Это *ложное пробуждение*. Фьючер обязан обработать его корректно.
 
 ```rust
 impl Future for MyFuture {
     type Output = Data;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Data> {
-        // ✅ CORRECT: Always re-check the actual condition
+        // ✅ ВЕРНО: всегда проверяйте фактическое условие
         if let Some(data) = self.try_read_data() {
             Poll::Ready(data)
         } else {
-            // Re-register the waker (it might have changed!)
+            // Заново регистрируем Waker: он мог измениться
             self.register_waker(cx.waker());
             Poll::Pending
         }
 
-        // ❌ WRONG: Assuming poll means data is ready
-        // let data = self.read_data(); // might block or panic
+        // ❌ НЕВЕРНО: считать, что опрос означает готовность данных
+        // let data = self.read_data(); // может заблокироваться или возбудить панику
         // Poll::Ready(data)
     }
 }
 ```
 
-**Rules for implementing `poll()`**:
-1. **Never block** — return `Pending` immediately if not ready
-2. **Always re-register the waker** — it may have changed between polls
-3. **Handle spurious wakes** — check the actual condition, don't assume readiness
-4. **Don't poll after `Ready`** — behavior is **unspecified** (may panic, return `Pending`, or repeat `Ready`). Only `FusedFuture` guarantees safe post-completion polling
+**Правила реализации `poll()`**:
+1. **Не блокируйтесь.** Если данных нет, сразу возвращайте `Pending`
+2. **Всегда регистрируйте `Waker` заново.** Между опросами он мог измениться
+3. **Обрабатывайте ложные пробуждения.** Проверяйте фактическое условие, не полагайтесь на пробуждение
+4. **Не опрашивайте фьючер после `Ready`.** Поведение **не определено**: возможна паника, `Pending` или повтор `Ready`. Безопасный опрос после завершения гарантирует только `FusedFuture`
 
 <details>
-<summary><strong>🏋️ Exercise: Spurious-Wake-Safe Flag Future</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: фьючер с флагом и защитой от ложных пробуждений</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Implement a `FlagFuture` that wraps a shared `Arc<AtomicBool>` flag. When polled, it checks whether the flag is `true`. If so, it completes with `Ready(())`. If not, it stores the waker and returns `Pending`. The twist: the future must handle **spurious wakes** correctly — it must re-check the flag on every poll, never assuming the flag is set just because it was woken.
+**Задача:** реализуйте `FlagFuture`. Он хранит общий флаг `Arc<AtomicBool>`. При опросе фьючер проверяет, что флаг равен `true`. Если да, фьючер завершается со значением `Ready(())`. Если нет, фьючер сохраняет `Waker` и возвращает `Pending`. Условие: фьючер обязан корректно обрабатывать **ложные пробуждения**. Он проверяет флаг при каждом опросе и не считает флаг установленным только по факту пробуждения.
 
-*Hint*: You'll need an `Arc<Mutex<Option<Waker>>>` (or similar) so an external thread can set the flag and wake the future. Use `poll_fn` for a concise alternative solution.
+*Подсказка:* понадобится `Arc<Mutex<Option<Waker>>>` или похожая конструкция. Через неё внешний поток устанавливает флаг и будит фьючер. Краткое альтернативное решение даёт `poll_fn`.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::future::Future;
@@ -164,18 +163,17 @@ impl Future for FlagFuture {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // Always re-check the actual condition — never trust the wake alone
+        // Всегда проверяем фактическое условие: пробуждение само по себе ничего не значит
         if self.flag.load(Ordering::Acquire) {
             return Poll::Ready(());
         }
 
-        // Store/update the waker so we get notified
+        // Сохраняем Waker, чтобы получить уведомление
         let mut slot = self.waker_slot.lock().unwrap();
         *slot = Some(cx.waker().clone());
 
-        // Re-check after storing the waker to avoid a race:
-        // the flag could have been set between our first check
-        // and storing the waker
+        // Повторная проверка после сохранения Waker закрывает гонку:
+        // флаг могли установить между первой проверкой и сохранением
         if self.flag.load(Ordering::Acquire) {
             Poll::Ready(())
         } else {
@@ -184,7 +182,7 @@ impl Future for FlagFuture {
     }
 }
 
-// The setter side (e.g., another thread or task):
+// Сторона установки флага, например другой поток или задача:
 fn set_flag(flag: &AtomicBool, waker_slot: &Mutex<Option<Waker>>) {
     flag.store(true, Ordering::Release);
     if let Some(waker) = waker_slot.lock().unwrap().take() {
@@ -192,7 +190,7 @@ fn set_flag(flag: &AtomicBool, waker_slot: &Mutex<Option<Waker>>) {
     }
 }
 
-// Equivalent using poll_fn:
+// Тот же код через poll_fn:
 // async fn wait_for_flag(flag: Arc<AtomicBool>, waker_slot: Arc<Mutex<Option<Waker>>>) {
 //     std::future::poll_fn(|cx| {
 //         if flag.load(Ordering::Acquire) {
@@ -204,39 +202,39 @@ fn set_flag(flag: &AtomicBool, waker_slot: &Mutex<Option<Waker>>) {
 // }
 ```
 
-**Key takeaway**: The double-check pattern (check → store waker → check again) is essential to avoid a race between the condition changing and the waker being registered. This is the real-world pattern that all I/O futures use internally, and it demonstrates why handling spurious wakes matters.
+**Главное:** двойная проверка (проверка → сохранение `Waker` → повторная проверка) закрывает гонку между изменением условия и регистрацией `Waker`. Этот приём применяют все фьючеры ввода-вывода. Он же показывает, зачем нужна обработка ложных пробуждений.
 
 </details>
 </details>
 
-### Handy Utilities: `poll_fn` and `yield_now`
+### Вспомогательные функции: `poll_fn` и `yield_now`
 
-Two utilities from the standard library and tokio that avoid writing full `Future` impls:
+Две функции из стандартной библиотеки и tokio позволяют не писать полную реализацию `Future`.
 
 ```rust
 use std::future::poll_fn;
 use std::task::Poll;
 
-// poll_fn: create a one-off future from a closure
+// poll_fn создаёт одноразовый фьючер из замыкания
 let value = poll_fn(|cx| {
-    // Do something with cx.waker(), return Ready or Pending
+    // Работа с cx.waker(), возврат Ready или Pending
     Poll::Ready(42)
 }).await;
 
-// Real-world use: bridge a callback-based API into async
+// Применение на практике: API на обратных вызовах превращаем в асинхронный вызов
 async fn read_when_ready(source: &MySource) -> Data {
     poll_fn(|cx| source.poll_read(cx)).await
 }
 ```
 
 ```rust
-// yield_now: voluntarily yield control to the executor
-// Useful in CPU-heavy async loops to avoid starving other tasks
+// yield_now: добровольно отдаём управление исполнителю
+// Полезно в асинхронных циклах с вычислениями, чтобы другие задачи не голодали
 async fn cpu_heavy_work(items: &[Item]) {
     for (i, item) in items.iter().enumerate() {
-        process(item); // CPU work
+        process(item); // Вычисления
 
-        // Every 100 items, yield to let other tasks run
+        // Каждые 100 элементов отдаём управление другим задачам
         if i % 100 == 0 {
             tokio::task::yield_now().await;
         }
@@ -244,18 +242,14 @@ async fn cpu_heavy_work(items: &[Item]) {
 }
 ```
 
-> **When to use `yield_now()`**: If your async function does CPU work in a loop
-> without any `.await` points, it monopolizes the executor thread. Insert
-> `yield_now().await` periodically to enable cooperative multitasking.
+> **Когда нужен `yield_now()`:** если асинхронная функция считает в цикле без точек `.await`, она монополизирует поток исполнителя. Вставляйте `yield_now().await` через равные интервалы, чтобы включить кооперативное планирование.
 
-> **Key Takeaways — How Poll Works**
-> - An executor repeatedly calls `poll()` on futures that have been woken
-> - Futures must handle **spurious wakes** — always re-check the actual condition
-> - `poll_fn()` lets you create ad-hoc futures from closures
-> - `yield_now()` is a cooperative scheduling escape hatch for CPU-heavy async code
+> **Главное — как работает опрос**
+> - Исполнитель повторно вызывает `poll()` для разбуженных фьючеров
+> - Фьючеры обрабатывают **ложные пробуждения** и всегда проверяют фактическое условие
+> - `poll_fn()` создаёт фьючер из замыкания на один вызов
+> - `yield_now()` отдаёт управление исполнителю в асинхронном коде с вычислениями
 
-> **See also:** [Ch 2 — The Future Trait](ch02-the-future-trait.md) for the trait definition, [Ch 5 — The State Machine Reveal](ch05-the-state-machine-reveal.md) for what the compiler generates
+> **См. также:** [глава 2 — трейт Future](ch02-the-future-trait.md) даёт определение трейта. [Глава 5 — конечный автомат](ch05-the-state-machine-reveal.md) показывает, что порождает компилятор.
 
 ***
-
-

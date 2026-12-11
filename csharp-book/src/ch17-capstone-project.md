@@ -1,20 +1,22 @@
-## Capstone Project: Build a CLI Weather Tool
+## Итоговый проект: утилита погоды в командной строке
 
-> **What you'll learn:** How to combine everything — structs, traits, error handling, async, modules,
-> serde, and CLI argument parsing — into a working Rust application. This mirrors the kind of tool
-> a C# developer would build with `HttpClient`, `System.Text.Json`, and `System.CommandLine`.
+> **Что вы изучите:** как соединить всё вместе: структуры, трейты, обработку ошибок, асинхронность, модули,
+> serde и разбор аргументов командной строки в работающее приложение на Rust. Это повторяет инструмент,
+> который разработчик на C# собрал бы на `HttpClient`, `System.Text.Json` и `System.CommandLine`.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
-This capstone pulls together concepts from every part of the book. You'll build `weather-cli`, a command-line tool that fetches weather data from an API and displays it. The project is structured as a mini-crate with proper module layout, error types, and tests.
+Итоговый проект сводит понятия из всех частей книги. Вы соберёте `weather-cli`, утилиту командной
+строки, которая получает данные о погоде из API и показывает их. Проект устроен как небольшой
+крейт с правильной раскладкой модулей, типами ошибок и тестами.
 
-### Project Overview
+### Обзор проекта
 
 ```mermaid
 graph TD
-    CLI["main.rs<br/>clap CLI parser"] --> Client["client.rs<br/>reqwest + tokio"]
-    Client -->|"HTTP GET"| API["Weather API"]
-    Client -->|"JSON → struct"| Model["weather.rs<br/>serde Deserialize"]
+    CLI["main.rs<br/>разбор командной строки через clap"] --> Client["client.rs<br/>reqwest и tokio"]
+    Client -->|"HTTP GET"| API["API погоды"]
+    Client -->|"JSON в структуру"| Model["weather.rs<br/>Deserialize из serde"]
     Model --> Display["display.rs<br/>fmt::Display"]
     CLI --> Err["error.rs<br/>thiserror"]
     Client --> Err
@@ -24,35 +26,35 @@ graph TD
     style Model fill:#c8e6c9,color:#000
 ```
 
-**What you'll build:**
+**Что вы соберёте:**
 ```
 $ weather-cli --city "Seattle"
 🌧  Seattle: 12°C, Overcast clouds
     Humidity: 82%  Wind: 5.4 m/s
 ```
 
-**Concepts exercised:**
-| Book Chapter | Concept Used Here |
+**Какие понятия задействованы:**
+| Глава книги | Что применяется здесь |
 |---|---|
-| Ch05 (Structs) | `WeatherReport`, `Config` data types |
-| Ch08 (Modules) | `src/lib.rs`, `src/client.rs`, `src/display.rs` |
-| Ch09 (Errors) | Custom `WeatherError` with `thiserror` |
-| Ch10 (Traits) | `Display` impl for formatted output |
-| Ch11 (From/Into) | JSON deserialization via `serde` |
-| Ch12 (Iterators) | Processing API response arrays |
-| Ch13 (Async) | `reqwest` + `tokio` for HTTP calls |
-| Ch14-1 (Testing) | Unit tests + integration test |
+| Глава 5, структуры | Типы данных `WeatherReport` и `Config` |
+| Глава 8, модули | `src/lib.rs`, `src/client.rs`, `src/display.rs` |
+| Глава 9, ошибки | Свой `WeatherError` через `thiserror` |
+| Глава 10, трейты | Реализация `Display` для форматированного вывода |
+| Глава 11, From и Into | Разбор JSON через `serde` |
+| Глава 12, итераторы | Обработка массивов в ответе API |
+| Глава 13, асинхронность | `reqwest` и `tokio` для HTTP-запросов |
+| Глава 14-1, тесты | Модульные тесты и интеграционный тест |
 
 ---
 
-### Step 1: Project Setup
+### Шаг 1. Создание проекта
 
 ```bash
 cargo new weather-cli
 cd weather-cli
 ```
 
-Add dependencies to `Cargo.toml`:
+Добавьте зависимости в `Cargo.toml`:
 ```toml
 [package]
 name = "weather-cli"
@@ -60,28 +62,28 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-clap = { version = "4", features = ["derive"] }   # CLI args (like System.CommandLine)
-reqwest = { version = "0.12", features = ["json"] } # HTTP client (like HttpClient)
-serde = { version = "1", features = ["derive"] }    # Serialization (like System.Text.Json)
+clap = { version = "4", features = ["derive"] }   # аргументы командной строки, как System.CommandLine
+reqwest = { version = "0.12", features = ["json"] } # HTTP-клиент, как HttpClient
+serde = { version = "1", features = ["derive"] }    # сериализация, как System.Text.Json
 serde_json = "1"
-thiserror = "2"                                      # Error types
-tokio = { version = "1", features = ["full"] }       # Async runtime
+thiserror = "2"                                      # типы ошибок
+tokio = { version = "1", features = ["full"] }       # асинхронная среда выполнения
 ```
 
 ```csharp
-// C# equivalent dependencies:
+// Эквивалентные зависимости в C#:
 // dotnet add package System.CommandLine
 // dotnet add package System.Net.Http.Json
-// (System.Text.Json and HttpClient are built-in)
+// System.Text.Json и HttpClient входят в стандартную поставку
 ```
 
-### Step 2: Define Your Data Types
+### Шаг 2. Объявление типов данных
 
-Create `src/weather.rs`:
+Создайте `src/weather.rs`:
 ```rust
 use serde::Deserialize;
 
-/// Raw API response (matches JSON shape)
+/// Сырой ответ API, повторяет форму JSON
 #[derive(Deserialize, Debug)]
 pub struct ApiResponse {
     pub main: MainData,
@@ -107,7 +109,7 @@ pub struct WindData {
     pub speed: f64,
 }
 
-/// Our domain type (clean, decoupled from API)
+/// Наш тип предметной области: чистый, не связанный с API
 #[derive(Debug, Clone)]
 pub struct WeatherReport {
     pub city: String,
@@ -136,17 +138,19 @@ impl From<ApiResponse> for WeatherReport {
 ```
 
 ```csharp
-// C# equivalent:
+// Эквивалент в C#:
 // public record ApiResponse(MainData Main, List<WeatherCondition> Weather, ...);
 // public record WeatherReport(string City, double TempCelsius, ...);
-// Manual mapping or AutoMapper
+// Сопоставление вручную или через AutoMapper
 ```
 
-**Key difference:** `#[derive(Deserialize)]` + `From` impl replaces C#'s `JsonSerializer.Deserialize<T>()` + AutoMapper. Both happen at compile time in Rust — no reflection.
+**Главное отличие:** `#[derive(Deserialize)]` и реализация `From` заменяют
+`JsonSerializer.Deserialize<T>()` и AutoMapper из C#. В Rust и то, и другое работает
+при компиляции, без рефлексии.
 
-### Step 3: Error Type
+### Шаг 3. Тип ошибки
 
-Create `src/error.rs`:
+Создайте `src/error.rs`:
 ```rust
 use thiserror::Error;
 
@@ -165,9 +169,9 @@ pub enum WeatherError {
 pub type Result<T> = std::result::Result<T, WeatherError>;
 ```
 
-### Step 4: HTTP Client
+### Шаг 4. HTTP-клиент
 
-Create `src/client.rs`:
+Создайте `src/client.rs`:
 ```rust
 use crate::error::{WeatherError, Result};
 use crate::weather::{ApiResponse, WeatherReport};
@@ -204,21 +208,21 @@ impl WeatherClient {
 ```
 
 ```csharp
-// C# equivalent:
+// Эквивалент в C#:
 // var response = await _httpClient.GetAsync(url);
 // if (response.StatusCode == HttpStatusCode.NotFound)
 //     throw new CityNotFoundException(city);
 // var data = await response.Content.ReadFromJsonAsync<ApiResponse>();
 ```
 
-**Key differences:**
-- `?` operator replaces `try/catch` — errors propagate automatically via `Result`
-- `WeatherReport::from(api_data)` uses the `From` trait instead of AutoMapper
-- No `IHttpClientFactory` — `reqwest::Client` handles connection pooling internally
+**Главные отличия:**
+- Оператор `?` заменяет `try` и `catch`: ошибки передаются сами через `Result`
+- `WeatherReport::from(api_data)` применяет трейт `From` вместо AutoMapper
+- `IHttpClientFactory` не нужен: `reqwest::Client` сам держит пул соединений
 
-### Step 5: Display Formatting
+### Шаг 5. Форматирование вывода
 
-Create `src/display.rs`:
+Создайте `src/display.rs`:
 ```rust
 use std::fmt;
 use crate::weather::WeatherReport;
@@ -244,7 +248,7 @@ fn weather_icon(description: &str) -> &str {
 }
 ```
 
-### Step 6: Wire It All Together
+### Шаг 6. Соединение частей
 
 `src/lib.rs`:
 ```rust
@@ -262,7 +266,7 @@ use weather_cli::{client::WeatherClient, error::WeatherError};
 #[derive(Parser)]
 #[command(name = "weather-cli", about = "Fetch weather from the command line")]
 struct Cli {
-    /// City name to look up
+    /// Название города для запроса
     #[arg(short, long)]
     city: String,
 }
@@ -295,10 +299,10 @@ async fn main() {
 }
 ```
 
-### Step 7: Tests
+### Шаг 7. Тесты
 
 ```rust
-// In src/weather.rs or tests/weather_test.rs
+// В src/weather.rs или tests/weather_test.rs
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -351,23 +355,23 @@ mod tests {
 
 ---
 
-### Final File Layout
+### Итоговая структура файлов
 
 ```
 weather-cli/
 ├── Cargo.toml
 ├── src/
-│   ├── main.rs        # CLI entry point (clap)
-│   ├── lib.rs         # Module declarations
-│   ├── client.rs      # HTTP client (reqwest + tokio)
-│   ├── weather.rs     # Data types + From impl + tests
-│   ├── display.rs     # Display formatting
-│   └── error.rs       # WeatherError + Result alias
+│   ├── main.rs        # точка входа, разбор командной строки через clap
+│   ├── lib.rs         # объявления модулей
+│   ├── client.rs      # HTTP-клиент на reqwest и tokio
+│   ├── weather.rs     # типы данных, реализация From и тесты
+│   ├── display.rs     # форматирование через Display
+│   └── error.rs       # WeatherError и псевдоним Result
 └── tests/
-    └── integration.rs # Integration tests
+    └── integration.rs # интеграционные тесты
 ```
 
-Compare to the C# equivalent:
+Сравните с эквивалентом на C#:
 ```
 WeatherCli/
 ├── WeatherCli.csproj
@@ -381,15 +385,15 @@ WeatherCli/
     └── WeatherTests.cs
 ```
 
-**The Rust version is remarkably similar in structure.** The main differences are:
-- `mod` declarations instead of namespaces
-- `Result<T, E>` instead of exceptions
-- `From` trait instead of AutoMapper
-- Explicit `#[tokio::main]` instead of built-in async runtime
+**Структура версии на Rust очень похожа.** Главные отличия:
+- Объявления `mod` вместо пространств имён
+- `Result<T, E>` вместо исключений
+- Трейт `From` вместо AutoMapper
+- Явный `#[tokio::main]` вместо встроенной асинхронной среды
 
-### Bonus: Integration Test Stub
+### Дополнительно: заготовка интеграционного теста
 
-Create `tests/integration.rs` to test the public API without hitting a real server:
+Создайте `tests/integration.rs`, чтобы проверить открытый API без обращения к настоящему серверу:
 
 ```rust
 // tests/integration.rs
@@ -412,20 +416,22 @@ fn weather_report_display_roundtrip() {
 }
 ```
 
-Run with `cargo test` — Rust discovers tests in both `src/` (`#[cfg(test)]` modules) and `tests/` (integration tests) automatically. No test framework configuration needed — compare that to setting up xUnit/NUnit in C#.
+Запустите `cargo test`: Rust сам находит тесты и в `src/` в модулях `#[cfg(test)]`,
+и в `tests/` как интеграционные. Настройка среды тестирования не нужна, сравните это
+с подключением xUnit или NUnit в C#.
 
 ---
 
-### Extension Challenges
+### Задачи для развития
 
-Once it works, try these to deepen your skills:
+Когда всё заработает, попробуйте эти задачи, чтобы углубить навыки.
 
-1. **Add caching** — Store the last API response in a file. On startup, check if it's less than 10 minutes old and skip the HTTP call. This exercises `std::fs`, `serde_json::to_writer`, and `SystemTime`.
+1. **Добавьте кэширование**: сохраняйте последний ответ API в файл. При запуске проверяйте, что файлу меньше 10 минут, и пропускайте HTTP-запрос. Здесь работают `std::fs`, `serde_json::to_writer` и `SystemTime`.
 
-2. **Add multiple cities** — Accept `--city "Seattle,Portland,Vancouver"` and fetch all concurrently with `tokio::join!`. This exercises concurrent async.
+2. **Добавьте несколько городов**: принимайте `--city "Seattle,Portland,Vancouver"` и запрашивайте все сразу через `tokio::join!`. Здесь применяется параллельная асинхронность.
 
-3. **Add a `--format json` flag** — Output the report as JSON instead of human-readable text using `serde_json::to_string_pretty`. This exercises conditional formatting and `Serialize`.
+3. **Добавьте флаг `--format json`**: выводите отчёт в JSON вместо текста для человека через `serde_json::to_string_pretty`. Здесь применяется условное форматирование и `Serialize`.
 
-4. **Write an integration test** — Create `tests/integration.rs` that tests the full flow with a mock HTTP server using `wiremock`. This exercises the `tests/` directory pattern from ch14-1.
+4. **Напишите интеграционный тест**: создайте `tests/integration.rs`, который проверяет весь сценарий с подменным HTTP-сервером через `wiremock`. Здесь закрепляется приём каталога `tests/` из главы 14-1.
 
 ***

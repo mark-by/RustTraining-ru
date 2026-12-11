@@ -1,22 +1,22 @@
-# 9. When Tokio Isn't the Right Fit 🟡
+# 9. Когда tokio не подходит 🟡
 
-> **What you'll learn:**
-> - The `'static` problem: when `tokio::spawn` forces you into `Arc` everywhere
-> - `LocalSet` for `!Send` futures
-> - `FuturesUnordered` for borrow-friendly concurrency (no spawn needed)
-> - `JoinSet` for managed task groups
-> - Writing runtime-agnostic libraries
+> **Что вы изучите:**
+> - Проблему `'static`: когда из-за `tokio::spawn` приходится всюду применять `Arc`
+> - `LocalSet` для фьючеров `!Send`
+> - `FuturesUnordered` для одновременности с заимствованием, без `spawn`
+> - `JoinSet` для управляемых групп задач
+> - Как писать библиотеки без привязки к среде исполнения
 
 ```mermaid
 graph TD
-    START["Need concurrent futures?"] --> STATIC{"Can futures be 'static?"}
-    STATIC -->|Yes| SEND{"Are futures Send?"}
-    STATIC -->|No| FU["FuturesUnordered<br/>Runs on current task"]
-    SEND -->|Yes| SPAWN["tokio::spawn<br/>Multi-threaded"]
-    SEND -->|No| LOCAL["LocalSet<br/>Single-threaded"]
-    SPAWN --> MANAGE{"Need to track/abort tasks?"}
-    MANAGE -->|Yes| JOINSET["JoinSet / TaskTracker"]
-    MANAGE -->|No| HANDLE["JoinHandle"]
+    START["Нужны одновременные фьючеры?"] --> STATIC{"Фьючеры могут быть 'static?"}
+    STATIC -->|Да| SEND{"Фьючеры реализуют Send?"}
+    STATIC -->|Нет| FU["FuturesUnordered<br/>Работает в текущей задаче"]
+    SEND -->|Да| SPAWN["tokio::spawn<br/>Многопоточный режим"]
+    SEND -->|Нет| LOCAL["LocalSet<br/>Однопоточный режим"]
+    SPAWN --> MANAGE{"Нужно отслеживать задачи<br/>или отменять их?"}
+    MANAGE -->|Да| JOINSET["JoinSet / TaskTracker"]
+    MANAGE -->|Нет| HANDLE["JoinHandle"]
 
     style START fill:#f5f5f5,stroke:#333,color:#000
     style FU fill:#d4efdf,stroke:#27ae60,color:#000
@@ -26,20 +26,20 @@ graph TD
     style HANDLE fill:#e8f4f8,stroke:#2980b9,color:#000
 ```
 
-## The 'static Future Problem
+## Проблема фьючеров 'static
 
-Tokio's `spawn` requires `'static` futures. This means you can't borrow local data in spawned tasks:
+`spawn` в tokio требует фьючеры `'static`. Поэтому нельзя заимствовать локальные данные в запущенных задачах:
 
 ```rust
 async fn process_items(items: &[String]) {
-    // ❌ Can't do this — items is borrowed, not 'static
+    // ❌ Так нельзя: items заимствована, а нужен 'static
     // for item in items {
     //     tokio::spawn(async {
     //         process(item).await;
     //     });
     // }
 
-    // 😐 Workaround 1: Clone everything
+    // 😐 Обход 1: клонируем всё
     for item in items {
         let item = item.clone();
         tokio::spawn(async move {
@@ -47,7 +47,7 @@ async fn process_items(items: &[String]) {
         });
     }
 
-    // 😐 Workaround 2: Use Arc
+    // 😐 Обход 2: применяем Arc
     let items = Arc::new(items.to_vec());
     for i in 0..items.len() {
         let items = Arc::clone(&items);
@@ -58,57 +58,56 @@ async fn process_items(items: &[String]) {
 }
 ```
 
-This is annoying! In Go, you can just `go func() { use(item) }` with a closure. In Rust, the ownership system forces you to think about who owns what and how long it lives.
+Это неудобно. В Go можно написать `go func() { use(item) }` с замыканием. В Rust система владения заставляет думать о том, кому принадлежат данные и как долго они живут.
 
-### Alternatives to `tokio::spawn`
+### Замены `tokio::spawn`
 
-Not every problem requires `spawn`. Here are three tools that each solve a
-*different* constraint:
+Не каждая задача требует `spawn`. Три инструмента решают три *разные* проблемы:
 
 ```rust
-// 1. FuturesUnordered — avoids 'static entirely (no spawn!)
+// 1. FuturesUnordered: полностью обходится без 'static и без spawn
 use futures::stream::{FuturesUnordered, StreamExt};
 
 async fn process_items(items: &[String]) {
     let futures: FuturesUnordered<_> = items
         .iter()
         .map(|item| async move {
-            // ✅ Can borrow item — no spawn, no 'static needed!
+            // ✅ item заимствуется: spawn и 'static не нужны
             process(item).await
         })
         .collect();
 
-    // Drive all futures to completion
+    // Доводим все фьючеры до завершения
     futures.for_each(|result| async move {
         println!("Result: {result:?}");
     }).await;
 }
 
-// 2. tokio::task::LocalSet — run !Send futures on current thread
-//    ⚠️  Still requires 'static — solves Send, not 'static
+// 2. tokio::task::LocalSet: выполняем фьючеры !Send в текущем потоке.
+//    ⚠️ Требование 'static остаётся: решается Send, а не 'static.
 use tokio::task::LocalSet;
 
 let local_set = LocalSet::new();
 local_set.run_until(async {
     tokio::task::spawn_local(async {
-        // Can use Rc, Cell, and other !Send types here
+        // Здесь можно применять Rc, Cell и другие типы !Send
         let rc = std::rc::Rc::new(42);
         println!("{rc}");
     }).await.unwrap();
 }).await;
 
-// 3. tokio JoinSet (tokio 1.21+) — managed set of spawned tasks
-//    ⚠️  Still requires 'static + Send — solves task *management*,
-//    not the 'static problem. Useful for tracking, aborting, and
-//    joining a dynamic group of tasks.
+// 3. JoinSet из tokio 1.21+: управляемый набор задач.
+//    ⚠️ Требования 'static и Send остаются. Решается *управление*
+//    задачами, а не проблема 'static. Инструмент полезен для
+//    отслеживания, отмены и ожидания динамической группы задач.
 use tokio::task::JoinSet;
 
 async fn with_joinset() {
     let mut set = JoinSet::new();
 
     for i in 0..10 {
-        // i is Copy and moved into the closure — already 'static.
-        // You'd still need Arc or clone for borrowed data.
+        // i реализует Copy и перемещается в замыкание, поэтому уже 'static.
+        // Для заимствованных данных всё равно нужны Arc или клонирование.
         set.spawn(async move {
             tokio::time::sleep(Duration::from_millis(100)).await;
             i * 2
@@ -121,32 +120,32 @@ async fn with_joinset() {
 }
 ```
 
-> **Which tool solves which problem?**
+> **Какой инструмент решает какую проблему?**
 >
-> | Constraint you hit | Tool | Avoids `'static`? | Avoids `Send`? |
+> | Ограничение | Инструмент | Обходится без `'static`? | Обходится без `Send`? |
 > |---|---|---|---|
-> | Can't make futures `'static` | `FuturesUnordered` | ✅ Yes | ✅ Yes |
-> | Futures are `'static` but `!Send` | `LocalSet` | ❌ No | ✅ Yes |
-> | Need to track / abort spawned tasks | `JoinSet` | ❌ No | ❌ No |
+> | Фьючеры не могут быть `'static` | `FuturesUnordered` | ✅ Да | ✅ Да |
+> | Фьючеры `'static`, но `!Send` | `LocalSet` | ❌ Нет | ✅ Да |
+> | Нужно отслеживать задачи или отменять их | `JoinSet` | ❌ Нет | ❌ Нет |
 
-### Lightweight Runtimes for Libraries
+### Лёгкие среды для библиотек
 
-If you're writing a library — don't force users into tokio:
+Если вы пишете библиотеку, не навязывайте пользователям tokio:
 
 ```rust
-// ❌ BAD: Library forces tokio on users
+// ❌ ПЛОХО: библиотека навязывает tokio
 pub async fn my_lib_function() {
     tokio::time::sleep(Duration::from_secs(1)).await;
-    // Now your users MUST use tokio
+    // Теперь пользователи обязаны применять tokio
 }
 
-// ✅ GOOD: Library is runtime-agnostic
+// ✅ ХОРОШО: библиотека не зависит от среды
 pub async fn my_lib_function() {
-    // Use only types from std::future and futures crate
+    // Применяем только типы из std::future и крейта futures
     do_computation().await;
 }
 
-// ✅ GOOD: Accept a generic future for I/O operations
+// ✅ ХОРОШО: принимаем обобщённый фьючер для операций ввода-вывода
 pub async fn fetch_with_retry<F, Fut, T, E>(
     operation: F,
     max_retries: usize,
@@ -166,29 +165,27 @@ where
 }
 ```
 
-> **Rule of thumb**: Libraries should depend on `futures` crate, not `tokio`.
-> Applications should depend on `tokio` (or their chosen runtime).
-> This keeps the ecosystem composable.
+> **Правило:** библиотеки должны зависеть от крейта `futures`, а не от `tokio`. Приложения зависят от `tokio` или другой выбранной среды. Так экосистема остаётся совместимой.
 
 <details>
-<summary><strong>🏋️ Exercise: FuturesUnordered vs Spawn</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: FuturesUnordered и spawn</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Write the same function two ways — once using `tokio::spawn` (requires `'static`) and once using `FuturesUnordered` (borrows data). The function receives `&[String]` and returns the length of each string after a simulated async lookup.
+**Задача:** напишите одну функцию двумя способами. Первый способ применяет `tokio::spawn` с требованием `'static`. Второй применяет `FuturesUnordered` с заимствованием данных. Функция принимает `&[String]` и возвращает длину каждой строки после имитации асинхронного поиска.
 
-Compare: Which approach requires `.clone()`? Which can borrow the input slice?
+Сравните: какому способу нужен `.clone()`? Какой может заимствовать исходный срез?
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use futures::stream::{FuturesUnordered, StreamExt};
 use tokio::time::{sleep, Duration};
 
-// Version 1: tokio::spawn — requires 'static, must clone
+// Версия 1: tokio::spawn требует 'static и клонирования
 async fn lengths_with_spawn(items: &[String]) -> Vec<usize> {
     let mut handles = Vec::new();
     for item in items {
-        let owned = item.clone(); // Must clone — spawn requires 'static
+        let owned = item.clone(); // Клонирование обязательно: spawn требует 'static
         handles.push(tokio::spawn(async move {
             sleep(Duration::from_millis(10)).await;
             owned.len()
@@ -202,13 +199,13 @@ async fn lengths_with_spawn(items: &[String]) -> Vec<usize> {
     results
 }
 
-// Version 2: FuturesUnordered — borrows data, no clone needed
+// Версия 2: FuturesUnordered заимствует данные, клонирование не нужно
 async fn lengths_without_spawn(items: &[String]) -> Vec<usize> {
     let futures: FuturesUnordered<_> = items
         .iter()
         .map(|item| async move {
             sleep(Duration::from_millis(10)).await;
-            item.len() // ✅ Borrows item — no clone!
+            item.len() // ✅ Заимствует item: клонирование не нужно
         })
         .collect();
 
@@ -220,29 +217,27 @@ async fn test_both_versions() {
     let items = vec!["hello".into(), "world".into(), "rust".into()];
 
     let v1 = lengths_with_spawn(&items).await;
-    // Note: v1 preserves insertion order (sequential join)
+    // v1 сохраняет порядок вставки: ожидание идёт последовательно
 
     let mut v2 = lengths_without_spawn(&items).await;
-    v2.sort(); // FuturesUnordered returns in completion order
+    v2.sort(); // FuturesUnordered возвращает результаты в порядке завершения
 
     assert_eq!(v1, vec![5, 5, 4]);
     assert_eq!(v2, vec![4, 5, 5]);
 }
 ```
 
-**Key takeaway**: `FuturesUnordered` avoids the `'static` requirement by running all futures on the current task (no thread migration). The trade-off: all futures share one task — if one blocks, the others stall. Use `spawn` for CPU-heavy work that should run on separate threads.
+**Главное:** `FuturesUnordered` обходится без `'static`, потому что все фьючеры работают в текущей задаче и не переходят между потоками. Цена решения: все фьючеры делят одну задачу. Если один заблокируется, остальные остановятся. Для вычислений, которые должны идти в отдельных потоках, применяйте `spawn`.
 
 </details>
 </details>
 
-> **Key Takeaways — When Tokio Isn't the Right Fit**
-> - `FuturesUnordered` runs futures concurrently on the current task — no `'static` requirement
-> - `LocalSet` enables `!Send` futures on a single-threaded executor
-> - `JoinSet` (tokio 1.21+) provides managed task groups with automatic cleanup
-> - For libraries: depend only on `std::future::Future` + `futures` crate, not tokio directly
+> **Главное — когда tokio не подходит**
+> - `FuturesUnordered` выполняет фьючеры одновременно в текущей задаче без требования `'static`
+> - `LocalSet` позволяет применять фьючеры `!Send` в однопоточном исполнителе
+> - `JoinSet` из tokio 1.21+ даёт управляемые группы задач с автоматической очисткой
+> - Библиотекам нужны только `std::future::Future` и крейт `futures`, без прямой зависимости от tokio
 
-> **See also:** [Ch 8 — Tokio Deep Dive](ch08-tokio-deep-dive.md) for when spawn is the right tool, [Ch 11 — Streams](ch11-streams-and-asynciterator.md) for `buffer_unordered()` as another concurrency limiter
+> **См. также:** [глава 8 — tokio подробно](ch08-tokio-deep-dive.md) объясняет, когда `spawn` подходит. [Глава 11 — потоки данных](ch11-streams-and-asynciterator.md) показывает `buffer_unordered()` как ещё один ограничитель одновременности.
 
 ***
-
-

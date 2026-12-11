@@ -1,125 +1,126 @@
-## Essential Rust Tooling for C# Developers
+## Основные инструменты Rust для разработчика на C#
 
-> **What you'll learn:** Rust's development tools mapped to their C# equivalents — Clippy (Roslyn analyzers),
-> rustfmt (dotnet format), cargo doc (XML docs), cargo watch (dotnet watch), and VS Code extensions.
+> **Что вы изучите:** инструменты разработки Rust и их аналоги в C#: Clippy вместо анализаторов Roslyn,
+> rustfmt вместо dotnet format, cargo doc вместо XML-документации, cargo watch вместо dotnet watch и расширения VS Code.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 Начальный уровень
 
-### Tool Comparison
+### Сравнение инструментов
 
-| C# Tool | Rust Equivalent | Install | Purpose |
+| Инструмент C# | Аналог в Rust | Установка | Назначение |
 |---------|----------------|---------|---------|
-| Roslyn analyzers | **Clippy** | `rustup component add clippy` | Lint + style suggestions |
-| `dotnet format` | **rustfmt** | `rustup component add rustfmt` | Auto-formatting |
-| XML doc comments | **`cargo doc`** | Built-in | Generate HTML docs |
-| OmniSharp / Roslyn | **rust-analyzer** | VS Code extension | IDE support |
-| `dotnet watch` | **cargo-watch** | `cargo install cargo-watch` | Auto-rebuild on save |
-| — | **cargo-expand** | `cargo install cargo-expand` | See macro expansion |
-| `dotnet audit` | **cargo-audit** | `cargo install cargo-audit` | Security vulnerability scan |
+| Анализаторы Roslyn | **Clippy** | `rustup component add clippy` | Статический анализ и советы по стилю |
+| `dotnet format` | **rustfmt** | `rustup component add rustfmt` | Автоматическое форматирование |
+| Комментарии документации XML | **`cargo doc`** | Есть изначально | Создание документации HTML |
+| OmniSharp и Roslyn | **rust-analyzer** | Расширение VS Code | Поддержка в среде разработки |
+| `dotnet watch` | **cargo-watch** | `cargo install cargo-watch` | Пересборка при сохранении |
+| Нет аналога | **cargo-expand** | `cargo install cargo-expand` | Просмотр развёртывания макросов |
+| `dotnet audit` | **cargo-audit** | `cargo install cargo-audit` | Поиск уязвимостей |
 
-### Clippy: Your Automated Code Reviewer
+### Clippy: автоматический рецензент кода
 ```bash
-# Run Clippy on your project
+# Запуск Clippy по проекту
 cargo clippy
 
-# Treat warnings as errors (CI/CD)
+# Предупреждения как ошибки для непрерывной интеграции
 cargo clippy -- -D warnings
 
-# Auto-fix suggestions
+# Автоматическое исправление замечаний
 cargo clippy --fix
 ```
 
 ```rust
-// Clippy catches hundreds of anti-patterns:
+// Clippy ловит сотни антиприёмов:
 
-// Before Clippy:
-if x == true { }           // warning: equality check with bool
-let _ = vec.len() == 0;    // warning: use .is_empty() instead
-for i in 0..vec.len() { }  // warning: use .iter().enumerate()
+// До Clippy:
+if x == true { }           // предупреждение: сравнение с bool
+let _ = vec.len() == 0;    // предупреждение: лучше .is_empty()
+for i in 0..vec.len() { }  // предупреждение: лучше .iter().enumerate()
 
-// After Clippy suggestions:
+// После советов Clippy:
 if x { }
 let _ = vec.is_empty();
 for (i, item) in vec.iter().enumerate() { }
 ```
 
-### rustfmt: Consistent Formatting
+### rustfmt: единое форматирование
 ```bash
-# Format all files
+# Форматирование всех файлов
 cargo fmt
 
-# Check formatting without changing (CI/CD)
+# Проверка форматирования без изменений, для непрерывной интеграции
 cargo fmt -- --check
 ```
 
 ```toml
-# rustfmt.toml — customize formatting (like .editorconfig)
+# rustfmt.toml: настройка форматирования, как .editorconfig
 max_width = 100
 tab_spaces = 4
 use_field_init_shorthand = true
 ```
 
-### cargo doc: Documentation Generation
+### cargo doc: создание документации
 ```bash
-# Generate and open docs (including dependencies)
+# Собрать и открыть документацию, включая зависимости
 cargo doc --open
 
-# Run documentation tests
+# Запустить тесты из документации
 cargo test --doc
 ```
 
 ```rust
-/// Calculate the area of a circle.
+/// Вычисляет площадь круга.
 ///
-/// # Arguments
-/// * `radius` - The radius of the circle (must be non-negative)
+/// # Аргументы
+/// * `radius` — радиус круга, должен быть неотрицательным
 ///
-/// # Examples
+/// # Примеры
 /// ```
 /// let area = my_crate::circle_area(5.0);
 /// assert!((area - 78.54).abs() < 0.01);
 /// ```
 ///
-/// # Panics
-/// Panics if `radius` is negative.
+/// # Паники
+/// Паникует, если `radius` отрицателен.
 pub fn circle_area(radius: f64) -> f64 {
     assert!(radius >= 0.0, "radius must be non-negative");
     std::f64::consts::PI * radius * radius
 }
-// The code in /// ``` blocks is compiled and run during `cargo test`!
+// Код в блоках /// ``` компилируется и выполняется при `cargo test`!
 ```
 
-### cargo watch: Auto-Rebuild
+### cargo watch: автоматическая пересборка
 ```bash
-# Rebuild on file changes (like dotnet watch)
-cargo watch -x check          # Type-check only (fastest)
-cargo watch -x test           # Run tests on save
-cargo watch -x 'run -- args'  # Run program on save
-cargo watch -x clippy         # Lint on save
+# Пересборка при изменении файлов, как dotnet watch
+cargo watch -x check          # Только проверка типов, самый быстрый вариант
+cargo watch -x test           # Запускать тесты при сохранении
+cargo watch -x 'run -- args'  # Запускать программу при сохранении
+cargo watch -x clippy         # Статический анализ при сохранении
 ```
 
-### cargo expand: See What Macros Generate
+### cargo expand: что порождают макросы
 ```bash
-# See the expanded output of derive macros
-cargo expand --lib            # Expand lib.rs
-cargo expand module_name      # Expand specific module
+# Просмотр развёрнутого вывода выводимых макросов
+cargo expand --lib            # Развернуть lib.rs
+cargo expand module_name      # Развернуть конкретный модуль
 ```
 
-### Recommended VS Code Extensions
+### Рекомендуемые расширения VS Code
 
-| Extension | Purpose |
+| Расширение | Назначение |
 |-----------|---------|
-| **rust-analyzer** | Code completion, inline errors, refactoring |
-| **CodeLLDB** | Debugger (like Visual Studio debugger) |
-| **Even Better TOML** | Cargo.toml syntax highlighting |
-| **crates** | Show latest crate versions in Cargo.toml |
-| **Error Lens** | Inline error/warning display |
+| **rust-analyzer** | Дополнение кода, ошибки в строке, перестройка |
+| **CodeLLDB** | Отладчик, как отладчик Visual Studio |
+| **Even Better TOML** | Подсветка синтаксиса Cargo.toml |
+| **crates** | Показ последних версий крейтов в Cargo.toml |
+| **Error Lens** | Показ ошибок и предупреждений в строке |
 
 ***
 
-For deeper exploration of advanced topics mentioned in this guide, see the companion training documents:
+Для более глубокого изучения продвинутых тем, упомянутых в руководстве, смотрите парные
+учебные материалы:
 
-- **[Rust Patterns](../../rust-patterns-book/src/SUMMARY.md)** — Pin projections, custom allocators, arena patterns, lock-free data structures, and advanced unsafe patterns
-- **[Async Rust Training](../../async-book/src/SUMMARY.md)** — Deep dive into tokio, async cancellation safety, stream processing, and production async architectures
-- **[Rust Training for C++ Developers](../../c-cpp-book/src/SUMMARY.md)** — Useful if your team also has C++ experience; covers move semantics mapping, RAII differences, and template vs generics
-- **[Rust Training for C Developers](../../c-cpp-book/src/SUMMARY.md)** — Relevant for interop scenarios; covers FFI patterns, embedded Rust debugging, and `no_std` programming
+- **[Rust Patterns](../../rust-patterns-book/src/SUMMARY.md)**: проекции `Pin`, свои аллокаторы, арена-приёмы, структуры данных без блокировок и продвинутые приёмы небезопасного кода
+- **[Async Rust Training](../../async-book/src/SUMMARY.md)**: подробный разбор tokio, безопасности отмены асинхронных операций, потоковой обработки и рабочих асинхронных архитектур
+- **[Rust Training for C++ Developers](../../c-cpp-book/src/SUMMARY.md)**: полезно, если в команде есть опыт на C++; охватывает соответствие семантики перемещения, отличия RAII и шаблоны в сравнении с обобщёнными типами
+- **[Rust Training for C Developers](../../c-cpp-book/src/SUMMARY.md)**: важно для задач взаимодействия; охватывает приёмы FFI, отладку встроенного Rust и программирование с `no_std`

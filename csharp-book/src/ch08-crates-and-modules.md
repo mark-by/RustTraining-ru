@@ -1,17 +1,18 @@
-## Modules and Crates: Code Organization
+## Модули и крейты: организация кода
 
-> **What you'll learn:** Rust's module system vs C# namespaces and assemblies, `pub`/`pub(crate)`/`pub(super)` visibility,
-> file-based module organization, and how crates map to .NET assemblies.
+> **Что вы изучите:** систему модулей Rust в сравнении с пространствами имён и сборками C#, видимость `pub`, `pub(crate)` и `pub(super)`,
+> организацию модулей по файлам, а также соответствие крейтов сборкам .NET.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 Начальный уровень
 
-Understanding Rust's module system is essential for organizing code and managing dependencies. For C# developers, this is analogous to understanding namespaces, assemblies, and NuGet packages.
+Понимать систему модулей Rust нужно, чтобы организовывать код и управлять зависимостями.
+Для разработчика на C# это аналог пространств имён, сборок и пакетов NuGet.
 
-### Rust Modules vs C# Namespaces
+### Модули Rust и пространства имён C#
 
-#### C# Namespace Organization
+#### Организация пространств имён в C#
 ```csharp
-// File: Models/User.cs
+// Файл: Models/User.cs
 namespace MyApp.Models
 {
     public class User
@@ -21,7 +22,7 @@ namespace MyApp.Models
     }
 }
 
-// File: Services/UserService.cs
+// Файл: Services/UserService.cs
 using MyApp.Models;
 
 namespace MyApp.Services
@@ -35,7 +36,7 @@ namespace MyApp.Services
     }
 }
 
-// File: Program.cs
+// Файл: Program.cs
 using MyApp.Models;
 using MyApp.Services;
 
@@ -52,9 +53,9 @@ namespace MyApp
 }
 ```
 
-#### Rust Module Organization
+#### Организация модулей в Rust
 ```rust
-// File: src/models.rs
+// Файл: src/models.rs
 pub struct User {
     pub name: String,
     pub age: u32,
@@ -66,7 +67,7 @@ impl User {
     }
 }
 
-// File: src/services.rs
+// Файл: src/services.rs
 use crate::models::User;
 
 pub struct UserService;
@@ -77,7 +78,7 @@ impl UserService {
     }
 }
 
-// File: src/lib.rs (or main.rs)
+// Файл: src/lib.rs (или main.rs)
 pub mod models;
 pub mod services;
 
@@ -90,14 +91,14 @@ fn main() {
 }
 ```
 
-### Module Hierarchy and Visibility
+### Иерархия модулей и видимость
 
 ```mermaid
 graph TD
-    Crate["crate (root)"] --> ModA["mod data"]
+    Crate["crate, корень"] --> ModA["mod data"]
     Crate --> ModB["mod api"]
     ModA --> SubA1["pub struct Repo"]
-    ModA --> SubA2["fn helper  (private)"]
+    ModA --> SubA2["fn helper, закрытая"]
     ModB --> SubB1["pub fn handle()"]
     ModB --> SubB2["pub(crate) fn internal()"]
     ModB --> SubB3["pub(super) fn parent_only()"]
@@ -109,71 +110,71 @@ graph TD
     style SubB3 fill:#fff9c4,color:#000
 ```
 
-> 🟢 Green = public everywhere &nbsp;|&nbsp; 🟡 Yellow = restricted visibility &nbsp;|&nbsp; 🔴 Red = private
+> 🟢 Зелёный означает открыто везде &nbsp;|&nbsp; 🟡 Жёлтый означает ограниченную видимость &nbsp;|&nbsp; 🔴 Красный означает закрыто
 
-#### C# Visibility Modifiers
+#### Модификаторы видимости C#
 ```csharp
 namespace MyApp.Data
 {
-    // public - accessible from anywhere
+    // public доступен отовсюду
     public class Repository
     {
-        // private - only within this class
+        // private только внутри этого класса
         private string connectionString;
         
-        // internal - within this assembly
+        // internal внутри этой сборки
         internal void Connect() { }
         
-        // protected - this class and subclasses
+        // protected этот класс и наследники
         protected virtual void Initialize() { }
         
-        // public - accessible from anywhere
+        // public доступен отовсюду
         public void Save(object data) { }
     }
 }
 ```
 
-#### Rust Visibility Rules
+#### Правила видимости Rust
 ```rust
-// Everything is private by default in Rust
+// В Rust всё закрыто по умолчанию
 mod data {
-    struct Repository {  // Private struct
-        connection_string: String,  // Private field
+    struct Repository {  // Закрытая структура
+        connection_string: String,  // Закрытое поле
     }
     
     impl Repository {
-        fn new() -> Repository {  // Private function
+        fn new() -> Repository {  // Закрытая функция
             Repository {
                 connection_string: "localhost".to_string(),
             }
         }
         
-        pub fn connect(&self) {  // Public method
-            // Only accessible within this module and its children
+        pub fn connect(&self) {  // Открытый метод
+            // Доступен только внутри этого модуля и его потомков
         }
         
-        pub(crate) fn initialize(&self) {  // Crate-level public
-            // Accessible anywhere in this crate
+        pub(crate) fn initialize(&self) {  // Открыто на уровне крейта
+            // Доступно в любом месте этого крейта
         }
         
-        pub(super) fn internal_method(&self) {  // Parent module public
-            // Accessible in parent module
+        pub(super) fn internal_method(&self) {  // Открыто для родительского модуля
+            // Доступно в родительском модуле
         }
     }
     
-    // Public struct - accessible from outside the module
+    // Открытая структура: доступна снаружи модуля
     pub struct PublicRepository {
-        pub data: String,  // Public field
-        private_data: String,  // Private field (no pub)
+        pub data: String,  // Открытое поле
+        private_data: String,  // Закрытое поле, без pub
     }
 }
 
-pub use data::PublicRepository;  // Re-export for external use
+pub use data::PublicRepository;  // Повторный экспорт для внешнего применения
 ```
 
-### Module File Organization
+### Организация модулей по файлам
 
-#### C# Project Structure
+#### Структура проекта C#
 ```text
 MyApp/
 ├── MyApp.csproj
@@ -188,18 +189,18 @@ MyApp/
 └── Program.cs
 ```
 
-#### Rust Module File Structure
+#### Структура модулей Rust
 ```text
 my_app/
 ├── Cargo.toml
 └── src/
-    ├── main.rs (or lib.rs)
+    ├── main.rs (или lib.rs)
     ├── models/
-    │   ├── mod.rs        // Module declaration
+    │   ├── mod.rs        // Объявление модуля
     │   ├── user.rs
     │   └── product.rs
     ├── services/
-    │   ├── mod.rs        // Module declaration
+    │   ├── mod.rs        // Объявление модуля
     │   ├── user_service.rs
     │   └── product_service.rs
     └── controllers/
@@ -207,38 +208,39 @@ my_app/
         └── api_controller.rs
 ```
 
-#### Module Declaration Patterns
+#### Приёмы объявления модулей
 ```rust
 // src/models/mod.rs
-pub mod user;      // Declares user.rs as a submodule
-pub mod product;   // Declares product.rs as a submodule
+pub mod user;      // Объявляет user.rs как подмодуль
+pub mod product;   // Объявляет product.rs как подмодуль
 
-// Re-export commonly used types
+// Повторный экспорт часто применяемых типов
 pub use user::User;
 pub use product::Product;
 
 // src/main.rs
-mod models;     // Declares models/ as a module
-mod services;   // Declares services/ as a module
+mod models;     // Объявляет models/ как модуль
+mod services;   // Объявляет services/ как модуль
 
-// Import specific items
+// Импорт конкретных элементов
 use models::{User, Product};
 use services::UserService;
 
-// Or import the entire module
-use models::user::*;  // Import all public items from user module
+// Или импорт всего модуля
+use models::user::*;  // Импорт всех открытых элементов модуля user
 ```
 
 ***
 
-## Crates vs .NET Assemblies
+## Крейты и сборки .NET
 
-### Understanding Crates
-In Rust, a **crate** is the fundamental unit of compilation and code distribution, similar to how an **assembly** works in .NET.
+### Что такое крейт
+В Rust **крейт** это основная единица компиляции и распространения кода, примерно как
+**сборка** в .NET.
 
-#### C# Assembly Model
+#### Модель сборок C#
 ```csharp
-// MyLibrary.dll - Compiled assembly
+// MyLibrary.dll: скомпилированная сборка
 namespace MyLibrary
 {
     public class Calculator
@@ -247,7 +249,7 @@ namespace MyLibrary
     }
 }
 
-// MyApp.exe - Executable assembly that references MyLibrary.dll
+// MyApp.exe: исполняемая сборка, которая ссылается на MyLibrary.dll
 using MyLibrary;
 
 class Program
@@ -260,9 +262,9 @@ class Program
 }
 ```
 
-#### Rust Crate Model
+#### Модель крейтов Rust
 ```toml
-# Cargo.toml for library crate
+# Cargo.toml библиотечного крейта
 [package]
 name = "my_calculator"
 version = "0.1.0"
@@ -273,7 +275,7 @@ name = "my_calculator"
 ```
 
 ```rust
-// src/lib.rs - Library crate
+// src/lib.rs: библиотечный крейт
 pub struct Calculator;
 
 impl Calculator {
@@ -284,7 +286,7 @@ impl Calculator {
 ```
 
 ```toml
-# Cargo.toml for binary crate that uses the library
+# Cargo.toml исполняемого крейта, который применяет библиотеку
 [package]
 name = "my_app"
 version = "0.1.0"
@@ -295,7 +297,7 @@ my_calculator = { path = "../my_calculator" }
 ```
 
 ```rust
-// src/main.rs - Binary crate
+// src/main.rs: исполняемый крейт
 use my_calculator::Calculator;
 
 fn main() {
@@ -304,21 +306,21 @@ fn main() {
 }
 ```
 
-### Crate Types Comparison
+### Сравнение видов крейтов
 
-| C# Concept | Rust Equivalent | Purpose |
+| Понятие C# | Аналог в Rust | Назначение |
 |------------|----------------|---------|
-| Class Library (.dll) | Library crate | Reusable code |
-| Console App (.exe) | Binary crate | Executable program |
-| NuGet Package | Published crate | Distribution unit |
-| Assembly (.dll/.exe) | Compiled crate | Compilation unit |
-| Solution (.sln) | Workspace | Multi-project organization |
+| Библиотека классов (.dll) | Библиотечный крейт | Переиспользуемый код |
+| Консольное приложение (.exe) | Исполняемый крейт | Исполняемая программа |
+| Пакет NuGet | Опубликованный крейт | Единица распространения |
+| Сборка (.dll или .exe) | Скомпилированный крейт | Единица компиляции |
+| Решение (.sln) | Рабочее пространство | Организация нескольких проектов |
 
-### Workspace vs Solution
+### Рабочее пространство и решение
 
-#### C# Solution Structure
+#### Структура решения C#
 ```xml
-<!-- MySolution.sln structure -->
+<!-- Структура MySolution.sln -->
 <Solution>
     <Project Include="WebApi/WebApi.csproj" />
     <Project Include="Business/Business.csproj" />
@@ -327,9 +329,9 @@ fn main() {
 </Solution>
 ```
 
-#### Rust Workspace Structure
+#### Структура рабочего пространства Rust
 ```toml
-# Cargo.toml at workspace root
+# Cargo.toml в корне рабочего пространства
 [workspace]
 members = [
     "web_api",
@@ -339,7 +341,7 @@ members = [
 ]
 
 [workspace.dependencies]
-serde = "1.0"           # Shared dependency versions
+serde = "1.0"           # Общие версии зависимостей
 tokio = "1.0"
 ```
 
@@ -352,18 +354,18 @@ edition = "2021"
 
 [dependencies]
 business = { path = "../business" }
-serde = { workspace = true }    # Use workspace version
+serde = { workspace = true }    # Берём версию из рабочего пространства
 tokio = { workspace = true }
 ```
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Design a Module Tree</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: спроектируйте дерево модулей</strong> (нажмите, чтобы раскрыть)</summary>
 
-Given this C# project layout, design the equivalent Rust module tree:
+Дана такая структура проекта на C#. Спроектируйте эквивалентное дерево модулей Rust:
 
 ```csharp
 // C#
@@ -373,15 +375,15 @@ namespace MyApp.Models { public class User { } }
 namespace MyApp.Models { public class Session { } }
 ```
 
-Requirements:
-1. `AuthService` and both models must be public
-2. `TokenStore` must be private to the `services` module
-3. Provide the file layout **and** the `mod` / `pub` declarations in `lib.rs`
+Требования:
+1. `AuthService` и обе модели должны быть открытыми
+2. `TokenStore` должен быть закрыт внутри модуля `services`
+3. Укажите структуру файлов **и** объявления `mod` с `pub` в `lib.rs`
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
-File layout:
+Структура файлов:
 ```
 src/
 ├── lib.rs
@@ -401,20 +403,20 @@ pub mod services;
 pub mod models;
 
 // src/services/mod.rs
-mod token_store;          // private — like C# internal
-pub mod auth_service;     // public
+mod token_store;          // закрыт, как internal в C#
+pub mod auth_service;     // открыт
 
 // src/services/auth_service.rs
-use super::token_store::TokenStore; // visible within the module
+use super::token_store::TokenStore; // виден внутри модуля
 
 pub struct AuthService;
 
 impl AuthService {
-    pub fn login(&self) { /* uses TokenStore internally */ }
+    pub fn login(&self) { /* внутри применяет TokenStore */ }
 }
 
 // src/services/token_store.rs
-pub(super) struct TokenStore; // visible to parent (services) only
+pub(super) struct TokenStore; // виден только родителю, то есть services
 
 // src/models/mod.rs
 pub mod user;
@@ -435,5 +437,3 @@ pub struct Session {
 </details>
 
 ***
-
-

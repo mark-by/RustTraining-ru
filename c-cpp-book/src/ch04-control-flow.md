@@ -1,8 +1,8 @@
-# Rust if keyword
+# Ключевое слово if в Rust
 
-> **What you'll learn:** Rust's control flow constructs — `if`/`else` as expressions, `loop`/`while`/`for`, `match`, and how they differ from C/C++ counterparts. The key insight: most Rust control flow returns values.
+> **Что вы изучите:** управляющие конструкции Rust: `if` и `else` как выражения, `loop`, `while`, `for`, `match`, а также их отличия от аналогов в C и C++. Главное: большинство конструкций Rust возвращают значение.
 
-- In Rust, ```if``` is actually an expression, i.e., it can be used to assign values, but it also behaves like a statement. [▶ Try it](https://play.rust-lang.org/)
+- В Rust ```if``` это на самом деле выражение. Его можно применять для присваивания, но ведёт он себя и как оператор. [▶ Попробуйте](https://play.rust-lang.org/)
 
 ```rust
 fn main() {
@@ -19,8 +19,8 @@ fn main() {
 }
 ```
 
-# Rust loops using while and for
-- The ```while``` keyword can be used to loop while an expression is true
+# Циклы while и for в Rust
+- Ключевое слово ```while``` задаёт цикл, пока выражение истинно
 ```rust
 fn main() {
     let mut x = 40;
@@ -29,55 +29,53 @@ fn main() {
     }
 }
 ```
-- The ```for``` keyword can be used to iterate over ranges
+- Ключевое слово ```for``` перебирает диапазоны
 ```rust
 fn main() {
-    // Will not print 43; use 40..=43 to include last element
+    // 43 напечатано не будет; для включения последнего элемента пишите 40..=43
     for x in 40..43 {
         println!("{}", x);
     } 
 }
 ```
 
-# Rust loops using loop
-- The ```loop``` keyword creates an infinite loop until a ```break``` is encountered
+# Цикл loop в Rust
+- Ключевое слово ```loop``` создаёт бесконечный цикл до встречи с ```break```
 ```rust
 fn main() {
     let mut x = 40;
-    // Change the below to 'here: loop to specify optional label for the loop
+    // Замените строку ниже на 'here: loop, чтобы задать метку цикла
     loop {
         if x == 42 {
-            break; // Use break x; to return the value of x
+            break; // Примените break x; чтобы вернуть значение x
         }
         x += 1;
     }
 }
 ```
-- The ```break``` statement can include an optional expression that can be used to assign the value of a ```loop``` expression
-- The ```continue``` keyword can be used to return to the top of the ```loop```
-- Loop labels can be used with ```break``` or ```continue``` and are useful when dealing with nested loops
+- Оператор ```break``` может нести необязательное выражение, значение которого становится значением выражения ```loop```
+- Ключевое слово ```continue``` возвращает управление в начало ```loop```
+- Метки циклов применяются с ```break``` и ```continue``` и полезны во вложенных циклах
 
-# Rust expression blocks
-- Rust expression blocks are simply a sequence of expressions enclosed in ```{}```. The evaluated value is simply the last expression in the block
+# Блоки-выражения в Rust
+- Блок-выражение в Rust это просто последовательность выражений в ```{}```. Значение блока это последнее выражение в нём
 ```rust
 fn main() {
     let x = {
         let y = 40;
-        y + 2 // Note: ; must be omitted
+        y + 2 // Замечание: точку с запятой ставить нельзя
     };
-    // Notice the Python style printing
+    // Обратите внимание на вывод в стиле Python
     println!("{x}");
 }
 ```
-- Rust style is to use this to omit the ```return``` keyword in functions
+- Приём в стиле Rust: так опускают ключевое слово ```return``` в функциях
 ```rust
 fn is_secret_of_life(x: u32) -> bool {
-    // Same as if x == 42 {true} else {false}
-    x == 42 // Note: ; must be omitted 
+    // То же, что if x == 42 {true} else {false}
+    x == 42 // Замечание: точку с запятой ставить нельзя
 }
 fn main() {
     println!("{}", is_secret_of_life(42));
 }
 ```
-
-

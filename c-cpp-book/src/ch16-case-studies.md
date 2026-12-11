@@ -1,45 +1,45 @@
-# Case Study Overview: C++ to Rust Translation
+# Обзор разборов случаев: перенос C++ на Rust
 
-> **What you'll learn:** Lessons from a real-world translation of ~100K lines of C++ to ~90K lines of Rust across ~20 crates. Five key transformation patterns and the architectural decisions behind them.
+> **Что вы изучите:** выводы из настоящего переноса примерно 100 тысяч строк C++ в примерно 90 тысяч строк Rust в 20 с лишним крейтах. Пять главных преобразований и архитектурные решения за ними.
 
-- We translated a large C++ diagnostic system (~100K lines of C++) into a Rust implementation (~20 Rust crates, ~90K lines)
-- This section shows the **actual patterns** used — not toy examples, but real production code
-- The five key transformations:
+- Мы перенесли большую диагностическую систему на C++, около 100 тысяч строк, в реализацию на Rust. Получилось более 20 крейтов и около 90 тысяч строк
+- В этом разделе показаны **настоящие приёмы**, не учебные примеры, а рабочий код
+- Пять главных преобразований:
 
-| **#** | **C++ Pattern** | **Rust Pattern** | **Impact** |
+| **#** | **Приём C++** | **Приём Rust** | **Результат** |
 |-------|----------------|-----------------|-----------|
-| 1 | Class hierarchy + `dynamic_cast` | Enum dispatch + `match` | ~400 → 0 dynamic_casts |
-| 2 | `shared_ptr` / `enable_shared_from_this` tree | Arena + index linkage | No reference cycles |
-| 3 | `Framework*` raw pointer in every module | `DiagContext<'a>` with lifetime borrowing | Compile-time validity |
-| 4 | God object  | Composable state structs | Testable, modular |
-| 5 | `vector<unique_ptr<Base>>` everywhere | Trait objects **only** where needed (~25 uses) | Static dispatch default |
+| 1 | Иерархия классов и `dynamic_cast` | Диспетчеризация перечислением и `match` | было около 400 приведений, стало 0 |
+| 2 | Дерево на `shared_ptr` и `enable_shared_from_this` | Арена и связи по индексам | циклических ссылок нет |
+| 3 | Сырой указатель `Framework*` в каждом модуле | `DiagContext<'a>` с заимствованием по времени жизни | годность проверяется при компиляции |
+| 4 | Объект на всё | Составные структуры состояния | проверяемость и модульность |
+| 5 | `vector<unique_ptr<Base>>` везде | Объекты трейтов **только** там, где нужно, около 25 применений | статическая диспетчеризация по умолчанию |
 
-### Before and After Metrics
+### Показатели до и после
 
-| **Metric** | **C++ (Original)** | **Rust (Rewrite)** |
+| **Показатель** | **C++, исходный код** | **Rust, переписанный код** |
 |------------|---------------------|------------------------|
-| `dynamic_cast` / type downcasts | ~400 | 0 |
-| `virtual` / `override` methods | ~900 | ~25 (`Box<dyn Trait>`) |
-| Raw `new` allocations | ~200 | 0 (all owned types) |
-| `shared_ptr` / reference counting | ~10 (topology lib) | 0 (`Arc` only at FFI boundary) |
-| `enum class` definitions | ~60 | ~190 `pub enum` |
-| Pattern matching expressions | N/A | ~750 `match` |
-| God objects (>5K lines) | 2 | 0 |
+| `dynamic_cast` и приведение типов вниз | около 400 | 0 |
+| Методы `virtual` и `override` | около 900 | около 25, через `Box<dyn Trait>` |
+| Выделения через сырой `new` | около 200 | 0, все типы во владении |
+| `shared_ptr` и подсчёт ссылок | около 10 в библиотеке топологии | 0, `Arc` только на границе FFI |
+| Объявления `enum class` | около 60 | около 190 `pub enum` |
+| Выражения сопоставления с образцом | нет | около 750 `match` |
+| Объекты на всё, более 5 тысяч строк | 2 | 0 |
 
 ----
 
-# Case Study 1: Inheritance hierarchy → Enum dispatch
+# Случай 1. Иерархия наследования превращается в диспетчеризацию перечислением
 
-## The C++ Pattern: Event Class Hierarchy
+## Приём C++: иерархия классов событий
 ```cpp
-// C++ original: Every GPU event type is a class inheriting from GpuEventBase
+// Исходный код C++: каждый тип события GPU это класс, наследующий GpuEventBase
 class GpuEventBase {
 public:
     virtual ~GpuEventBase() = default;
     virtual void Process(DiagFramework* fw) = 0;
     uint16_t m_recordId;
     uint8_t  m_sensorType;
-    // ... common fields
+    // ... общие поля
 };
 
 class GpuPcieDegradeEvent : public GpuEventBase {
@@ -51,25 +51,25 @@ public:
 
 class GpuPcieFatalEvent : public GpuEventBase { /* ... */ };
 class GpuBootEvent : public GpuEventBase { /* ... */ };
-// ... 10+ event classes inheriting from GpuEventBase
+// ... ещё больше 10 классов событий, наследующих GpuEventBase
 
-// Processing requires dynamic_cast:
+// Для обработки нужен dynamic_cast:
 void ProcessEvents(std::vector<std::unique_ptr<GpuEventBase>>& events,
                    DiagFramework* fw) {
     for (auto& event : events) {
         if (auto* degrade = dynamic_cast<GpuPcieDegradeEvent*>(event.get())) {
-            // handle degrade...
+            // обрабатываем degrade...
         } else if (auto* fatal = dynamic_cast<GpuPcieFatalEvent*>(event.get())) {
-            // handle fatal...
+            // обрабатываем fatal...
         }
-        // ... 10 more branches
+        // ... ещё 10 ветвей
     }
 }
 ```
 
-## The Rust Solution: Enum Dispatch
+## Решение в Rust: диспетчеризация перечислением
 ```rust
-// Example: types.rs — No inheritance, no vtable, no dynamic_cast
+// Пример из types.rs: ни наследования, ни таблицы методов, ни dynamic_cast
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum GpuEventKind {
     PcieDegrade,
@@ -86,19 +86,19 @@ pub enum GpuEventKind {
 ```
 
 ```rust
-// Example: manager.rs — Separate typed Vecs, no downcasting needed
+// Пример из manager.rs: отдельные типизированные Vec, приведение типов не нужно
 pub struct GpuEventManager {
     sku: SkuVariant,
-    degrade_events: Vec<GpuPcieDegradeEvent>,   // Concrete type, not Box<dyn>
+    degrade_events: Vec<GpuPcieDegradeEvent>,   // Конкретный тип, не Box<dyn>
     fatal_events: Vec<GpuPcieFatalEvent>,
     uncorr_events: Vec<GpuPcieUncorrEvent>,
     boot_events: Vec<GpuBootEvent>,
     baseboard_events: Vec<GpuBaseboardEvent>,
     ecc_events: Vec<GpuEccEvent>,
-    // ... each event type gets its own Vec
+    // ... у каждого типа событий свой Vec
 }
 
-// Accessors return typed slices — zero ambiguity
+// Методы доступа возвращают типизированные срезы: неоднозначности нет
 impl GpuEventManager {
     pub fn degrade_events(&self) -> &[GpuPcieDegradeEvent] {
         &self.degrade_events
@@ -109,49 +109,49 @@ impl GpuEventManager {
 }
 ```
 
-### Why Not `Vec<Box<dyn GpuEvent>>`?
-- **The Wrong Approach** (literal translation): Put all events in one heterogeneous collection, then downcast — this is what C++ does with `vector<unique_ptr<Base>>`
-- **The Right Approach**: Separate typed Vecs eliminate *all* downcasting. Each consumer asks for exactly the event type it needs
-- **Performance**: Separate Vecs give better cache locality (all degrade events are contiguous in memory)
+### Почему не `Vec<Box<dyn GpuEvent>>`?
+- **Неверный подход**, то есть буквальный перенос: сложить все события в одну разнородную коллекцию и приводить типы вниз. Именно так делает C++ с `vector<unique_ptr<Base>>`
+- **Верный подход**: отдельные типизированные `Vec` убирают *все* приведения типов вниз. Каждый потребитель просит ровно тот тип события, который ему нужен
+- **Производительность**: отдельные `Vec` дают лучшее расположение в кэше, все события degrade лежат в памяти подряд
 
 ----
 
-# Case Study 2: shared_ptr tree → Arena/index pattern
+# Случай 2. Дерево на shared_ptr превращается в арену с индексами
 
-## The C++ Pattern: Reference-Counted Tree
+## Приём C++: дерево с подсчётом ссылок
 ```cpp
-// C++ topology library: PcieDevice uses enable_shared_from_this 
-// because parent and child nodes both need to reference each other
+// Библиотека топологии C++: PcieDevice применяет enable_shared_from_this,
+// потому что узлам-родителям и узлам-потомкам нужно ссылаться друг на друга
 class PcieDevice : public std::enable_shared_from_this<PcieDevice> {
 public:
     std::shared_ptr<PcieDevice> m_upstream;
     std::vector<std::shared_ptr<PcieDevice>> m_downstream;
-    // ... device data
+    // ... данные устройства
     
     void AddChild(std::shared_ptr<PcieDevice> child) {
-        child->m_upstream = shared_from_this();  // Parent ↔ child cycle!
+        child->m_upstream = shared_from_this();  // Цикл между родителем и потомком!
         m_downstream.push_back(child);
     }
 };
-// Problem: parent→child and child→parent create reference cycles
-// Need weak_ptr to break cycles, but easy to forget
+// Проблема: связи родитель к потомку и потомок к родителю дают циклические ссылки.
+// Нужен weak_ptr, но про него легко забыть
 ```
 
-## The Rust Solution: Arena with Index Linkage
+## Решение в Rust: арена со связями по индексам
 ```rust
-// Example: components.rs — Flat Vec owns all devices
+// Пример из components.rs: все устройства принадлежат одному плоскому Vec
 pub struct PcieDevice {
     pub base: PcieDeviceBase,
     pub kind: PcieDeviceKind,
 
-    // Tree linkage via indices — no reference counting, no cycles
-    pub upstream_idx: Option<usize>,      // Index into the arena Vec
-    pub downstream_idxs: Vec<usize>,      // Indices into the arena Vec
+    // Связи дерева через индексы: ни подсчёта ссылок, ни циклов
+    pub upstream_idx: Option<usize>,      // Индекс в Vec арены
+    pub downstream_idxs: Vec<usize>,      // Индексы в Vec арены
 }
 
-// The "arena" is simply a Vec<PcieDevice> owned by the tree:
+// «Арена» это просто Vec<PcieDevice>, которым владеет дерево:
 pub struct DeviceTree {
-    devices: Vec<PcieDevice>,  // Flat ownership — one Vec owns everything
+    devices: Vec<PcieDevice>,  // Плоское владение: один Vec владеет всем
 }
 
 impl DeviceTree {
@@ -169,29 +169,29 @@ impl DeviceTree {
 }
 ```
 
-### Key Insight
-- **No `shared_ptr`, no `weak_ptr`, no `enable_shared_from_this`**
-- **No reference cycles possible** — indices are just `usize` values
-- **Better cache performance** — all devices in contiguous memory
-- **Simpler reasoning** — one owner (the Vec), many viewers (indices)
+### Главное
+- **Ни `shared_ptr`, ни `weak_ptr`, ни `enable_shared_from_this`**
+- **Циклических ссылок быть не может**: индексы это просто значения `usize`
+- **Лучше работа с кэшем**: все устройства лежат в памяти подряд
+- **Проще рассуждения**: один владелец, то есть `Vec`, и много читателей через индексы
 
 ```mermaid
 graph LR
-    subgraph "C++ shared_ptr Tree"
-        A1["shared_ptr<Device>"] -->|"shared_ptr"| B1["shared_ptr<Device>"]
-        B1 -->|"shared_ptr (parent)"| A1
-        A1 -->|"shared_ptr"| C1["shared_ptr<Device>"]
-        C1 -->|"shared_ptr (parent)"| A1
+    subgraph "Дерево на shared_ptr в C++"
+        A1["shared_ptr&lt;Device&gt;"] -->|"shared_ptr"| B1["shared_ptr&lt;Device&gt;"]
+        B1 -->|"shared_ptr на родителя"| A1
+        A1 -->|"shared_ptr"| C1["shared_ptr&lt;Device&gt;"]
+        C1 -->|"shared_ptr на родителя"| A1
         style A1 fill:#ff6b6b,color:#000
         style B1 fill:#ffa07a,color:#000
         style C1 fill:#ffa07a,color:#000
     end
 
-    subgraph "Rust Arena + Index"
-        V["Vec<PcieDevice>"]
-        V --> D0["[0] Root<br/>upstream: None<br/>down: [1,2]"]
-        V --> D1["[1] Child<br/>upstream: Some(0)<br/>down: []"]
-        V --> D2["[2] Child<br/>upstream: Some(0)<br/>down: []"]
+    subgraph "Арена и индексы в Rust"
+        V["Vec&lt;PcieDevice&gt;"]
+        V --> D0["[0] корень<br/>upstream: None<br/>down: [1,2]"]
+        V --> D1["[1] потомок<br/>upstream: Some(0)<br/>down: []"]
+        V --> D2["[2] потомок<br/>upstream: Some(0)<br/>down: []"]
         style V fill:#51cf66,color:#000
         style D0 fill:#91e5a3,color:#000
         style D1 fill:#91e5a3,color:#000
@@ -200,5 +200,3 @@ graph LR
 ```
 
 ----
-
-

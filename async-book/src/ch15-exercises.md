@@ -1,17 +1,17 @@
-## Exercises
+## Упражнения
 
-### Exercise 1: Async Echo Server
+### Упражнение 1: асинхронный эхо-сервер
 
-Build a TCP echo server that handles multiple clients concurrently.
+Постройте TCP-сервер, который отвечает эхом и обслуживает несколько клиентов одновременно.
 
-**Requirements**:
-- Listen on `127.0.0.1:8080`
-- Accept connections and echo back each line
-- Handle client disconnections gracefully
-- Print a log when clients connect/disconnect
+**Требования**:
+- Слушать `127.0.0.1:8080`
+- Принимать соединения и возвращать каждую строку обратно
+- Корректно обрабатывать отключение клиента
+- Печатать запись в журнал при подключении и отключении
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -60,20 +60,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ---
 
-### Exercise 2: Concurrent URL Fetcher with Rate Limiting
+### Упражнение 2: одновременная загрузка URL с ограничением частоты
 
-Fetch a list of URLs concurrently, with at most 5 concurrent requests.
+Загрузите список URL одновременно, не более 5 запросов в каждый момент.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use futures::stream::{self, StreamExt};
 use tokio::time::{sleep, Duration};
 
 async fn fetch_urls(urls: Vec<String>) -> Vec<Result<String, String>> {
-    // buffer_unordered(5) ensures at most 5 futures are polled
-    // concurrently — no separate Semaphore needed here.
+    // buffer_unordered(5) опрашивает не более 5 фьючеров одновременно.
+    // Отдельный Semaphore не нужен.
     let results: Vec<_> = stream::iter(urls)
         .map(|url| {
             async move {
@@ -88,31 +88,32 @@ async fn fetch_urls(urls: Vec<String>) -> Vec<Result<String, String>> {
                 }
             }
         })
-        .buffer_unordered(5) // ← This alone limits concurrency to 5
+        .buffer_unordered(5) // Один этот вызов ограничивает одновременность до 5
         .collect()
         .await;
 
     results
 }
 
-// NOTE: Use Semaphore when you need to limit concurrency across
-// independently spawned tasks (tokio::spawn). Use buffer_unordered
-// when processing a stream. Don't combine both for the same limit.
+// Примечание: Semaphore нужен для ограничения одновременности независимо
+// запущенных задач (tokio::spawn). buffer_unordered нужен при обработке
+// потока. Не совмещайте оба для одного ограничения.
 ```
 
 </details>
 
 ---
 
-### Exercise 3: Graceful Shutdown with Worker Pool
+### Упражнение 3: корректное завершение с пулом работников
 
-Build a task processor with:
-- A channel-based work queue
-- N worker tasks consuming from the queue
-- Graceful shutdown on Ctrl+C: stop accepting, finish in-flight work
+Постройте обработчик задач. Нужны три части.
+
+- Очередь задач на канале
+- N задач-работников читают очередь
+- Корректное завершение по Ctrl+C: приём останавливается, текущая работа завершается
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use tokio::sync::{mpsc, watch};
@@ -128,7 +129,7 @@ async fn main() {
     let (work_tx, work_rx) = mpsc::channel::<WorkItem>(100);
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    // Spawn 4 workers
+    // Запускаем 4 работника
     let mut worker_handles = Vec::new();
     let work_rx = std::sync::Arc::new(tokio::sync::Mutex::new(work_rx));
 
@@ -150,7 +151,7 @@ async fn main() {
                 match item {
                     Some(work) => {
                         println!("Worker {id}: processing item {}", work.id);
-                        sleep(Duration::from_millis(200)).await; // Simulate work
+                        sleep(Duration::from_millis(200)).await; // Имитируем работу
                         println!("Worker {id}: done with item {}", work.id);
                     }
                     None => {
@@ -163,7 +164,7 @@ async fn main() {
         worker_handles.push(handle);
     }
 
-    // Producer: submit some work
+    // Отправитель: подаём работу
     let producer = tokio::spawn(async move {
         for i in 0..20 {
             let _ = work_tx.send(WorkItem {
@@ -174,13 +175,13 @@ async fn main() {
         }
     });
 
-    // Wait for Ctrl+C
+    // Ждём Ctrl+C
     tokio::signal::ctrl_c().await.unwrap();
     println!("\nShutdown signal received!");
     shutdown_tx.send(true).unwrap();
-    producer.abort(); // Cancel the producer task
+    producer.abort(); // Отменяем задачу отправителя
 
-    // Wait for workers to finish
+    // Ждём завершения работников
     for handle in worker_handles {
         let _ = handle.await;
     }
@@ -192,14 +193,14 @@ async fn main() {
 
 ---
 
-### Exercise 4: Build a Simple Async Mutex from Scratch
+### Упражнение 4: собственный асинхронный мьютекс
 
-Implement an async-aware mutex using channels (without using `tokio::sync::Mutex`).
+Реализуйте мьютекс для асинхронного кода через каналы, без `tokio::sync::Mutex`.
 
-*Hint*: Use a `tokio::sync::Semaphore` with 1 permit to serialize access.
+*Подсказка*: примените `tokio::sync::Semaphore` с одним разрешением: доступ станет последовательным.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::cell::UnsafeCell;
@@ -211,13 +212,14 @@ pub struct SimpleAsyncMutex<T> {
     semaphore: Arc<Semaphore>,
 }
 
-// SAFETY: Access to T is serialized by the semaphore (max 1 permit).
+// БЕЗОПАСНОСТЬ: доступ к T последовательный: семафор выдаёт
+// не более одного разрешения.
 unsafe impl<T: Send> Send for SimpleAsyncMutex<T> {}
 unsafe impl<T: Send> Sync for SimpleAsyncMutex<T> {}
 
 pub struct SimpleGuard<T> {
     data: Arc<UnsafeCell<T>>,
-    _permit: OwnedSemaphorePermit, // Dropped on guard drop → releases lock
+    _permit: OwnedSemaphorePermit, // Уничтожается вместе с guard и снимает блокировку
 }
 
 impl<T> SimpleAsyncMutex<T> {
@@ -240,53 +242,55 @@ impl<T> SimpleAsyncMutex<T> {
 impl<T> std::ops::Deref for SimpleGuard<T> {
     type Target = T;
     fn deref(&self) -> &T {
-        // SAFETY: We hold the only semaphore permit, so no other
-        // SimpleGuard exists → exclusive access is guaranteed.
+        // БЕЗОПАСНОСТЬ: у нас единственное разрешение семафора,
+        // других SimpleGuard нет. Доступ исключительный.
         unsafe { &*self.data.get() }
     }
 }
 
 impl<T> std::ops::DerefMut for SimpleGuard<T> {
     fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: Same reasoning — single permit guarantees exclusivity.
+        // БЕЗОПАСНОСТЬ: то же рассуждение: одно разрешение
+        // даёт исключительный доступ.
         unsafe { &mut *self.data.get() }
     }
 }
 
-// When SimpleGuard is dropped, _permit is dropped,
-// which releases the semaphore permit — another lock() can proceed.
+// При уничтожении SimpleGuard уничтожается _permit
+// и разрешение освобождается. Следующий lock() продолжает работу.
 
-// Usage:
+// Применение:
 // let mutex = SimpleAsyncMutex::new(vec![1, 2, 3]);
 // {
 //     let mut guard = mutex.lock().await;
 //     guard.push(4);
-// } // permit released here
+// } // здесь разрешение освобождается
 ```
 
-**Key takeaway**: Async mutexes are typically built on top of semaphores. The semaphore provides the async wait mechanism — when locked, `acquire()` suspends the task until the permit is released. This is exactly how `tokio::sync::Mutex` works internally.
+**Главное**: асинхронные мьютексы обычно строят на семафорах. Семафор даёт асинхронное ожидание: при занятой блокировке `acquire()` приостанавливает задачу до освобождения разрешения. Именно так устроен `tokio::sync::Mutex`.
 
-> **Why `UnsafeCell` and not `std::sync::Mutex`?** A previous version of this
-> exercise used `Arc<Mutex<T>>` with `Deref`/`DerefMut` calling `.lock().unwrap()`.
-> That doesn't compile — the returned `&T` borrows from a temporary `MutexGuard`
-> that's dropped immediately. `UnsafeCell` avoids the intermediate guard, and the
-> semaphore-based serialization makes the `unsafe` sound.
+> **Почему `UnsafeCell`, а не `std::sync::Mutex`?** В прошлой версии упражнения
+> применяли `Arc<Mutex<T>>`, а `Deref` и `DerefMut` вызывали `.lock().unwrap()`.
+> Такой код не компилируется: возвращённая ссылка `&T` заимствует временный
+> `MutexGuard`, который сразу уничтожают. `UnsafeCell` убирает промежуточный guard.
+> Последовательный доступ через семафор делает `unsafe` корректным.
 
 </details>
 
 ---
 
-### Exercise 5: Stream Pipeline
+### Упражнение 5: конвейер на потоках
 
-Build a data processing pipeline using streams:
-1. Generate numbers 1..=100
-2. Filter to even numbers
-3. Map each to its square
-4. Process 10 at a time concurrently (simulate with sleep)
-5. Collect results
+Постройте конвейер обработки данных на потоках.
+
+1. Сгенерируйте числа от 1 до 100.
+2. Отберите чётные.
+3. Возведите каждое в квадрат.
+4. Обрабатывайте по 10 одновременно; задержку имитируйте через `sleep`.
+5. Соберите результаты.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use futures::stream::{self, StreamExt};
@@ -295,18 +299,18 @@ use tokio::time::{sleep, Duration};
 #[tokio::main]
 async fn main() {
     let results: Vec<u64> = stream::iter(1u64..=100)
-        // Step 2: Filter evens
+        // Шаг 2: отбираем чётные
         .filter(|x| futures::future::ready(x % 2 == 0))
-        // Step 3: Square each
+        // Шаг 3: возводим в квадрат
         .map(|x| x * x)
-        // Step 4: Process concurrently (simulate async work)
+        // Шаг 4: обрабатываем одновременно, имитируем асинхронную работу
         .map(|x| async move {
             sleep(Duration::from_millis(50)).await;
             println!("Processed: {x}");
             x
         })
-        .buffer_unordered(10) // 10 concurrent
-        // Step 5: Collect
+        .buffer_unordered(10) // 10 одновременно
+        // Шаг 5: собираем
         .collect()
         .await;
 
@@ -319,14 +323,14 @@ async fn main() {
 
 ---
 
-### Exercise 6: Implement Select with Timeout
+### Упражнение 6: select с таймаутом
 
-Without using `tokio::select!` or `tokio::time::timeout`, implement a function that races a future against a deadline and returns `Either::Left(result)` or `Either::Right(())` on timeout.
+Без `tokio::select!` и `tokio::time::timeout` реализуйте функцию, которая сравнивает фьючер с крайним сроком и возвращает `Either::Left(result)` или `Either::Right(())` при таймауте.
 
-*Hint*: Build on the `Select` combinator from Chapter 6 and the `TimerFuture` from the same chapter.
+*Подсказка*: опирайтесь на комбинатор `Select` и `TimerFuture` из главы 6.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust,ignore
 use std::future::Future;
@@ -341,7 +345,7 @@ pub enum Either<A, B> {
 
 pub struct Timeout<F> {
     future: F,
-    timer: TimerFuture, // From Chapter 6
+    timer: TimerFuture, // Из главы 6
 }
 
 impl<F: Future + Unpin> Timeout<F> {
@@ -357,12 +361,12 @@ impl<F: Future + Unpin> Future for Timeout<F> {
     type Output = Either<F::Output, ()>;
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        // Check if the main future is done
+        // Проверяем, не завершён ли основной фьючер
         if let Poll::Ready(val) = Pin::new(&mut self.future).poll(cx) {
             return Poll::Ready(Either::Left(val));
         }
 
-        // Check if the timer expired
+        // Проверяем, не истёк ли таймер
         if let Poll::Ready(()) = Pin::new(&mut self.timer).poll(cx) {
             return Poll::Ready(Either::Right(()));
         }
@@ -371,16 +375,15 @@ impl<F: Future + Unpin> Future for Timeout<F> {
     }
 }
 
-// Usage:
+// Применение:
 // match Timeout::new(fetch_data(), Duration::from_secs(5)).await {
 //     Either::Left(data) => println!("Got data: {data}"),
 //     Either::Right(()) => println!("Timed out!"),
 // }
 ```
 
-**Key takeaway**: `select`/`timeout` is just polling two futures and seeing which completes first. The entire async ecosystem is built from this simple primitive: poll, Pending/Ready, Waker.
+**Главное**: `select` и `timeout` — это опрос двух фьючеров и проверка, какой завершился первым. Вся асинхронная экосистема построена на простом наборе: `poll`, `Pending`/`Ready`, `Waker`.
 
 </details>
 
 ***
-

@@ -1,90 +1,74 @@
-# Build Scripts — `build.rs` in Depth 🟢
+# Сценарии сборки — `build.rs` подробно 🟢
 
-> **What you'll learn:**
-> - How `build.rs` fits into the Cargo build pipeline and when it runs
-> - Five production patterns: compile-time constants, C/C++ compilation, protobuf codegen, `pkg-config` linking, and feature detection
-> - Anti-patterns that slow builds or break cross-compilation
-> - How to balance traceability with reproducible builds
+> **Что вы изучите:**
+> - Как `build.rs` встраивается в конвейер сборки Cargo и когда он работает
+> - Пять рабочих приёмов: константы времени компиляции, сборка C и C++, генерация кода protobuf, линковка через `pkg-config`, обнаружение возможностей
+> - Антипаттерны, которые замедляют сборку или ломают кросс-компиляцию
+> - Как совместить прослеживаемость и воспроизводимость сборки
 >
-> **Cross-references:** [Cross-Compilation](ch02-cross-compilation-one-source-many-target.md) uses build scripts for target-aware builds · [`no_std` & Features](ch09-no-std-and-feature-verification.md) extends `cfg` flags set here · [CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) orchestrates build scripts in automation
+> **Связанные главы:** [кросс-компиляция](ch02-cross-compilation-one-source-many-target.md) применяет сценарии сборки для целевых платформ · [`no_std` и возможности](ch09-no-std-and-feature-verification.md) расширяет флаги `cfg`, заданные здесь · [конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md) управляет сценариями сборки в автоматизации
 
-Every Cargo package can include a file named `build.rs` at the crate root.
-Cargo compiles and executes this file *before* compiling your crate. The build
-script communicates back to Cargo through `println!` instructions on stdout.
+Любой пакет Cargo может содержать файл `build.rs` в корне крейта. Cargo компилирует и запускает этот файл *до* компиляции крейта. Сценарий сборки передаёт данные обратно в Cargo через инструкции `println!` в стандартный вывод.
 
-### What build.rs Is and When It Runs
+### Что такое build.rs и когда он работает
 
 ```text
 ┌─────────────────────────────────────────────────────────┐
-│                    Cargo Build Pipeline                  │
+│                  Конвейер сборки Cargo                   │
 │                                                         │
-│  1. Resolve dependencies                                │
-│  2. Download crates                                     │
-│  3. Compile build.rs  ← ordinary Rust, runs on HOST     │
-│  4. Execute build.rs  ← stdout → Cargo instructions     │
-│  5. Compile the crate (using instructions from step 4)  │
-│  6. Link                                                │
+│  1. Разрешение зависимостей                             │
+│  2. Загрузка крейтов                                    │
+│  3. Компиляция build.rs  ← обычный Rust, идёт на HOST   │
+│  4. Запуск build.rs      ← stdout → инструкции Cargo    │
+│  5. Компиляция крейта (с инструкциями из шага 4)        │
+│  6. Линковка                                            │
 └─────────────────────────────────────────────────────────┘
 ```
 
-Key facts:
-- `build.rs` runs on the **host** machine, not the target. During cross-compilation,
-  the build script runs on your development machine even when the final binary targets
-  a different architecture.
-- The build script's scope is limited to its own package. It cannot affect how
-  other crates compile — unless the package declares a `links` key in `Cargo.toml`,
-  which enables passing metadata to dependent crates via
-  `cargo::metadata=KEY=VALUE`.
-- It runs **every time** Cargo detects a change — unless you emit `cargo::rerun-if-changed`
-  instructions to limit re-runs.
+Основные факты:
 
-> **Note (Rust 1.71+)**: Since Rust 1.71, Cargo fingerprints the compiled
-> `build.rs` binary — if the binary is identical, it won't re-run even if
-> source timestamps changed. However, `cargo::rerun-if-changed=build.rs` is
-> still valuable: without *any* `rerun-if-changed` instruction, Cargo re-runs
-> `build.rs` whenever **any file in the package** changes (not just `build.rs`).
-> Emitting `cargo::rerun-if-changed=build.rs` limits re-runs to only when
-> `build.rs` itself changes — a significant compile-time saving in large crates.
-- It can emit *cfg flags*, *environment variables*, *linker arguments*, and
-  *file paths* that the main crate consumes.
+- `build.rs` работает на **хост-машине**, а не на целевой. При кросс-компиляции сценарий сборки работает на машине разработчика, даже если итоговый двоичный файл предназначен другой архитектуре.
+- Область действия сценария ограничена его пакетом. Он не влияет на сборку других крейтов. Исключение: пакет объявляет ключ `links` в `Cargo.toml`. Тогда он передаёт метаданные зависимым крейтам через `cargo::metadata=KEY=VALUE`.
+- Сценарий работает **при каждом** обнаружении изменения. Инструкции `cargo::rerun-if-changed` ограничивают повторные запуски.
 
-The minimal `Cargo.toml` entry:
+> **Примечание (Rust 1.71+).** Cargo запоминает отпечаток скомпилированного `build.rs`. Если двоичный файл не изменился, сценарий не запускают заново, даже когда метки времени исходников изменились. При этом `cargo::rerun-if-changed=build.rs` по-прежнему полезен. Без *любой* инструкции `rerun-if-changed` Cargo запускает `build.rs` при изменении **любого файла пакета**, а не только `build.rs`. Инструкция `cargo::rerun-if-changed=build.rs` ограничивает запуск изменением самого `build.rs`. В больших крейтах это заметно экономит время компиляции.
+- Сценарий может передавать *флаги cfg*, *переменные окружения*, *аргументы линковщика* и *пути к файлам*, которые использует основной крейт.
+
+Минимальная запись в `Cargo.toml`:
 
 ```toml
 [package]
 name = "my-crate"
 version = "0.1.0"
 edition = "2021"
-build = "build.rs"       # default — Cargo looks for build.rs automatically
-# build = "src/build.rs" # or put it elsewhere
+build = "build.rs"       # По умолчанию: Cargo ищет build.rs сам
+# build = "src/build.rs" # или разместите файл в другом месте
 ```
 
-### The Cargo Instruction Protocol
+### Протокол инструкций Cargo
 
-Your build script communicates with Cargo by printing instructions to stdout.
-Since Rust 1.77, the preferred prefix is `cargo::` (replacing the older
-`cargo:` single-colon form).
+Сценарий сборки общается с Cargo через инструкции в стандартном выводе. С Rust 1.77 предпочтителен префикс `cargo::` вместо старого `cargo:`.
 
-| Instruction | Purpose |
+| Инструкция | Назначение |
 |-------------|---------|
-| `cargo::rerun-if-changed=PATH` | Only re-run build.rs when PATH changes |
-| `cargo::rerun-if-env-changed=VAR` | Only re-run when environment variable VAR changes |
-| `cargo::rustc-link-lib=NAME` | Link against native library NAME |
-| `cargo::rustc-link-search=PATH` | Add PATH to the library search path |
-| `cargo::rustc-cfg=KEY` | Set a `#[cfg(KEY)]` flag for conditional compilation |
-| `cargo::rustc-cfg=KEY="VALUE"` | Set a `#[cfg(KEY = "VALUE")]` flag |
-| `cargo::rustc-env=KEY=VALUE` | Set an environment variable accessible via `env!()` |
-| `cargo::rustc-cdylib-link-arg=FLAG` | Pass FLAG to the linker for cdylib targets |
-| `cargo::warning=MESSAGE` | Display a warning during compilation |
-| `cargo::metadata=KEY=VALUE` | Store metadata readable by dependent crates |
+| `cargo::rerun-if-changed=PATH` | Запускать `build.rs` заново только при изменении PATH |
+| `cargo::rerun-if-env-changed=VAR` | Запускать заново только при изменении переменной окружения VAR |
+| `cargo::rustc-link-lib=NAME` | Линковать с системной библиотекой NAME |
+| `cargo::rustc-link-search=PATH` | Добавить PATH в путь поиска библиотек |
+| `cargo::rustc-cfg=KEY` | Задать флаг `#[cfg(KEY)]` для условной компиляции |
+| `cargo::rustc-cfg=KEY="VALUE"` | Задать флаг `#[cfg(KEY = "VALUE")]` |
+| `cargo::rustc-env=KEY=VALUE` | Задать переменную окружения, доступную через `env!()` |
+| `cargo::rustc-cdylib-link-arg=FLAG` | Передать FLAG линковщику для целей cdylib |
+| `cargo::warning=MESSAGE` | Показать предупреждение при компиляции |
+| `cargo::metadata=KEY=VALUE` | Сохранить метаданные, доступные зависимым крейтам |
 
 ```rust
-// build.rs — minimal example
+// build.rs: минимальный пример
 fn main() {
-    // Only re-run if build.rs itself changes
+    // Повторный запуск только при изменении самого build.rs
     println!("cargo::rerun-if-changed=build.rs");
 
-    // Set a compile-time environment variable
+    // Задаём переменную окружения времени компиляции
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs().to_string())
@@ -93,10 +77,9 @@ fn main() {
 }
 ```
 
-### Pattern 1: Compile-Time Constants
+### Приём 1: константы времени компиляции
 
-The most common use case: baking build metadata into the binary so you can
-report it at runtime (git hash, build date, CI job ID).
+Самый частый случай: записать метаданные сборки в двоичный файл, чтобы выводить их во время работы: хеш git, дату сборки, идентификатор задания CI.
 
 ```rust
 // build.rs
@@ -106,7 +89,7 @@ fn main() {
     println!("cargo::rerun-if-changed=.git/HEAD");
     println!("cargo::rerun-if-changed=.git/refs");
 
-    // Git commit hash
+    // Хеш фиксации git
     let output = Command::new("git")
         .args(["rev-parse", "--short", "HEAD"])
         .output()
@@ -114,18 +97,18 @@ fn main() {
     let git_hash = String::from_utf8_lossy(&output.stdout).trim().to_string();
     println!("cargo::rustc-env=GIT_HASH={git_hash}");
 
-    // Build profile (debug or release)
+    // Профиль сборки: debug или release
     let profile = std::env::var("PROFILE").unwrap_or_else(|_| "unknown".into());
     println!("cargo::rustc-env=BUILD_PROFILE={profile}");
 
-    // Target triple
+    // Тройка цели
     let target = std::env::var("TARGET").unwrap_or_else(|_| "unknown".into());
     println!("cargo::rustc-env=BUILD_TARGET={target}");
 }
 ```
 
 ```rust
-// src/main.rs — consuming the build-time values
+// src/main.rs: читаем значения времени сборки
 fn print_version() {
     println!(
         "{} {} (git:{} target:{} profile:{})",
@@ -138,16 +121,11 @@ fn print_version() {
 }
 ```
 
-> **Built-in Cargo environment variables** you get for free, no build.rs needed:
-> `CARGO_PKG_NAME`, `CARGO_PKG_VERSION`, `CARGO_PKG_AUTHORS`,
-> `CARGO_PKG_DESCRIPTION`, `CARGO_MANIFEST_DIR`.
-> See the [full list](https://doc.rust-lang.org/cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-crates).
+> **Встроенные переменные окружения Cargo** доступны без `build.rs`: `CARGO_PKG_NAME`, `CARGO_PKG_VERSION`, `CARGO_PKG_AUTHORS`, `CARGO_PKG_DESCRIPTION`, `CARGO_MANIFEST_DIR`. См. [полный список](https://doc.rust-lang.org/cargo/reference/environment-variables.html#environment-variables-cargo-sets-for-crates).
 
-### Pattern 2: Compiling C/C++ Code with the `cc` Crate
+### Приём 2: сборка кода C и C++ через крейт `cc`
 
-When your Rust crate wraps a C library or needs a small C helper (common in
-hardware interfaces), the [`cc`](https://docs.rs/cc) crate simplifies
-compilation inside build.rs.
+Когда крейт Rust оборачивает библиотеку C или требует небольшой помощник на C (частый случай в работе с оборудованием), крейт [`cc`](https://docs.rs/cc) упрощает сборку внутри `build.rs`.
 
 ```toml
 # Cargo.toml
@@ -168,13 +146,13 @@ fn main() {
         .flag("-Wextra")
         .opt_level(2)
         .compile("diag_helpers");
-    // This produces libdiag_helpers.a and emits the right
-    // cargo::rustc-link-lib and cargo::rustc-link-search instructions.
+    // Команда создаёт libdiag_helpers.a и сама выдаёт нужные
+    // инструкции cargo::rustc-link-lib и cargo::rustc-link-search.
 }
 ```
 
 ```rust
-// src/lib.rs — FFI bindings to the compiled C code
+// src/lib.rs: привязки FFI к собранному коду C
 extern "C" {
     fn ipmi_raw_command(
         netfn: u8,
@@ -186,13 +164,14 @@ extern "C" {
     ) -> i32;
 }
 
-/// Safe wrapper around the raw IPMI command interface.
-/// Assumes: enum IpmiError { CommandFailed(i32), ... }
+/// Безопасная обёртка над низкоуровневым интерфейсом команд IPMI.
+/// Предполагается перечисление IpmiError { CommandFailed(i32), ... }
 pub fn send_ipmi_command(netfn: u8, cmd: u8, data: &[u8]) -> Result<Vec<u8>, IpmiError> {
     let mut response = vec![0u8; 256];
     let mut response_len: usize = response.len();
 
-    // SAFETY: response buffer is large enough and response_len is correctly initialized.
+    // БЕЗОПАСНОСТЬ: буфер response достаточно велик,
+    // response_len инициализирован верно.
     let rc = unsafe {
         ipmi_raw_command(
             netfn,
@@ -212,10 +191,10 @@ pub fn send_ipmi_command(netfn: u8, cmd: u8, data: &[u8]) -> Result<Vec<u8>, Ipm
 }
 ```
 
-For C++ code, use `.cpp(true)` and `.flag("-std=c++17")`:
+Для кода C++ примените `.cpp(true)` и `.flag("-std=c++17")`:
 
 ```rust
-// build.rs — C++ variant
+// build.rs: вариант для C++
 fn main() {
     println!("cargo::rerun-if-changed=cppsrc/");
 
@@ -223,16 +202,14 @@ fn main() {
         .cpp(true)
         .file("cppsrc/vendor_parser.cpp")
         .flag("-std=c++17")
-        .flag("-fno-exceptions")    // match Rust's no-exception model
+        .flag("-fno-exceptions")    // как в модели Rust без исключений
         .compile("vendor_helpers");
 }
 ```
 
-### Pattern 3: Protocol Buffers and Code Generation
+### Приём 3: Protocol Buffers и генерация кода
 
-Build scripts excel at code generation — turning `.proto`, `.fbs`, or `.json`
-schema files into Rust source at compile time. Here's the protobuf pattern
-using [`prost-build`](https://docs.rs/prost-build):
+Сценарии сборки хорошо подходят для генерации кода: файлы схем `.proto`, `.fbs` или `.json` превращаются в исходный код Rust при компиляции. Вот приём для protobuf через [`prost-build`](https://docs.rs/prost-build):
 
 ```toml
 # Cargo.toml
@@ -254,7 +231,7 @@ fn main() {
 ```
 
 ```rust
-// src/lib.rs — include the generated code
+// src/lib.rs: подключаем порождённый код
 pub mod diagnostics {
     include!(concat!(env!("OUT_DIR"), "/diagnostics.rs"));
 }
@@ -264,14 +241,11 @@ pub mod telemetry {
 }
 ```
 
-> **`OUT_DIR`** is a Cargo-provided directory where build scripts should place
-> generated files. Each crate gets its own `OUT_DIR` under `target/`.
+> **`OUT_DIR`** — каталог, который Cargo передаёт сценарию сборки для порождённых файлов. У каждого крейта свой `OUT_DIR` внутри `target/`.
 
-### Pattern 4: Linking System Libraries with `pkg-config`
+### Приём 4: линковка системных библиотек через `pkg-config`
 
-For system libraries that provide `.pc` files (systemd, OpenSSL, libpci),
-the [`pkg-config`](https://docs.rs/pkg-config) crate probes the system and
-emits the right link instructions:
+Для системных библиотек с файлами `.pc` (systemd, OpenSSL, libpci) крейт [`pkg-config`](https://docs.rs/pkg-config) опрашивает систему и выдаёт нужные инструкции линковки:
 
 ```toml
 # Cargo.toml
@@ -282,13 +256,13 @@ pkg-config = "0.3"
 ```rust
 // build.rs
 fn main() {
-    // Probe for libpci (used for PCIe device enumeration)
+    // Ищем libpci: применяется для перечисления устройств PCIe
     pkg_config::Config::new()
         .atleast_version("3.6.0")
         .probe("libpci")
         .expect("libpci >= 3.6.0 not found — install pciutils-dev");
 
-    // Probe for libsystemd (optional — for sd_notify integration)
+    // Ищем libsystemd: необязательно, для интеграции с sd_notify
     if pkg_config::probe_library("libsystemd").is_ok() {
         println!("cargo::rustc-cfg=has_systemd");
     }
@@ -296,7 +270,7 @@ fn main() {
 ```
 
 ```rust
-// src/lib.rs — conditional compilation based on pkg-config probing
+// src/lib.rs: условная компиляция по результату pkg-config
 #[cfg(has_systemd)]
 mod systemd_notify {
     extern "C" {
@@ -305,7 +279,7 @@ mod systemd_notify {
 
     pub fn notify_ready() {
         let state = std::ffi::CString::new("READY=1").unwrap();
-        // SAFETY: state is a valid null-terminated C string.
+        // БЕЗОПАСНОСТЬ: state — корректная C-строка с нулём в конце.
         unsafe { sd_notify(0, state.as_ptr()) };
     }
 }
@@ -313,52 +287,50 @@ mod systemd_notify {
 #[cfg(not(has_systemd))]
 mod systemd_notify {
     pub fn notify_ready() {
-        // no-op on systems without systemd
+        // ничего не делает в системах без systemd
     }
 }
 ```
 
-### Pattern 5: Feature Detection and Conditional Compilation
+### Приём 5: обнаружение возможностей и условная компиляция
 
-Build scripts can probe the compilation environment and set cfg flags that
-the main crate uses for conditional code paths.
+Сценарий сборки может проверить окружение компиляции и задать флаги cfg для условных ветвей основного крейта.
 
-**CPU architecture and OS detection** (safe — these are compile-time constants):
+**Определение архитектуры процессора и ОС** (безопасно: это константы времени компиляции):
 
 ```rust
-// build.rs — detect CPU features and OS capabilities
+// build.rs: определяем возможности процессора и ОС
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
 
     let target = std::env::var("TARGET").unwrap();
     let target_os = std::env::var("CARGO_CFG_TARGET_OS").unwrap();
 
-    // Enable AVX2-optimized paths on x86_64
+    // Включаем оптимизированные пути AVX2 на x86_64
     if target.starts_with("x86_64") {
         println!("cargo::rustc-cfg=has_x86_64");
     }
 
-    // Enable ARM NEON paths on aarch64
+    // Включаем пути NEON на aarch64
     if target.starts_with("aarch64") {
         println!("cargo::rustc-cfg=has_aarch64");
     }
 
-    // Detect if /dev/ipmi0 is available (build-time check)
+    // Проверяем наличие /dev/ipmi0 на этапе сборки
     if target_os == "linux" && std::path::Path::new("/dev/ipmi0").exists() {
         println!("cargo::rustc-cfg=has_ipmi_device");
     }
 }
 ```
 
-> ⚠️ **Anti-pattern demonstration** — The code below shows a tempting but
-> problematic approach. **Do not use this in production.**
+> ⚠️ **Пример антипаттерна.** Код ниже выглядит заманчиво, но создаёт проблемы. **Не применяйте его в рабочей системе.**
 
 ```rust
-// build.rs — BAD: runtime hardware detection at build time
+// build.rs: ПЛОХО, определяем оборудование во время сборки
 fn main() {
-    // ANTI-PATTERN: Binary is baked to the BUILD machine's hardware.
-    // If you build on a machine with a GPU and deploy to one without,
-    // the binary silently assumes a GPU is present.
+    // АНТИПАТТЕРН: двоичный файл привязан к оборудованию сборочной
+    // машины. Если собрать на машине с видеокартой и развернуть
+    // на машине без неё, файл молча предполагает наличие видеокарты.
     if std::process::Command::new("accel-query")
         .arg("--query-gpu=name")
         .arg("--format=csv,noheader")
@@ -371,7 +343,7 @@ fn main() {
 ```
 
 ```rust
-// src/gpu.rs — code that adapts based on build-time detection
+// src/gpu.rs: код, который зависит от результата сборки
 pub fn query_gpu_info() -> GpuResult {
     #[cfg(has_accel_device)]
     {
@@ -385,37 +357,31 @@ pub fn query_gpu_info() -> GpuResult {
 }
 ```
 
-> ⚠️ **Why this is wrong**: Runtime device detection is almost always better than
-> build-time detection for optional hardware. The binary produced above is
-> *tied to the build machine's hardware configuration* — it will behave differently
-> on the deployment target. Use build-time detection only for capabilities that are
-> truly fixed at compile time (architecture, OS, library availability).
-> For hardware like GPUs, detect at runtime with `which accel-query` or `accel-mgmt` probing.
+> ⚠️ **Почему это неверно.** Для необязательного оборудования определять устройство во время работы почти всегда лучше, чем во время сборки. Собранный файл *привязан к конфигурации сборочной машины* и поведёт себя иначе на целевой. Определяйте во время сборки только возможности, которые действительно фиксированы при компиляции: архитектуру, ОС, наличие библиотек. Оборудование вроде видеокарт определяйте во время работы через `which accel-query` или проверку `accel-mgmt`.
 
-### Anti-Patterns and Pitfalls
+### Антипаттерны и ловушки
 
-| Anti-Pattern | Why It's Bad | Fix |
+| Антипаттерн | Чем плох | Исправление |
 |-------------|-------------|-----|
-| No `rerun-if-changed` | build.rs runs on *every* build, slowing iteration | Always emit at least `cargo::rerun-if-changed=build.rs` |
-| Network calls in build.rs | Builds fail offline, non-reproducible | Vendor files or use a separate fetch step |
-| Writing to `src/` | Cargo doesn't expect source to change during build | Write to `OUT_DIR` and use `include!()` |
-| Heavy computation | Slows every `cargo build` | Cache results in `OUT_DIR`, gate with `rerun-if-changed` |
-| Ignoring cross-compilation | Using `Command::new("gcc")` without respecting `$CC` | Use the `cc` crate which handles cross-compilation toolchains |
-| Panicking without context | `unwrap()` gives opaque "build script failed" error | Use `.expect("descriptive message")` or print `cargo::warning=` |
+| Нет `rerun-if-changed` | `build.rs` работает при *каждой* сборке и замедляет итерации | Всегда выдавайте хотя бы `cargo::rerun-if-changed=build.rs` |
+| Сетевые вызовы в `build.rs` | Сборка не работает без сети и невоспроизводима | Скачайте файлы заранее или вынесите загрузку в отдельный шаг |
+| Запись в `src/` | Cargo не ожидает изменения исходников во время сборки | Пишите в `OUT_DIR` и подключайте через `include!()` |
+| Тяжёлые вычисления | Замедляют каждую команду `cargo build` | Кэшируйте результат в `OUT_DIR` и ограничьте запуск через `rerun-if-changed` |
+| Игнорирование кросс-компиляции | `Command::new("gcc")` без учёта `$CC` | Применяйте крейт `cc`: он сам настраивает набор инструментов для целевой платформы |
+| Паника без контекста | `unwrap()` даёт невнятную ошибку «build script failed» | Применяйте `.expect("понятное сообщение")` или `cargo::warning=` |
 
-### Application: Embedding Build Metadata
+### Применение: встраивание метаданных сборки
 
-The project currently uses `env!("CARGO_PKG_VERSION")` for version
-reporting. A build script would extend this with richer metadata:
+Сейчас проект применяет `env!("CARGO_PKG_VERSION")` для вывода версии. Сценарий сборки добавит более подробные метаданные:
 
 ```rust
-// build.rs — proposed addition
+// build.rs: предлагаемое дополнение
 fn main() {
     println!("cargo::rerun-if-changed=.git/HEAD");
     println!("cargo::rerun-if-changed=.git/refs");
     println!("cargo::rerun-if-changed=build.rs");
 
-    // Embed git hash for traceability in diagnostic reports
+    // Встраиваем хеш git для прослеживаемости в отчётах диагностики
     if let Ok(output) = std::process::Command::new("git")
         .args(["rev-parse", "--short=10", "HEAD"])
         .output()
@@ -426,21 +392,22 @@ fn main() {
         println!("cargo::rustc-env=APP_GIT_HASH=unknown");
     }
 
-    // Embed build timestamp for report correlation
+    // Встраиваем метку времени сборки для сопоставления отчётов
     let timestamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_secs().to_string())
         .unwrap_or_else(|_| "0".into());
     println!("cargo::rustc-env=APP_BUILD_EPOCH={timestamp}");
 
-    // Emit target triple — useful in multi-arch deployment
+    // Передаём тройку цели: полезна при развёртывании
+    // на разных архитектурах
     let target = std::env::var("TARGET").unwrap_or_else(|_| "unknown".into());
     println!("cargo::rustc-env=APP_TARGET={target}");
 }
 ```
 
 ```rust
-// src/version.rs — consuming the metadata
+// src/version.rs: читаем метаданные
 pub struct BuildInfo {
     pub version: &'static str,
     pub git_hash: &'static str,
@@ -456,8 +423,9 @@ pub const BUILD_INFO: BuildInfo = BuildInfo {
 };
 
 impl BuildInfo {
-    /// Parse the epoch at runtime when needed (const &str → u64 is not
-    /// possible on stable Rust — there is no const fn for str-to-int).
+    /// Разбирает метку времени при необходимости. Преобразование
+    /// `const &str` в `u64` невозможно в стабильном Rust:
+    /// функции `const` для разбора строки нет.
     pub fn build_epoch_secs(&self) -> u64 {
         self.build_epoch.parse().unwrap_or(0)
     }
@@ -474,55 +442,43 @@ impl std::fmt::Display for BuildInfo {
 }
 ```
 
-> **Key insight from the project**: The codebase has zero `build.rs` files
-> across all many crates because it's pure Rust with no C dependencies, no codegen,
-> and no system library linking. When you need these, `build.rs` is the tool — but
-> don't add it "just because." The absence of build scripts in a large codebase
-> is a feature, not a gap. See [Dependency Management](ch06-dependency-management-and-supply-chain-s.md)
-> for how the project manages its supply chain without custom build logic.
-> is a *positive* signal of a clean architecture.
+> **Вывод по проекту:** в коде нет ни одного `build.rs`, хотя крейтов много. Причина: код написан на чистом Rust без зависимостей от C, без генерации и без линковки системных библиотек. Когда такие задачи появляются, `build.rs` — нужный инструмент. Но не добавляйте его «просто так». Отсутствие сценариев сборки в большом коде — признак чистой архитектуры, а не пробел. О том, как проект управляет цепочкой поставок без своей логики сборки, см. [управление зависимостями](ch06-dependency-management-and-supply-chain-s.md).
 
-### Try It Yourself
+### Попробуйте сами
 
-1. **Embed git metadata**: Create a `build.rs` that emits `APP_GIT_HASH` and
-   `APP_BUILD_EPOCH` as environment variables. Consume them with `env!()` in
-   `main.rs` and print the build info. Verify the hash changes after a commit.
+1. **Встройте метаданные git.** Создайте `build.rs`, который передаёт `APP_GIT_HASH` и `APP_BUILD_EPOCH` как переменные окружения. Прочитайте их через `env!()` в `main.rs` и напечатайте сведения о сборке. Проверьте, что хеш меняется после фиксации.
 
-2. **Probe a system library**: Write a `build.rs` that uses `pkg-config` to probe
-   for `libz` (zlib). Emit `cargo::rustc-cfg=has_zlib` if found. In `main.rs`,
-   conditionally print "zlib available" or "zlib not found" based on the cfg flag.
+2. **Проверьте системную библиотеку.** Напишите `build.rs`, который через `pkg-config` ищет `libz` (zlib) и передаёт `cargo::rustc-cfg=has_zlib` при успехе. В `main.rs` выводите «zlib available» или «zlib not found» по флагу cfg.
 
-3. **Trigger a build failure intentionally**: Remove the `rerun-if-changed` line
-   from your `build.rs` and observe how many times it reruns during `cargo build`
-   and `cargo test`. Then add it back and compare.
+3. **Вызовите ошибку сборки намеренно.** Удалите строку `rerun-if-changed` из `build.rs` и посмотрите, сколько раз сценарий запускается при `cargo build` и `cargo test`. Затем верните строку и сравните.
 
-### Reproducible Builds
+### Воспроизводимые сборки
 
-Chapter 1 teaches embedding timestamps and git hashes into binaries. This is
-useful for traceability, but it **conflicts with reproducible builds** — the
-property that building the same source always produces the same binary.
+Глава 1 учит встраивать метки времени и хеши git в двоичные файлы. Это полезно для прослеживаемости, но **противоречит воспроизводимости сборки**: свойству, при котором одна и та же сборка всегда даёт один и тот же двоичный файл.
 
-**The tension:**
+**Противоречие:**
 
-| Goal | Achievement | Cost |
-|------|-------------|------|
-| Traceability | `APP_BUILD_EPOCH` in binary | Every build is unique — can't verify integrity |
-| Reproducibility | `cargo build --locked` always produces same output | No build-time metadata |
+| Цель | Как достигается | Цена |
+|------|-------------|-----|
+| Прослеживаемость | `APP_BUILD_EPOCH` в двоичном файле | Каждая сборка уникальна, целостность не проверить |
+| Воспроизводимость | `cargo build --locked` всегда даёт одинаковый результат | Метаданных времени сборки нет |
 
-**Practical resolution:**
+**Практическое решение:**
 
 ```bash
-# 1. Always use --locked in CI (ensures Cargo.lock is respected)
+# 1. Всегда применяйте --locked в CI: так Cargo.lock учитывается
 cargo build --release --locked
-# Fails if Cargo.lock is missing or outdated — catches "works on my machine"
+# Ошибка, если Cargo.lock отсутствует или устарел.
+# Так ловится проблема «у меня работает».
 
-# 2. For reproducibility-critical builds, set SOURCE_DATE_EPOCH
+# 2. Для критичных к воспроизводимости сборок задайте SOURCE_DATE_EPOCH
 SOURCE_DATE_EPOCH=$(git log -1 --format=%ct) cargo build --release --locked
-# Uses the last commit timestamp instead of "now" — same commit = same binary
+# Берётся время последней фиксации, а не текущее:
+# одна фиксация даёт один двоичный файл.
 ```
 
 ```rust
-// In build.rs: respect SOURCE_DATE_EPOCH for reproducibility
+// В build.rs: учитываем SOURCE_DATE_EPOCH для воспроизводимости
 let timestamp = std::env::var("SOURCE_DATE_EPOCH")
     .unwrap_or_else(|_| {
         std::time::SystemTime::now()
@@ -533,29 +489,27 @@ let timestamp = std::env::var("SOURCE_DATE_EPOCH")
 println!("cargo::rustc-env=APP_BUILD_EPOCH={timestamp}");
 ```
 
-> **Best practice**: Use `SOURCE_DATE_EPOCH` in build scripts so release builds
-> are reproducible (`git-hash + locked deps + deterministic timestamp = same binary`),
-> while dev builds still get live timestamps for convenience.
+> **Лучшая практика:** учитывайте `SOURCE_DATE_EPOCH` в сценарии сборки. Тогда сборки выпуска воспроизводимы: хеш git, зафиксированные зависимости и постоянная метка времени дают один и тот же двоичный файл. Сборки разработки при этом получают текущее время.
 
-### Build Pipeline Decision Diagram
+### Схема выбора для сценария сборки
 
 ```mermaid
 flowchart TD
-    START["Need compile-time work?"] -->|No| SKIP["No build.rs needed"]
-    START -->|Yes| WHAT{"What kind?"}
-    
-    WHAT -->|"Embed metadata"| P1["Pattern 1<br/>Compile-Time Constants"]
-    WHAT -->|"Compile C/C++"| P2["Pattern 2<br/>cc crate"]
-    WHAT -->|"Code generation"| P3["Pattern 3<br/>prost-build / tonic-build"]
-    WHAT -->|"Link system lib"| P4["Pattern 4<br/>pkg-config"]
-    WHAT -->|"Detect features"| P5["Pattern 5<br/>cfg flags"]
-    
-    P1 --> RERUN["Always emit<br/>cargo::rerun-if-changed"]
+    START["Нужна работа во время сборки?"] -->|Нет| SKIP["build.rs не нужен"]
+    START -->|Да| WHAT{"Какая работа?"}
+
+    WHAT -->|"Метаданные"| P1["Приём 1<br/>Константы времени компиляции"]
+    WHAT -->|"Сборка C и C++"| P2["Приём 2<br/>Крейт cc"]
+    WHAT -->|"Генерация кода"| P3["Приём 3<br/>prost-build / tonic-build"]
+    WHAT -->|"Системная библиотека"| P4["Приём 4<br/>pkg-config"]
+    WHAT -->|"Обнаружение возможностей"| P5["Приём 5<br/>Флаги cfg"]
+
+    P1 --> RERUN["Всегда выдавайте<br/>cargo::rerun-if-changed"]
     P2 --> RERUN
     P3 --> RERUN
     P4 --> RERUN
     P5 --> RERUN
-    
+
     style SKIP fill:#91e5a3,color:#000
     style RERUN fill:#ffd43b,color:#000
     style P1 fill:#e3f2fd,color:#000
@@ -565,14 +519,14 @@ flowchart TD
     style P5 fill:#e3f2fd,color:#000
 ```
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟢 Exercise 1: Version Stamp
+#### 🟢 Упражнение 1: отметка версии
 
-Create a minimal crate with a `build.rs` that embeds the current git hash and build profile into environment variables. Print them from `main()`. Verify the output changes between debug and release builds.
+Создайте минимальный крейт с `build.rs`. Сценарий встраивает текущий хеш git и профиль сборки в переменные окружения. Напечатайте их из `main()`. Проверьте, что вывод различается в сборке debug и release.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust
 // build.rs
@@ -603,17 +557,17 @@ fn main() {
 ```
 
 ```bash
-cargo run          # shows profile:debug
-cargo run --release # shows profile:release
+cargo run           # покажет profile:debug
+cargo run --release # покажет profile:release
 ```
 </details>
 
-#### 🟡 Exercise 2: Conditional System Library
+#### 🟡 Упражнение 2: условная системная библиотека
 
-Write a `build.rs` that probes for both `libz` and `libpci` using `pkg-config`. Emit a `cfg` flag for each one found. In `main.rs`, print which libraries were detected at build time.
+Напишите `build.rs`, который проверяет наличие `libz` и `libpci` через `pkg-config` и задаёт флаг cfg для каждой найденной. В `main.rs` напечатайте, какие библиотеки найдены при сборке.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```toml
 # Cargo.toml
@@ -650,13 +604,12 @@ fn main() {
 ```
 </details>
 
-### Key Takeaways
+### Главное
 
-- `build.rs` runs on the **host** at compile time — always emit `cargo::rerun-if-changed` to avoid unnecessary rebuilds
-- Use the `cc` crate (not raw `gcc` commands) for C/C++ compilation — it handles cross-compilation toolchains correctly
-- Write generated files to `OUT_DIR`, never to `src/` — Cargo doesn't expect source to change during builds
-- Prefer runtime detection over build-time detection for optional hardware
-- Use `SOURCE_DATE_EPOCH` to make builds reproducible when embedding timestamps
+- `build.rs` работает на **хост-машине** во время компиляции. Всегда выдавайте `cargo::rerun-if-changed`, чтобы избежать лишних пересборок
+- Для сборки C и C++ применяйте крейт `cc`, а не прямые команды `gcc`: он правильно настраивает набор инструментов кросс-компиляции
+- Порождаемые файлы пишите в `OUT_DIR`, а не в `src/`: Cargo не ожидает изменения исходников во время сборки
+- Для необязательного оборудования определяйте устройство во время работы, а не во время сборки
+- Чтобы сборки с метками времени были воспроизводимы, учитывайте `SOURCE_DATE_EPOCH`
 
 ---
-

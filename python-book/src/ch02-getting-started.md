@@ -1,106 +1,106 @@
-## Installation and Setup
+## Установка и настройка
 
-> **What you'll learn:** How to install Rust and its toolchain, the Cargo build system vs pip/Poetry,
-> IDE setup, your first `Hello, world!` program, and essential Rust keywords mapped to Python equivalents.
+> **Что вы изучите:** как установить Rust и набор инструментов, систему сборки Cargo и её отличие от pip и Poetry,
+> настройку среды разработки, первую программу `Hello, world!` и основные ключевые слова Rust в сравнении с Python.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 начальный уровень
 
-### Installing Rust
+### Установка Rust
 ```bash
-# Install Rust via rustup (Linux/macOS/WSL)
+# Установка Rust через rustup: Linux, macOS, WSL
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-# Verify installation
-rustc --version     # Rust compiler
-cargo --version     # Build tool + package manager (like pip + setuptools combined)
+# Проверка установки
+rustc --version     # Компилятор Rust
+cargo --version     # Сборка и управление пакетами: pip и setuptools вместе
 
-# Update Rust
+# Обновление Rust
 rustup update
 ```
 
-### Rust Tools vs Python Tools
+### Инструменты Rust и Python
 
-| Purpose | Python | Rust |
+| Назначение | Python | Rust |
 |---------|--------|------|
-| Language runtime | `python` (interpreter) | `rustc` (compiler, rarely called directly) |
-| Package manager | `pip` / `poetry` / `uv` | `cargo` (built-in) |
-| Project config | `pyproject.toml` | `Cargo.toml` |
-| Lock file | `poetry.lock` / `requirements.txt` | `Cargo.lock` |
-| Virtual env | `venv` / `conda` | Not needed (deps are per-project) |
-| Formatter | `black` / `ruff format` | `rustfmt` (built-in: `cargo fmt`) |
-| Linter | `ruff` / `flake8` / `pylint` | `clippy` (built-in: `cargo clippy`) |
-| Type checker | `mypy` / `pyright` | Built into compiler (always on) |
-| Test runner | `pytest` | `cargo test` (built-in) |
-| Docs | `sphinx` / `mkdocs` | `cargo doc` (built-in) |
-| REPL | `python` / `ipython` | None (use `cargo test` or Rust Playground) |
+| Среда выполнения языка | `python`, интерпретатор | `rustc`, компилятор; вызывают редко |
+| Управление пакетами | `pip`, `poetry`, `uv` | `cargo`, встроен |
+| Конфигурация проекта | `pyproject.toml` | `Cargo.toml` |
+| Файл блокировки | `poetry.lock`, `requirements.txt` | `Cargo.lock` |
+| Виртуальная среда | `venv`, `conda` | Не нужна: зависимости у каждого проекта свои |
+| Форматирование | `black`, `ruff format` | `rustfmt`, встроен: `cargo fmt` |
+| Проверка кода | `ruff`, `flake8`, `pylint` | `clippy`, встроен: `cargo clippy` |
+| Проверка типов | `mypy`, `pyright` | Встроена в компилятор, работает всегда |
+| Запуск тестов | `pytest` | `cargo test`, встроен |
+| Документация | `sphinx`, `mkdocs` | `cargo doc`, встроен |
+| REPL | `python`, `ipython` | Нет: применяйте `cargo test` или Rust Playground |
 
-### IDE Setup
+### Настройка среды разработки
 
-**VS Code** (recommended):
+**VS Code**, рекомендуемый вариант:
 ```text
-Extensions to install:
-- rust-analyzer        ← Essential: IDE features, type hints, completions
-- Even Better TOML     ← Syntax highlighting for Cargo.toml
-- CodeLLDB             ← Debugger support
+Расширения:
+- rust-analyzer        ← Обязательно: подсказки, типы, автодополнение
+- Even Better TOML     ← Подсветка синтаксиса Cargo.toml
+- CodeLLDB             ← Поддержка отладчика
 
-# Python equivalent mapping:
-# rust-analyzer ≈ Pylance (but with 100% type coverage, always)
-# cargo clippy  ≈ ruff (but checks correctness, not just style)
+# Соответствия инструментам Python:
+# rust-analyzer ≈ Pylance, но с полным покрытием типов всегда
+# cargo clippy  ≈ ruff, но проверяет корректность, а не только стиль
 ```
 
 ***
 
-## Your First Rust Program
+## Первая программа на Rust
 
-### Python Hello World
+### Hello World на Python
 ```python
-# hello.py — just run it
+# hello.py: запускается сразу
 print("Hello, World!")
 
-# Run:
+# Запуск:
 # python hello.py
 ```
 
-### Rust Hello World
+### Hello World на Rust
 ```rust
-// src/main.rs — must be compiled first
+// src/main.rs: сначала нужно скомпилировать
 fn main() {
-    println!("Hello, World!");   // println! is a macro (note the !)
+    println!("Hello, World!");   // println! — макрос, обратите внимание на !
 }
 
-// Build and run:
+// Сборка и запуск:
 // cargo run
 ```
 
-### Key Differences for Python Developers
+### Главные различия для разработчиков на Python
 
 ```text
 Python:                              Rust:
 ─────────                            ─────
-- No main() needed                   - fn main() is the entry point
-- Indentation = blocks               - Curly braces {} = blocks
-- print() is a function              - println!() is a macro (the ! matters)
-- No semicolons                      - Semicolons end statements
-- No type declarations               - Types inferred but always known
-- Interpreted (run directly)         - Compiled (cargo build, then run)
-- Errors at runtime                  - Most errors at compile time
+- main() не нужен                    - fn main() — точка входа
+- Блоки по отступам                  - Блоки в фигурных скобках {}
+- print() — функция                  - println!() — макрос, ! обязателен
+- Точек с запятой нет                - Точка с запятой завершает оператор
+- Объявлений типов нет               - Типы выводятся, но всегда известны
+- Интерпретация, запуск сразу        - Компиляция: cargo build, затем запуск
+- Ошибки во время работы             - Большинство ошибок при компиляции
 ```
 
-### Creating Your First Project
+### Создание первого проекта
 ```bash
 # Python                              # Rust
 mkdir myproject                        cargo new myproject
 cd myproject                           cd myproject
-python -m venv .venv                   # No virtual env needed
-source .venv/bin/activate              # No activation needed
-# Create files manually               # src/main.rs already created
+python -m venv .venv                   # Виртуальная среда не нужна
+source .venv/bin/activate              # Активация не нужна
+# Файлы создаются вручную             # src/main.rs уже создан
 
-# Python project structure:            Rust project structure:
+# Структура проекта Python:            Структура проекта Rust:
 # myproject/                           myproject/
-# ├── pyproject.toml                   ├── Cargo.toml        (like pyproject.toml)
+# ├── pyproject.toml                   ├── Cargo.toml        (аналог pyproject.toml)
 # ├── src/                             ├── src/
-# │   └── myproject/                   │   └── main.rs       (entry point)
-# │       ├── __init__.py              └── (no __init__.py needed)
+# │   └── myproject/                   │   └── main.rs       (точка входа)
+# │       ├── __init__.py              └── (__init__.py не нужен)
 # │       └── main.py
 # └── tests/
 #     └── test_main.py
@@ -108,33 +108,33 @@ source .venv/bin/activate              # No activation needed
 
 ```mermaid
 graph LR
-    subgraph Python ["Python Project"]
+    subgraph Python ["Проект Python"]
         PP["pyproject.toml"] --- PS["src/"]
         PS --- PM["myproject/"]
         PM --- PI["__init__.py"]
         PM --- PMN["main.py"]
         PP --- PT["tests/"]
     end
-    subgraph Rust ["Rust Project"]
+    subgraph Rust ["Проект Rust"]
         RC["Cargo.toml"] --- RS["src/"]
         RS --- RM["main.rs"]
-        RC --- RTG["target/ (auto-generated)"]
+        RC --- RTG["target/, создаётся автоматически"]
     end
     Python ~~~ Rust
     style Python fill:#ffeeba
     style Rust fill:#d4edda
 ```
 
-> **Key difference**: Rust projects are simpler — no `__init__.py`, no virtual environments, no `setup.py` vs `setup.cfg` vs `pyproject.toml` confusion. Just `Cargo.toml` + `src/`.
+> **Главное различие**: проекты Rust проще. Нет `__init__.py`, нет виртуальных сред, нет путаницы между `setup.py`, `setup.cfg` и `pyproject.toml`. Только `Cargo.toml` и `src/`.
 
 ***
 
-## Cargo vs pip/Poetry
+## Cargo и pip, Poetry
 
-### Project Configuration
+### Конфигурация проекта
 
 ```toml
-# Python — pyproject.toml
+# Python: pyproject.toml
 [project]
 name = "myproject"
 version = "0.1.0"
@@ -149,174 +149,174 @@ dev = ["pytest", "ruff", "mypy"]
 ```
 
 ```toml
-# Rust — Cargo.toml
+# Rust: Cargo.toml
 [package]
 name = "myproject"
 version = "0.1.0"
-edition = "2021"          # Rust edition (like Python version)
+edition = "2021"          # Редакция Rust, аналог версии Python
 
 [dependencies]
-reqwest = "0.12"          # HTTP client (like requests)
-serde = { version = "1.0", features = ["derive"] }  # Serialization (like pydantic)
+reqwest = "0.12"          # Клиент HTTP, аналог requests
+serde = { version = "1.0", features = ["derive"] }  # Сериализация, аналог pydantic
 
 [dev-dependencies]
-# Test dependencies — only compiled for `cargo test`
-# (No separate test config needed — `cargo test` is built in)
+# Зависимости тестов: компилируются только для cargo test.
+# Отдельная конфигурация тестов не нужна: cargo test встроен.
 ```
 
-### Common Cargo Commands
+### Частые команды Cargo
 ```bash
-# Python equivalent                # Rust
+# Аналог в Python                  # Rust
 pip install requests               cargo add reqwest
-pip install -r requirements.txt    cargo build           # auto-installs deps
-pip install -e .                   cargo build            # always "editable"
+pip install -r requirements.txt    cargo build           # сам ставит зависимости
+pip install -e .                   cargo build            # всегда «редактируемая» сборка
 python -m pytest                   cargo test
-python -m mypy .                   # Built into compiler — always runs
+python -m mypy .                   # Встроено в компилятор, работает всегда
 ruff check .                       cargo clippy
 ruff format .                      cargo fmt
 python main.py                     cargo run
-python -c "..."                    # No equivalent — use cargo run or tests
+python -c "..."                    # Аналога нет: cargo run или тесты
 
-# Rust-specific:
-cargo new myproject                # Create new project
-cargo build --release              # Optimized build (10-100x faster than debug)
-cargo doc --open                   # Generate and browse API docs
-cargo update                       # Update deps (like pip install --upgrade)
+# Только в Rust:
+cargo new myproject                # Создать проект
+cargo build --release              # Оптимизированная сборка, в 10–100 раз быстрее
+cargo doc --open                   # Документация API в браузере
+cargo update                       # Обновить зависимости, как pip install --upgrade
 ```
 
 ***
 
 
-## Essential Rust Keywords for Python Developers
+## Основные ключевые слова Rust для разработчиков на Python
 
-### Variable and Mutability Keywords
+### Переменные и изменяемость
 
 ```rust
-// let — declare a variable (like Python assignment, but immutable by default)
-let name = "Alice";          // Python: name = "Alice" (but mutable)
-// name = "Bob";             // ❌ Compile error! Immutable by default
+// let: объявление переменной. Как присваивание в Python, но неизменяемой
+let name = "Alice";          // Python: name = "Alice", но изменяемая
+// name = "Bob";             // ❌ Ошибка компиляции: по умолчанию неизменяемая
 
-// mut — opt into mutability
-let mut count = 0;           // Python: count = 0 (always mutable in Python)
-count += 1;                  // ✅ Allowed because of `mut`
+// mut: включаем изменяемость
+let mut count = 0;           // Python: count = 0, в Python изменяема всегда
+count += 1;                  // ✅ Разрешено благодаря mut
 
-// const — compile-time constant (like Python's convention of UPPER_CASE, but enforced)
-const MAX_SIZE: usize = 1024;   // Python: MAX_SIZE = 1024 (convention only)
+// const: константа времени компиляции. В Python есть только соглашение об именах
+const MAX_SIZE: usize = 1024;   // Python: MAX_SIZE = 1024, только соглашение
 
-// static — global variable (use sparingly; Python has module-level globals)
+// static: глобальная переменная. Применяйте редко; в Python глобальные переменные модуля
 static VERSION: &str = "1.0";
 ```
 
-### Ownership and Borrowing Keywords
+### Владение и заимствование
 
 ```rust
-// These have NO Python equivalents — they're Rust-specific concepts
+// Аналогов в Python нет: это понятия только Rust
 
-// & — borrow (read-only reference)
-fn print_name(name: &str) { }    // Python: def print_name(name: str) — but Python passes ref always
+// &: заимствование, ссылка только для чтения
+fn print_name(name: &str) { }    // Python: def print_name(name: str), но в Python всегда ссылка
 
-// &mut — mutable borrow
-fn append(list: &mut Vec<i32>) { }  // Python: def append(lst: list) — always mutable in Python
+// &mut: изменяемое заимствование
+fn append(list: &mut Vec<i32>) { }  // Python: def append(lst: list), в Python всегда изменяемо
 
-// move — transfer ownership (happens implicitly in Rust, never in Python)
+// move: передача владения. В Rust происходит неявно, в Python никогда
 let s1 = String::from("hello");
-let s2 = s1;    // s1 is MOVED to s2 — s1 is no longer valid
-// println!("{}", s1);  // ❌ Compile error: value moved
+let s2 = s1;    // s1 ПЕРЕМЕЩЁН в s2, s1 больше недействителен
+// println!("{}", s1);  // ❌ Ошибка компиляции: значение перемещено
 ```
 
-### Type Definition Keywords
+### Определение типов
 
 ```rust
-// struct — like a Python dataclass or NamedTuple
+// struct: как dataclass или NamedTuple в Python
 struct Point {               // @dataclass
     x: f64,                  // class Point:
     y: f64,                  //     x: float
 }                            //     y: float
 
-// enum — like Python's enum but MUCH more powerful (carries data)
-enum Shape {                 // No direct Python equivalent
-    Circle(f64),             // Each variant can hold different data
+// enum: как enum в Python, но намного мощнее: варианты хранят данные
+enum Shape {                 // Прямого аналога в Python нет
+    Circle(f64),             // Каждый вариант хранит свои данные
     Rectangle(f64, f64),
 }
 
-// impl — attach methods to a type (like defining methods in a class)
+// impl: методы типа, как методы класса
 impl Point {                 // class Point:
     fn distance(&self) -> f64 {  //     def distance(self) -> float:
         (self.x.powi(2) + self.y.powi(2)).sqrt()
     }
 }
 
-// trait — like Python's ABC or Protocol (PEP 544)
+// trait: как ABC или Protocol (PEP 544) в Python
 trait Drawable {             // class Drawable(Protocol):
     fn draw(&self);          //     def draw(self) -> None: ...
 }
 
-// type — type alias (like Python's TypeAlias)
-type UserId = i64;           // UserId = int  (or TypeAlias)
+// type: псевдоним типа, как TypeAlias в Python
+type UserId = i64;           // UserId = int  или  TypeAlias
 ```
 
-### Control Flow Keywords
+### Управление ходом выполнения
 
 ```rust
-// match — exhaustive pattern matching (like Python 3.10+ match, but enforced)
+// match: сопоставление с образцом без пропусков, как match в Python 3.10+, но с проверкой
 match value {
     1 => println!("one"),
     2 | 3 => println!("two or three"),
-    _ => println!("other"),          // _ = wildcard (like Python's case _:)
+    _ => println!("other"),          // _ — образец по умолчанию, как case _: в Python
 }
 
-// if let — destructure + conditional (Pythonic: if (m := regex.match(s)):)
+// if let: деструктуризация с условием. Похоже на if (m := regex.match(s)): в Python
 if let Some(x) = optional_value {
     println!("{}", x);
 }
 
-// loop — infinite loop (like while True:)
+// loop: бесконечный цикл, как while True:
 loop {
-    break;  // Must break to exit
+    break;  // Для выхода нужен break
 }
 
-// for — iteration (like Python's for, but needs .iter() more often)
+// for: итерация, как в Python, но чаще нужен .iter()
 for item in collection.iter() {      // for item in collection:
     println!("{}", item);
 }
 
-// while let — loop with destructuring
+// while let: цикл с деструктуризацией
 while let Some(item) = stack.pop() {
     process(item);
 }
 ```
 
-### Visibility Keywords
+### Видимость
 
 ```rust
-// pub — public (Python has no real private; uses _ convention)
-pub fn greet() { }           // def greet():  — everything is "public" in Python
+// pub: открытый элемент. В Python настоящей закрытости нет, есть соглашение _
+pub fn greet() { }           // def greet(): всё «открыто» в Python
 
-// pub(crate) — visible within the crate only
-pub(crate) fn internal() { } // def _internal():  — single underscore convention
+// pub(crate): виден только внутри крейта
+pub(crate) fn internal() { } // def _internal(): соглашение об одном подчёркивании
 
-// (no keyword) — private to the module
-fn private_helper() { }      // def __private():  — double underscore name mangling
+// без ключевого слова: закрыт для модуля
+fn private_helper() { }      // def __private(): искажение имён с двумя подчёркиваниями
 
-// In Python, "private" is a gentleman's agreement.
-// In Rust, private is enforced by the compiler.
+// В Python «закрытость» — договорённость.
+// В Rust закрытость проверяет компилятор.
 ```
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: First Rust Program</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: первая программа на Rust</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Create a new Rust project and write a program that:
-1. Declares a variable `name` with your name (type `&str`)
-2. Declares a mutable variable `count` starting at 0
-3. Uses a `for` loop from 1..=5 to increment `count` and print `"Hello, {name}! (count: {count})"`
-4. After the loop, print whether count is even or odd using a `match` expression
+**Задача:** создайте проект Rust и напишите программу, которая:
+1. Объявляет переменную `name` с вашим именем типа `&str`
+2. Объявляет изменяемую переменную `count` со значением 0
+3. В цикле `for` от 1 до 5 включительно увеличивает `count` и печатает `"Hello, {name}! (count: {count})"`
+4. После цикла печатает, чётное ли число `count`, через выражение `match`
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```bash
 cargo new hello_rust && cd hello_rust
@@ -341,15 +341,13 @@ fn main() {
 }
 ```
 
-**Key takeaways**:
-- `let` is immutable by default (you need `mut` to change `count`)
-- `1..=5` is inclusive range (Python's `range(1, 6)`)
-- `match` is an expression that returns a value
-- No `self`, no `if __name__ == "__main__"` — just `fn main()`
+**Главное**:
+- `let` по умолчанию неизменяема: для изменения `count` нужен `mut`
+- `1..=5` — диапазон с включением правой границы, аналог `range(1, 6)` в Python
+- `match` — выражение, оно возвращает значение
+- Нет `self`, нет `if __name__ == "__main__"`: только `fn main()`
 
 </details>
 </details>
 
 ***
-
-

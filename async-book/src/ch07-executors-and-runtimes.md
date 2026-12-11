@@ -1,34 +1,35 @@
-# 7. Executors and Runtimes 🟡
+# 7. Исполнители и среды исполнения 🟡
 
-> **What you'll learn:**
-> - What an executor does: poll + sleep efficiently
-> - The six major runtimes: mio, io_uring, tokio, async-std, smol, embassy
-> - A decision tree for choosing the right runtime
-> - Why runtime-agnostic library design matters
+> **Что вы изучите:**
+> - Задачи исполнителя: опрос и эффективное ожидание
+> - Шесть основных библиотек и сред: mio, io_uring, tokio, async-std, smol, embassy
+> - Схему выбора среды исполнения
+> - Почему библиотеку делают независимой от среды исполнения
 
-## What an Executor Does
+## Задачи исполнителя
 
-An executor has two jobs:
-1. **Poll futures** when they're ready to make progress
-2. **Sleep efficiently** when no futures are ready (using OS I/O notification APIs)
+У исполнителя две задачи.
+
+1. **Опрашивать фьючеры**, когда они готовы продвигаться.
+2. **Эффективно ждать**, когда готовых фьючеров нет. Для этого применяют API уведомлений ввода-вывода операционной системы.
 
 ```mermaid
 graph TB
-    subgraph Executor["Executor (e.g., tokio)"]
-        QUEUE["Task Queue"]
-        POLLER["I/O Poller<br/>(epoll/kqueue/io_uring)"]
-        THREADS["Worker Thread Pool"]
+    subgraph Executor["Исполнитель (например, tokio)"]
+        QUEUE["Очередь задач"]
+        POLLER["Опросчик ввода-вывода<br/>(epoll/kqueue/io_uring)"]
+        THREADS["Пул рабочих потоков"]
     end
 
-    subgraph Tasks
-        T1["Task 1<br/>(HTTP request)"]
-        T2["Task 2<br/>(DB query)"]
-        T3["Task 3<br/>(File read)"]
+    subgraph Tasks["Задачи"]
+        T1["Задача 1<br/>(запрос HTTP)"]
+        T2["Задача 2<br/>(запрос к БД)"]
+        T3["Задача 3<br/>(чтение файла)"]
     end
 
-    subgraph OS["Operating System"]
-        NET["Network Stack"]
-        DISK["Disk I/O"]
+    subgraph OS["Операционная система"]
+        NET["Сетевой стек"]
+        DISK["Дисковый ввод-вывод"]
     end
 
     T1 --> QUEUE
@@ -38,20 +39,20 @@ graph TB
     THREADS -->|"poll()"| T1
     THREADS -->|"poll()"| T2
     THREADS -->|"poll()"| T3
-    POLLER <-->|"register/notify"| NET
-    POLLER <-->|"register/notify"| DISK
-    POLLER -->|"wake tasks"| QUEUE
+    POLLER <-->|"регистрация и уведомления"| NET
+    POLLER <-->|"регистрация и уведомления"| DISK
+    POLLER -->|"будит задачи"| QUEUE
 
     style Executor fill:#e3f2fd,color:#000
     style OS fill:#f3e5f5,color:#000
 ```
 
-### mio: The Foundation Layer
+### mio: базовый уровень
 
-[mio](https://github.com/tokio-rs/mio) (Metal I/O) is not an executor — it's the lowest-level cross-platform I/O notification library. It wraps `epoll` (Linux), `kqueue` (macOS/BSD), and IOCP (Windows).
+[mio](https://github.com/tokio-rs/mio) (Metal I/O) не является исполнителем. Это библиотека уведомлений ввода-вывода самого низкого уровня с поддержкой разных платформ. Она оборачивает `epoll` (Linux), `kqueue` (macOS и BSD) и IOCP (Windows).
 
 ```rust
-// Conceptual mio usage (simplified):
+// Условное применение mio (упрощённо):
 use mio::{Events, Interest, Poll, Token};
 use mio::net::TcpListener;
 
@@ -61,67 +62,67 @@ let mut events = Events::with_capacity(128);
 let mut server = TcpListener::bind("0.0.0.0:8080")?;
 poll.registry().register(&mut server, Token(0), Interest::READABLE)?;
 
-// Event loop — blocks until something happens
+// Цикл событий: блокируется до события
 loop {
-    poll.poll(&mut events, None)?; // Sleeps until I/O event
+    poll.poll(&mut events, None)?; // Спит до события ввода-вывода
     for event in events.iter() {
         match event.token() {
-            Token(0) => { /* server has a new connection */ }
-            _ => { /* other I/O ready */ }
+            Token(0) => { /* у сервера новое соединение */ }
+            _ => { /* готов другой ввод-вывод */ }
         }
     }
 }
 ```
 
-Most developers never touch mio directly — tokio and smol build on top of it.
+Большинство разработчиков не работают с mio напрямую. tokio и smol построены на нём.
 
-### io_uring: The Completion-Based Future
+### io_uring: модель завершения
 
-Linux's `io_uring` (kernel 5.1+) represents a fundamental shift from the readiness-based I/O model that mio/epoll use:
+`io_uring` в Linux (ядро 5.1 и новее) меняет модель ввода-вывода. mio и epoll работают по модели готовности. io_uring работает по модели завершения.
 
 ```text
-Readiness-based (epoll / mio / tokio):
-  1. Ask: "Is this socket readable?"     → epoll_wait()
-  2. Kernel: "Yes, it's ready"           → EPOLLIN event
-  3. App:   read(fd, buf)                → might still block briefly!
+Модель готовности (epoll / mio / tokio):
+  1. Приложение: «этот сокет доступен для чтения?»      → epoll_wait()
+  2. Ядро: «да, готов»                                  → событие EPOLLIN
+  3. Приложение: read(fd, buf)                          → может кратко блокироваться
 
-Completion-based (io_uring):
-  1. Submit: "Read from this socket into this buffer"  → SQE
-  2. Kernel: does the read asynchronously
-  3. App:   gets completed result with data            → CQE
+Модель завершения (io_uring):
+  1. Приложение: «прочитай из этого сокета в этот буфер» → SQE
+  2. Ядро выполняет чтение асинхронно
+  3. Приложение получает готовый результат с данными     → CQE
 ```
 
 ```mermaid
 graph LR
-    subgraph "Readiness Model (epoll)"
-        A1["App: is it ready?"] --> K1["Kernel: yes"]
-        K1 --> A2["App: now read()"]
-        A2 --> K2["Kernel: here's data"]
+    subgraph "Модель готовности (epoll)"
+        A1["Приложение: готово?"] --> K1["Ядро: да"]
+        K1 --> A2["Приложение: read()"]
+        A2 --> K2["Ядро: вот данные"]
     end
 
-    subgraph "Completion Model (io_uring)"
-        B1["App: read this for me"] --> K3["Kernel: working..."]
-        K3 --> B2["App: got result + data"]
+    subgraph "Модель завершения (io_uring)"
+        B1["Приложение: прочитай это"] --> K3["Ядро: выполняется"]
+        K3 --> B2["Приложение: результат и данные"]
     end
 
     style B1 fill:#c8e6c9,color:#000
     style B2 fill:#c8e6c9,color:#000
 ```
 
-**The ownership challenge**: io_uring requires the kernel to own the buffer until the operation completes. This conflicts with Rust's standard `AsyncRead` trait which borrows the buffer. That's why `tokio-uring` has different I/O traits:
+**Сложность с владением:** в io_uring буфер принадлежит ядру до завершения операции. Это противоречит стандартному трейту `AsyncRead`, который заимствует буфер. Поэтому у `tokio-uring` другие трейты ввода-вывода:
 
 ```rust
-// Standard tokio (readiness-based) — borrows the buffer:
-let n = stream.read(&mut buf).await?;  // buf is borrowed
+// Стандартный tokio (модель готовности): буфер заимствуется
+let n = stream.read(&mut buf).await?;  // buf заимствован
 
-// tokio-uring (completion-based) — takes ownership of the buffer:
-let (result, buf) = stream.read(buf).await;  // buf is moved in, returned back
+// tokio-uring (модель завершения): буфер передают во владение
+let (result, buf) = stream.read(buf).await;  // buf перемещают внутрь и возвращают
 let n = result?;
 ```
 
 ```rust
 // Cargo.toml: tokio-uring = "0.5"
-// NOTE: Linux-only, requires kernel 5.1+
+// Только Linux, нужно ядро 5.1+
 
 fn main() {
     tokio_uring::start(async {
@@ -134,20 +135,20 @@ fn main() {
 }
 ```
 
-| Aspect | epoll (tokio) | io_uring (tokio-uring) |
+| Свойство | epoll (tokio) | io_uring (tokio-uring) |
 |--------|--------------|----------------------|
-| **Model** | Readiness notification | Completion notification |
-| **Syscalls** | epoll_wait + read/write | Batched SQE/CQE ring |
-| **Buffer ownership** | App retains (&mut buf) | Ownership transfer (move buf) |
-| **Platform** | Linux, macOS (kqueue), Windows (IOCP) | Linux 5.1+ only |
-| **Zero-copy** | No (userspace copy) | Yes (registered buffers) |
-| **Maturity** | Production-ready | Experimental |
+| **Модель** | Уведомление о готовности | Уведомление о завершении |
+| **Системные вызовы** | `epoll_wait` и `read`/`write` | Пакетное кольцо SQE и CQE |
+| **Владение буфером** | У приложения (`&mut buf`) | Передача владения, перемещение `buf` |
+| **Платформа** | Linux, macOS (kqueue), Windows (IOCP) | Только Linux 5.1+ |
+| **Без копирования** | Нет, копия в пространстве пользователя | Да, зарегистрированные буферы |
+| **Готовность** | Промышленная | Экспериментальная |
 
-> **When to use io_uring**: High-throughput file I/O or networking where syscall overhead is the bottleneck (databases, storage engines, proxies serving 100k+ connections). For most applications, standard tokio with epoll is the right choice.
+> **Когда нужен io_uring:** при интенсивном файловом вводе-выводе или сетевой работе, где ограничение — накладные расходы системных вызовов. Примеры: базы данных, системы хранения, прокси с более чем 100 000 соединений. Для большинства задач подходит стандартный tokio с epoll.
 
-### tokio: The Batteries-Included Runtime
+### tokio: среда с готовыми компонентами
 
-The dominant async runtime in the Rust ecosystem. Used by Axum, Hyper, Tonic, and most production Rust servers.
+Основная асинхронная среда в экосистеме Rust. Её применяют Axum, Hyper, Tonic и большинство рабочих серверов на Rust.
 
 ```rust
 // Cargo.toml:
@@ -156,7 +157,8 @@ The dominant async runtime in the Rust ecosystem. Used by Axum, Hyper, Tonic, an
 
 #[tokio::main]
 async fn main() {
-    // Spawns a multi-threaded runtime with work-stealing scheduler
+    // Запускает многопоточную среду с планировщиком,
+    // который перехватывает работу у занятых потоков
     let handle = tokio::spawn(async {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         "done"
@@ -167,11 +169,11 @@ async fn main() {
 }
 ```
 
-**tokio features**: Timer, I/O, TCP/UDP, Unix sockets, signal handling, sync primitives (Mutex, RwLock, Semaphore, channels), fs, process, tracing integration.
+**Возможности tokio:** таймеры, ввод-вывод, TCP и UDP, сокеты Unix, обработка сигналов, примитивы синхронизации (`Mutex`, `RwLock`, `Semaphore`, каналы), файловая система, процессы, интеграция с tracing.
 
-### async-std: The Standard Library Mirror
+### async-std: копия стандартной библиотеки
 
-Mirrors the `std` API with async versions. Less popular than tokio but simpler for beginners.
+Повторяет API `std` в асинхронном виде. Менее популярна, чем tokio, но проще для начинающих.
 
 ```rust
 // Cargo.toml:
@@ -186,9 +188,9 @@ async fn main() {
 }
 ```
 
-### smol: The Minimalist Runtime
+### smol: минималистичная среда
 
-Small, zero-dependency async runtime. Great for libraries that want async without pulling in tokio.
+Небольшая асинхронная среда без зависимостей. Подходит библиотекам, которым нужна асинхронность без tokio.
 
 ```rust
 // Cargo.toml:
@@ -198,7 +200,7 @@ Small, zero-dependency async runtime. Great for libraries that want async withou
 fn main() {
     smol::block_on(async {
         let result = smol::unblock(|| {
-            // Runs blocking code on a thread pool
+            // Блокирующий код выполняется в пуле потоков
             std::fs::read_to_string("hello.txt")
         }).await.unwrap();
         println!("{result}");
@@ -206,15 +208,15 @@ fn main() {
 }
 ```
 
-### embassy: Async for Embedded (no_std)
+### embassy: асинхронность для встраиваемых систем (no_std)
 
-Async runtime for embedded systems. No heap allocation, no `std` required.
+Асинхронная среда для встраиваемых систем. Не требует кучи и `std`.
 
 ```rust
-// Runs on microcontrollers (e.g., STM32, nRF52, RP2040)
+// Работает на микроконтроллерах: STM32, nRF52, RP2040
 #[embassy_executor::main]
 async fn main(spawner: embassy_executor::Spawner) {
-    // Blink an LED with async/await — no RTOS needed!
+    // Мигаем светодиодом через async/await. RTOS не нужна.
     let mut led = Output::new(p.PA5, Level::Low, Speed::Low);
     loop {
         led.set_high();
@@ -225,35 +227,35 @@ async fn main(spawner: embassy_executor::Spawner) {
 }
 ```
 
-### Runtime Decision Tree
+### Схема выбора среды исполнения
 
 ```mermaid
 graph TD
-    START["Choosing a Runtime"]
+    START["Выбор среды исполнения"]
 
-    Q1{"Building a<br/>network server?"}
-    Q2{"Need tokio ecosystem<br/>(Axum, Tonic, Hyper)?"}
-    Q3{"Building a library?"}
-    Q4{"Embedded /<br/>no_std?"}
-    Q5{"Want minimal<br/>dependencies?"}
+    Q1{"Строите сетевой<br/>сервер?"}
+    Q2{"Нужна экосистема tokio<br/>(Axum, Tonic, Hyper)?"}
+    Q3{"Пишете библиотеку?"}
+    Q4{"Встраиваемая система<br/>или no_std?"}
+    Q5{"Нужно минимум<br/>зависимостей?"}
 
-    TOKIO["🟢 tokio<br/>Best ecosystem, most popular"]
-    SMOL["🔵 smol<br/>Minimal, no ecosystem lock-in"]
-    EMBASSY["🟠 embassy<br/>Embedded-first, no alloc"]
-    ASYNC_STD["🟣 async-std<br/>std-like API, good for learning"]
-    AGNOSTIC["🔵 runtime-agnostic<br/>Use futures crate only"]
+    TOKIO["🟢 tokio<br/>Лучшая экосистема, самая популярная"]
+    SMOL["🔵 smol<br/>Минимум зависимостей, нет привязки к экосистеме"]
+    EMBASSY["🟠 embassy<br/>Для встраиваемых систем, без выделения памяти"]
+    ASYNC_STD["🟣 async-std<br/>API как в std, удобна для обучения"]
+    AGNOSTIC["🔵 без привязки к среде<br/>только крейт futures"]
 
     START --> Q1
-    Q1 -->|Yes| Q2
-    Q1 -->|No| Q3
-    Q2 -->|Yes| TOKIO
-    Q2 -->|No| Q5
-    Q3 -->|Yes| AGNOSTIC
-    Q3 -->|No| Q4
-    Q4 -->|Yes| EMBASSY
-    Q4 -->|No| Q5
-    Q5 -->|Yes| SMOL
-    Q5 -->|No| ASYNC_STD
+    Q1 -->|Да| Q2
+    Q1 -->|Нет| Q3
+    Q2 -->|Да| TOKIO
+    Q2 -->|Нет| Q5
+    Q3 -->|Да| AGNOSTIC
+    Q3 -->|Нет| Q4
+    Q4 -->|Да| EMBASSY
+    Q4 -->|Нет| Q5
+    Q5 -->|Да| SMOL
+    Q5 -->|Нет| ASYNC_STD
 
     style TOKIO fill:#c8e6c9,color:#000
     style SMOL fill:#bbdefb,color:#000
@@ -262,34 +264,35 @@ graph TD
     style AGNOSTIC fill:#bbdefb,color:#000
 ```
 
-### Runtime Comparison Table
+### Сравнение сред исполнения
 
-| Feature | tokio | async-std | smol | embassy |
+| Свойство | tokio | async-std | smol | embassy |
 |---------|-------|-----------|------|---------|
-| **Ecosystem** | Dominant | Small | Minimal | Embedded |
-| **Multi-threaded** | ✅ Work-stealing | ✅ | ✅ | ❌ (single-core) |
+| **Экосистема** | Основная | Небольшая | Минимальная | Встраиваемые системы |
+| **Многопоточность** | ✅ С перехватом работы | ✅ | ✅ | ❌, одно ядро |
 | **no_std** | ❌ | ❌ | ❌ | ✅ |
-| **Timer** | ✅ Built-in | ✅ Built-in | Via `async-io` | ✅ HAL-based |
-| **I/O** | ✅ Own abstractions | ✅ std mirror | ✅ Via `async-io` | ✅ HAL drivers |
-| **Channels** | ✅ Rich set | ✅ | Via `async-channel` | ✅ |
-| **Learning curve** | Medium | Low | Low | High (HW) |
-| **Binary size** | Large | Medium | Small | Tiny |
+| **Таймер** | ✅ Встроенный | ✅ Встроенный | ✅ Через `async-io` | ✅ На основе HAL |
+| **Ввод-вывод** | ✅ Свои абстракции | ✅ Копия `std` | ✅ Через `async-io` | ✅ Драйверы HAL |
+| **Каналы** | ✅ Богатый набор | ✅ | ✅ Через `async-channel` | ✅ |
+| **Сложность изучения** | Средняя | Низкая | Низкая | Высокая, нужно железо |
+| **Размер двоичного файла** | Большой | Средний | Малый | Очень малый |
 
 <details>
-<summary><strong>🏋️ Exercise: Runtime Comparison</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: сравнение сред</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Write the same program using three different runtimes (tokio, smol, and async-std). The program should:
-1. Fetch a URL (simulate with a sleep)
-2. Read a file (simulate with a sleep)
-3. Print both results
+**Задача:** напишите одну программу на трёх средах: tokio, smol и async-std. Программа должна выполнить три шага.
 
-This exercise demonstrates that the async/await code is the same — only the runtime setup differs.
+1. Загрузить URL, заменив загрузку задержкой.
+2. Прочитать файл, заменив чтение задержкой.
+3. Напечатать оба результата.
+
+Упражнение показывает: код `async/await` одинаков. Отличается только настройка среды.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
-// ----- tokio version -----
+// ----- версия tokio -----
 // Cargo.toml: tokio = { version = "1", features = ["full"] }
 #[tokio::main]
 async fn main() {
@@ -306,7 +309,7 @@ async fn main() {
     println!("URL: {url_result}, File: {file_result}");
 }
 
-// ----- smol version -----
+// ----- версия smol -----
 // Cargo.toml: smol = "2", futures-lite = "2"
 fn main() {
     smol::block_on(async {
@@ -324,7 +327,7 @@ fn main() {
     });
 }
 
-// ----- async-std version -----
+// ----- версия async-std -----
 // Cargo.toml: async-std = { version = "1", features = ["attributes"] }
 #[async_std::main]
 async fn main() {
@@ -342,19 +345,17 @@ async fn main() {
 }
 ```
 
-**Key takeaway**: The async business logic is identical across runtimes. Only the entry point and timer/IO APIs differ. This is why writing runtime-agnostic libraries (using only `std::future::Future`) is valuable.
+**Главное:** прикладная асинхронная логика одинакова во всех средах. Отличаются только точка входа и API таймеров и ввода-вывода. Поэтому библиотеки делают независимыми от среды: они применяют только `std::future::Future`.
 
 </details>
 </details>
 
-> **Key Takeaways — Executors and Runtimes**
-> - An executor's job: poll futures when woken, sleep efficiently using OS I/O APIs
-> - **tokio** is the default for servers; **smol** for minimal footprint; **embassy** for embedded
-> - Your business logic should depend on `std::future::Future`, not a specific runtime
-> - io_uring (Linux 5.1+) is the future of high-perf I/O but the ecosystem is still maturing
+> **Главное — исполнители и среды исполнения**
+> - Задачи исполнителя: опрашивать разбуженные фьючеры и эффективно ждать через API ввода-вывода операционной системы
+> - **tokio** — выбор по умолчанию для серверов. **smol** — минимальный размер. **embassy** — встраиваемые системы
+> - Прикладная логика должна зависеть от `std::future::Future`, а не от конкретной среды
+> - io_uring (Linux 5.1+) даёт высокое быстродействие ввода-вывода, но экосистема ещё развивается
 
-> **See also:** [Ch 8 — Tokio Deep Dive](ch08-tokio-deep-dive.md) for tokio specifics, [Ch 9 — When Tokio Isn't the Right Fit](ch09-when-tokio-isnt-the-right-fit.md) for alternatives
+> **См. также:** [глава 8 — tokio подробно](ch08-tokio-deep-dive.md) разбирает особенности tokio. [Глава 9 — когда tokio не подходит](ch09-when-tokio-isnt-the-right-fit.md) показывает альтернативы.
 
 ***
-
-

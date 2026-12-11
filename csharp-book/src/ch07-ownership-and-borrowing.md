@@ -1,86 +1,87 @@
-## Understanding Ownership
+## Как устроено владение
 
-> **What you'll learn:** Rust's ownership system — why `let s2 = s1` invalidates `s1` (unlike C# reference copying),
-> the three ownership rules, `Copy` vs `Move` types, borrowing with `&` and `&mut`,
-> and how the borrow checker replaces garbage collection.
+> **Что вы изучите:** систему владения Rust: почему `let s2 = s1` делает `s1` недействительным, в отличие от копирования ссылок в C#,
+> три правила владения, типы `Copy` и `Move`, заимствование через `&` и `&mut`,
+> а также как проверка заимствований заменяет сборку мусора.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
-Ownership is Rust's most unique feature and the biggest conceptual shift for C# developers. Let's approach it step by step.
+Владение это самая необычная особенность Rust и главный сдвиг понятий для разработчика
+на C#. Разберём его шаг за шагом.
 
-### C# Memory Model (Review)
+### Модель памяти C#, повторение
 ```csharp
-// C# - Automatic memory management
+// C#: автоматическое управление памятью
 public void ProcessData()
 {
     var data = new List<int> { 1, 2, 3, 4, 5 };
     ProcessList(data);
-    // data is still accessible here
-    Console.WriteLine(data.Count);  // Works fine
+    // data здесь всё ещё доступен
+    Console.WriteLine(data.Count);  // Работает
     
-    // GC will clean up when no references remain
+    // Сборщик мусора всё уберёт, когда ссылок не останется
 }
 
 public void ProcessList(List<int> list)
 {
-    list.Add(6);  // Modifies the original list
+    list.Add(6);  // Изменяет исходный список
 }
 ```
 
-### Rust Ownership Rules
-1. **Each value has exactly one owner** (unless you opt into shared ownership with `Rc<T>`/`Arc<T>` — see [Smart Pointers](ch07-3-smart-pointers-beyond-single-ownership.md))
-2. **When the owner goes out of scope, the value is dropped** (deterministic cleanup — see [Drop](ch07-3-smart-pointers-beyond-single-ownership.md#drop-rusts-idisposable))
-3. **Ownership can be transferred (moved)**
+### Правила владения в Rust
+1. **У каждого значения ровно один владелец**, если вы не перешли к общему владению через `Rc<T>` или `Arc<T>`, см. [Умные указатели](ch07-3-smart-pointers-beyond-single-ownership.md)
+2. **Когда владелец выходит из области видимости, значение уничтожается**, очистка детерминирована, см. [Drop](ch07-3-smart-pointers-beyond-single-ownership.md#drop-аналог-idisposable)
+3. **Владение можно передать, то есть переместить**
 
 ```rust
-// Rust - Explicit ownership management
+// Rust: явное управление владением
 fn process_data() {
-    let data = vec![1, 2, 3, 4, 5];  // data owns the vector
-    process_list(data);              // Ownership moved to function
-    // println!("{:?}", data);       // ❌ Error: data no longer owned here
+    let data = vec![1, 2, 3, 4, 5];  // data владеет вектором
+    process_list(data);              // Владение перемещено в функцию
+    // println!("{:?}", data);       // ❌ Ошибка: data здесь больше не владелец
 }
 
-fn process_list(mut list: Vec<i32>) {  // list now owns the vector
+fn process_list(mut list: Vec<i32>) {  // теперь list владеет вектором
     list.push(6);
-    // list is dropped here when function ends
+    // здесь list уничтожается при выходе из функции
 }
 ```
 
-### Understanding "Move" for C# Developers
+### Что значит «перемещение» для разработчика на C#
 ```csharp
-// C# - References are copied, objects stay in place
-// (Only reference types — classes — work this way;
-//  C# value types like struct behave differently)
+// C#: ссылки копируются, объекты остаются на месте
+// Так работают только ссылочные типы, то есть классы;
+// значимые типы вроде struct ведут себя иначе
 var original = new List<int> { 1, 2, 3 };
-var reference = original;  // Both variables point to same object
+var reference = original;  // Обе переменные указывают на один объект
 original.Add(4);
-Console.WriteLine(reference.Count);  // 4 - same object
+Console.WriteLine(reference.Count);  // 4: тот же объект
 ```
 
 ```rust
-// Rust - Ownership is transferred
+// Rust: владение передаётся
 let original = vec![1, 2, 3];
-let moved = original;       // Ownership transferred
-// println!("{:?}", original);  // ❌ Error: original no longer owns the data
-println!("{:?}", moved);    // ✅ Works: moved now owns the data
+let moved = original;       // Владение передано
+// println!("{:?}", original);  // ❌ Ошибка: original больше не владеет данными
+println!("{:?}", moved);    // ✅ Работает: moved теперь владелец
 ```
 
-### Copy Types vs Move Types
+### Типы Copy и типы перемещения
 ```rust
-// Copy types (like C# value types) - copied, not moved
-let x = 5;        // i32 implements Copy
-let y = x;        // x is copied to y
-println!("{}", x); // ✅ Works: x is still valid
+// Типы Copy, как значимые типы в C#, копируются, а не перемещаются
+let x = 5;        // i32 реализует Copy
+let y = x;        // x скопирован в y
+println!("{}", x); // ✅ Работает: x остаётся годным
 
-// Move types (like C# reference types) - moved, not copied  
-let s1 = String::from("hello");  // String doesn't implement Copy
-let s2 = s1;                     // s1 is moved to s2
-// println!("{}", s1);           // ❌ Error: s1 is no longer valid
+// Типы перемещения, как ссылочные типы в C#, перемещаются, а не копируются
+let s1 = String::from("hello");  // String не реализует Copy
+let s2 = s1;                     // s1 перемещён в s2
+// println!("{}", s1);           // ❌ Ошибка: s1 больше не годен
 ```
 
-### Practical Example: Swapping Values
+### Практический пример: обмен значениями
 ```csharp
-// C# - Simple reference swapping
+// C#: простой обмен ссылками
 public void SwapLists(ref List<int> a, ref List<int> b)
 {
     var temp = a;
@@ -90,19 +91,19 @@ public void SwapLists(ref List<int> a, ref List<int> b)
 ```
 
 ```rust
-// Rust - Ownership-aware swapping
+// Rust: обмен с учётом владения
 fn swap_vectors(a: &mut Vec<i32>, b: &mut Vec<i32>) {
-    std::mem::swap(a, b);  // Built-in swap function
+    std::mem::swap(a, b);  // Встроенная функция обмена
 }
 
-// Or manual approach
+// Или вручную
 fn manual_swap() {
     let mut a = vec![1, 2, 3];
     let mut b = vec![4, 5, 6];
     
-    let temp = a;  // Move a to temp
-    a = b;         // Move b to a
-    b = temp;      // Move temp to b
+    let temp = a;  // Перемещаем a в temp
+    a = b;         // Перемещаем b в a
+    b = temp;      // Перемещаем temp в b
     
     println!("a: {:?}, b: {:?}", a, b);
 }
@@ -110,19 +111,20 @@ fn manual_swap() {
 
 ***
 
-## Borrowing Basics
+## Основы заимствования
 
-Borrowing is like getting a reference in C#, but with compile-time safety guarantees.
+Заимствование похоже на получение ссылки в C#, но с гарантиями безопасности
+при компиляции.
 
-### C# Reference Parameters
+### Ссылочные параметры в C#
 ```csharp
-// C# - ref and out parameters
+// C#: параметры ref и out
 public void ModifyValue(ref int value)
 {
     value += 10;
 }
 
-public void ReadValue(in int value)  // readonly reference
+public void ReadValue(in int value)  // ссылка только для чтения
 {
     Console.WriteLine(value);
 }
@@ -133,87 +135,87 @@ public bool TryParse(string input, out int result)
 }
 ```
 
-### Rust Borrowing
+### Заимствование в Rust
 ```rust
-// Rust - borrowing with & and &mut
-fn modify_value(value: &mut i32) {  // Mutable borrow
+// Rust: заимствование через & и &mut
+fn modify_value(value: &mut i32) {  // Изменяемое заимствование
     *value += 10;
 }
 
-fn read_value(value: &i32) {        // Immutable borrow
+fn read_value(value: &i32) {        // Неизменяемое заимствование
     println!("{}", value);
 }
 
 fn main() {
     let mut x = 5;
     
-    read_value(&x);      // Borrow immutably
-    modify_value(&mut x); // Borrow mutably
+    read_value(&x);      // Заимствуем неизменяемо
+    modify_value(&mut x); // Заимствуем изменяемо
     
-    println!("{}", x);   // x is still owned here
+    println!("{}", x);   // x всё ещё здесь владелец
 }
 ```
 
-### Borrowing Rules (Enforced at Compile Time!)
+### Правила заимствования, проверяются при компиляции
 ```rust
 fn borrowing_rules() {
     let mut data = vec![1, 2, 3];
     
-    // Rule 1: Multiple immutable borrows are OK
+    // Правило 1. Несколько неизменяемых заимствований допустимы
     let r1 = &data;
     let r2 = &data;
-    println!("{:?} {:?}", r1, r2);  // ✅ Works
+    println!("{:?} {:?}", r1, r2);  // ✅ Работает
     
-    // Rule 2: Only one mutable borrow at a time
+    // Правило 2. Одновременно только одно изменяемое заимствование
     let r3 = &mut data;
-    // let r4 = &mut data;  // ❌ Error: cannot borrow mutably twice
-    // let r5 = &data;      // ❌ Error: cannot borrow immutably while borrowed mutably
+    // let r4 = &mut data;  // ❌ Ошибка: дважды изменяемо заимствовать нельзя
+    // let r5 = &data;      // ❌ Ошибка: неизменяемо заимствовать при изменяемом нельзя
     
-    r3.push(4);  // Use the mutable borrow
-    // r3 goes out of scope here
+    r3.push(4);  // Применяем изменяемое заимствование
+    // здесь r3 выходит из области видимости
     
-    // Rule 3: Can borrow again after previous borrows end
-    let r6 = &data;  // ✅ Works now
+    // Правило 3. После окончания заимствований можно заимствовать снова
+    let r6 = &data;  // ✅ Теперь работает
     println!("{:?}", r6);
 }
 ```
 
-### C# vs Rust: Reference Safety
+### C# и Rust: безопасность ссылок
 ```csharp
-// C# - Potential runtime errors
+// C#: возможны ошибки при работе
 public class ReferenceSafety
 {
     private List<int> data = new List<int>();
     
-    public List<int> GetData() => data;  // Returns reference to internal data
+    public List<int> GetData() => data;  // Возвращает ссылку на внутренние данные
     
     public void UnsafeExample()
     {
         var reference = GetData();
         
-        // Another thread could modify data here!
+        // Здесь другой поток может изменить data!
         Thread.Sleep(1000);
         
-        // reference might be invalid or changed
-        reference.Add(42);  // Potential race condition
+        // reference может стать негодной или изменённой
+        reference.Add(42);  // Возможна гонка
     }
 }
 ```
 
 ```rust
-// Rust - Compile-time safety
+// Rust: безопасность при компиляции
 pub struct SafeContainer {
     data: Vec<i32>,
 }
 
 impl SafeContainer {
-    // Return immutable borrow - caller can't modify
-    // Prefer &[i32] over &Vec<i32> — accept the broadest type
+    // Возвращаем неизменяемое заимствование: вызывающий не может изменить
+    // Лучше &[i32], чем &Vec<i32>: принимайте самый широкий тип
     pub fn get_data(&self) -> &[i32] {
         &self.data
     }
     
-    // Return mutable borrow - exclusive access guaranteed
+    // Возвращаем изменяемое заимствование: исключительный доступ гарантирован
     pub fn get_data_mut(&mut self) -> &mut Vec<i32> {
         &mut self.data
     }
@@ -223,23 +225,23 @@ fn safe_example() {
     let mut container = SafeContainer { data: vec![1, 2, 3] };
     
     let reference = container.get_data();
-    // container.get_data_mut();  // ❌ Error: can't borrow mutably while immutably borrowed
+    // container.get_data_mut();  // ❌ Ошибка: изменяемо заимствовать при неизменяемом нельзя
     
-    println!("{:?}", reference);  // Use immutable reference
-    // reference goes out of scope here
+    println!("{:?}", reference);  // Применяем неизменяемую ссылку
+    // здесь reference выходит из области видимости
     
-    let mut_reference = container.get_data_mut();  // ✅ Now OK
+    let mut_reference = container.get_data_mut();  // ✅ Теперь можно
     mut_reference.push(4);
 }
 ```
 
 ***
 
-## Move Semantics
+## Семантика перемещения
 
-### C# Value Types vs Reference Types
+### Значимые и ссылочные типы в C#
 ```csharp
-// C# - Value types are copied
+// C#: значимые типы копируются
 struct Point
 {
     public int X { get; set; }
@@ -247,20 +249,20 @@ struct Point
 }
 
 var p1 = new Point { X = 1, Y = 2 };
-var p2 = p1;  // Copy
+var p2 = p1;  // Копия
 p2.X = 10;
-Console.WriteLine(p1.X);  // Still 1
+Console.WriteLine(p1.X);  // Всё ещё 1
 
-// C# - Reference types share the object
+// C#: ссылочные типы делят объект
 var list1 = new List<int> { 1, 2, 3 };
-var list2 = list1;  // Reference copy
+var list2 = list1;  // Копия ссылки
 list2.Add(4);
-Console.WriteLine(list1.Count);  // 4 - same object
+Console.WriteLine(list1.Count);  // 4: тот же объект
 ```
 
-### Rust Move Semantics
+### Семантика перемещения в Rust
 ```rust
-// Rust - Move by default for non-Copy types
+// Rust: перемещение по умолчанию для типов без Copy
 #[derive(Debug)]
 struct Point {
     x: i32,
@@ -269,12 +271,12 @@ struct Point {
 
 fn move_example() {
     let p1 = Point { x: 1, y: 2 };
-    let p2 = p1;  // Move (not copy)
-    // println!("{:?}", p1);  // ❌ Error: p1 was moved
-    println!("{:?}", p2);    // ✅ Works
+    let p2 = p1;  // Перемещение, не копия
+    // println!("{:?}", p1);  // ❌ Ошибка: p1 перемещён
+    println!("{:?}", p2);    // ✅ Работает
 }
 
-// To enable copying, implement Copy trait
+// Чтобы разрешить копирование, реализуйте трейт Copy
 #[derive(Debug, Copy, Clone)]
 struct CopyablePoint {
     x: i32,
@@ -283,61 +285,61 @@ struct CopyablePoint {
 
 fn copy_example() {
     let p1 = CopyablePoint { x: 1, y: 2 };
-    let p2 = p1;  // Copy (because it implements Copy)
-    println!("{:?}", p1);  // ✅ Works
-    println!("{:?}", p2);  // ✅ Works
+    let p2 = p1;  // Копия, потому что реализован Copy
+    println!("{:?}", p1);  // ✅ Работает
+    println!("{:?}", p2);  // ✅ Работает
 }
 ```
 
-### When Values Are Moved
+### Когда значения перемещаются
 ```rust
 fn demonstrate_moves() {
     let s = String::from("hello");
     
-    // 1. Assignment moves
-    let s2 = s;  // s moved to s2
+    // 1. Перемещение при присваивании
+    let s2 = s;  // s перемещён в s2
     
-    // 2. Function calls move
-    take_ownership(s2);  // s2 moved into function
+    // 2. Перемещение при вызове функции
+    take_ownership(s2);  // s2 перемещён в функцию
     
-    // 3. Returning from functions moves
-    let s3 = give_ownership();  // Return value moved to s3
+    // 3. Перемещение при возврате из функции
+    let s3 = give_ownership();  // Значение возврата перемещено в s3
     
-    println!("{}", s3);  // s3 is valid
+    println!("{}", s3);  // s3 годен
 }
 
 fn take_ownership(s: String) {
     println!("{}", s);
-    // s is dropped here
+    // здесь s уничтожается
 }
 
 fn give_ownership() -> String {
-    String::from("yours")  // Ownership moved to caller
+    String::from("yours")  // Владение перемещено вызывающему
 }
 ```
 
-### Avoiding Moves with Borrowing
+### Как избежать перемещений через заимствование
 ```rust
 fn demonstrate_borrowing() {
     let s = String::from("hello");
     
-    // Borrow instead of move
-    let len = calculate_length(&s);  // s is borrowed
-    println!("'{}' has length {}", s, len);  // s is still valid
+    // Заимствуем вместо перемещения
+    let len = calculate_length(&s);  // s заимствован
+    println!("'{}' has length {}", s, len);  // s всё ещё годен
 }
 
 fn calculate_length(s: &String) -> usize {
-    s.len()  // s is not owned, so it's not dropped
+    s.len()  // s не во владении, поэтому не уничтожается
 }
 ```
 
 ***
 
-## Memory Management: GC vs RAII
+## Управление памятью: сборка мусора и RAII
 
-### C# Garbage Collection
+### Сборка мусора в C#
 ```csharp
-// C# - Automatic memory management
+// C#: автоматическое управление памятью
 public class Person
 {
     public string Name { get; set; }
@@ -345,20 +347,20 @@ public class Person
     
     public void AddHobby(string hobby)
     {
-        Hobbies.Add(hobby);  // Memory allocated automatically
+        Hobbies.Add(hobby);  // Память выделяется автоматически
     }
     
-    // No explicit cleanup needed - GC handles it
-    // But IDisposable pattern for resources
+    // Явная очистка не нужна: этим занят сборщик мусора,
+    // но для ресурсов есть шаблон IDisposable
 }
 
 using var file = new FileStream("data.txt", FileMode.Open);
-// 'using' ensures Dispose() is called
+// 'using' гарантирует вызов Dispose()
 ```
 
-### Rust Ownership and RAII
+### Владение и RAII в Rust
 ```rust
-// Rust - Compile-time memory management
+// Rust: управление памятью при компиляции
 pub struct Person {
     name: String,
     hobbies: Vec<String>,
@@ -366,32 +368,32 @@ pub struct Person {
 
 impl Person {
     pub fn add_hobby(&mut self, hobby: String) {
-        self.hobbies.push(hobby);  // Memory management tracked at compile time
+        self.hobbies.push(hobby);  // Управление памятью отслеживается при компиляции
     }
     
-        // Drop trait automatically implemented - cleanup is guaranteed
-    // Compare to C#'s IDisposable:
-    //   C#:   using var file = new FileStream(...)    // Dispose() called at end of using block
-    //   Rust: let file = File::open(...)?             // drop() called at end of scope — no 'using' needed
+        // Трейт Drop реализуется автоматически: очистка гарантирована
+    // Сравните с IDisposable в C#:
+    //   C#:   using var file = new FileStream(...)    // Dispose() вызывается в конце using
+    //   Rust: let file = File::open(...)?             // drop() вызывается в конце области, 'using' не нужен
 }
 
-// RAII - Resource Acquisition Is Initialization
+// RAII: получение ресурса есть инициализация
 {
     let file = std::fs::File::open("data.txt")?;
-    // File automatically closed when 'file' goes out of scope
-    // No 'using' statement needed - handled by type system
+    // Файл закрывается автоматически, когда 'file' выходит из области видимости
+    // Оператор 'using' не нужен: это делает система типов
 }
 ```
 
 ```mermaid
 graph TD
-    subgraph "C# Memory Management"
-        CS_ALLOC["Object Allocation<br/>new Person()"]
-        CS_HEAP["Managed Heap"]
-        CS_REF["References point to heap"]
-        CS_GC_CHECK["GC periodically checks<br/>for unreachable objects"]
-        CS_SWEEP["Mark and sweep<br/>collection"]
-        CS_PAUSE["[ERROR] GC pause times"]
+    subgraph "Управление памятью в C#"
+        CS_ALLOC["Выделение объекта<br/>new Person()"]
+        CS_HEAP["Управляемая куча"]
+        CS_REF["Ссылки указывают в кучу"]
+        CS_GC_CHECK["Сборщик мусора периодически ищет<br/>недостижимые объекты"]
+        CS_SWEEP["Сборка с отметкой<br/>и очисткой"]
+        CS_PAUSE["[ERROR] Паузы сборщика мусора"]
         
         CS_ALLOC --> CS_HEAP
         CS_HEAP --> CS_REF
@@ -399,22 +401,22 @@ graph TD
         CS_GC_CHECK --> CS_SWEEP
         CS_SWEEP --> CS_PAUSE
         
-        CS_ISSUES["[ERROR] Non-deterministic cleanup<br/>[ERROR] Memory pressure<br/>[ERROR] Finalization complexity<br/>[OK] Easy to use"]
+        CS_ISSUES["[ERROR] Неопределённое время очистки<br/>[ERROR] Давление на память<br/>[ERROR] Сложность финализации<br/>[OK] Просто применять"]
     end
     
-    subgraph "Rust Ownership System"
-        RUST_ALLOC["Value Creation<br/>Person { ... }"]
-        RUST_OWNER["Single owner<br/>on stack or heap"]
-        RUST_BORROW["Borrowing system<br/>&T, &mut T"]
-        RUST_SCOPE["Scope-based cleanup<br/>Drop trait"]
-        RUST_COMPILE["Compile-time verification"]
+    subgraph "Система владения Rust"
+        RUST_ALLOC["Создание значения<br/>Person { ... }"]
+        RUST_OWNER["Один владелец<br/>на стеке или в куче"]
+        RUST_BORROW["Система заимствования<br/>&T, &mut T"]
+        RUST_SCOPE["Очистка по области видимости<br/>трейт Drop"]
+        RUST_COMPILE["Проверка при компиляции"]
         
         RUST_ALLOC --> RUST_OWNER
         RUST_OWNER --> RUST_BORROW
         RUST_BORROW --> RUST_SCOPE
         RUST_SCOPE --> RUST_COMPILE
         
-        RUST_BENEFITS["[OK] Deterministic cleanup<br/>[OK] Zero runtime cost<br/>[OK] No memory leaks<br/>[ERROR] Learning curve"]
+        RUST_BENEFITS["[OK] Детерминированная очистка<br/>[OK] Ноль затрат при работе<br/>[OK] Утечек памяти нет<br/>[ERROR] Кривая обучения"]
     end
     
     style CS_ISSUES fill:#ffebee,color:#000
@@ -425,71 +427,69 @@ graph TD
 
 ***
 
-
 <details>
-<summary><strong>🏋️ Exercise: Fix the Borrow Checker Errors</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: исправьте ошибки проверки заимствований</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Each snippet below has a borrow checker error. Fix them without changing the output.
+**Задача**: в каждом отрывке ниже есть ошибка проверки заимствований. Исправьте их,
+не меняя вывод.
 
 ```rust
-// 1. Move after use
+// 1. Перемещение перед применением
 fn problem_1() {
     let name = String::from("Alice");
     let greeting = format!("Hello, {name}!");
-    let upper = name.to_uppercase();  // hint: borrow instead of move
+    let upper = name.to_uppercase();  // подсказка: заимствуйте, а не перемещайте
     println!("{greeting} — {upper}");
 }
 
-// 2. Mutable + immutable borrow overlap
+// 2. Пересечение изменяемого и неизменяемого заимствований
 fn problem_2() {
     let mut numbers = vec![1, 2, 3];
     let first = &numbers[0];
-    numbers.push(4);            // hint: reorder operations
+    numbers.push(4);            // подсказка: измените порядок операций
     println!("first = {first}");
 }
 
-// 3. Returning a reference to a local
+// 3. Возврат ссылки на локальное значение
 fn problem_3() -> String {
     let s = String::from("hello");
-    s   // hint: return owned value, not &str
+    s   // подсказка: возвращайте значение во владении, а не &str
 }
 ```
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
-// 1. format! already borrows — the fix is that format! takes a reference.
-//    The original code actually compiles! But if we had `let greeting = name;`
-//    then fix by using &name:
+// 1. format! уже заимствует аргументы, поэтому исправление в том,
+//    что format! принимает ссылку. Исходный код на самом деле компилируется!
+//    Но если было бы `let greeting = name;`, то исправление такое:
 fn solution_1() {
     let name = String::from("Alice");
-    let greeting = format!("Hello, {}!", &name); // borrow
-    let upper = name.to_uppercase();             // name still valid
+    let greeting = format!("Hello, {}!", &name); // заимствование
+    let upper = name.to_uppercase();             // name всё ещё годен
     println!("{greeting} — {upper}");
 }
 
-// 2. Use the immutable borrow before the mutable operation:
+// 2. Примените неизменяемое заимствование до изменяемой операции:
 fn solution_2() {
     let mut numbers = vec![1, 2, 3];
-    let first = numbers[0]; // copy the i32 value (i32 is Copy)
+    let first = numbers[0]; // копируем значение i32, тип Copy
     numbers.push(4);
     println!("first = {first}");
 }
 
-// 3. Return the owned String (already correct — common beginner confusion):
+// 3. Возвращаем String во владении, это уже правильный приём:
 fn solution_3() -> String {
     let s = String::from("hello");
-    s // ownership transferred to caller — this is the correct pattern
+    s // владение передано вызывающему, приём верный
 }
 ```
 
-**Key takeaways**:
-- `format!()` borrows its arguments — it doesn't move them
-- Primitive types like `i32` implement `Copy`, so indexing copies the value
-- Returning an owned value transfers ownership to the caller — no lifetime issues
+**Главное**:
+- `format!()` заимствует аргументы и не перемещает их
+- Примитивные типы вроде `i32` реализуют `Copy`, поэтому индексный доступ копирует значение
+- Возврат значения во владении передаёт владение вызывающему: проблем с временами жизни нет
 
 </details>
 </details>
-
-

@@ -1,17 +1,17 @@
-# 14. Testing and Benchmarking Patterns 🟢
+# 14. Приёмы тестирования и измерения 🟢
 
-> **What you'll learn:**
-> - Rust's three test tiers: unit, integration, and doc tests
-> - Property-based testing with proptest for discovering edge cases
-> - Benchmarking with criterion for reliable performance measurement
-> - Mocking strategies without heavyweight frameworks
+> **Что вы изучите:**
+> - Три уровня тестов Rust: модульные, интеграционные и doc-тесты
+> - Тестирование свойств через proptest для поиска крайних случаев
+> - Измерение быстродействия через criterion для надёжных результатов
+> - Приёмы подмены зависимостей без тяжёлых каркасов
 
-## Unit Tests, Integration Tests, Doc Tests
+## Модульные, интеграционные и doc-тесты
 
-Rust has three testing tiers built into the language:
+В Rust три уровня тестирования встроены в язык:
 
 ```rust
-// --- Unit tests: in the same file as the code ---
+// --- Модульные тесты: в том же файле, что и код ---
 pub fn factorial(n: u64) -> u64 {
     (1..=n).product()
 }
@@ -22,7 +22,7 @@ mod tests {
 
     #[test]
     fn test_factorial_zero() {
-        // (1..=0).product() returns 1 — the multiplication identity for empty ranges
+        // (1..=0).product() возвращает 1: единица произведения для пустого диапазона
         assert_eq!(factorial(0), 1);
     }
 
@@ -32,19 +32,19 @@ mod tests {
     }
 
     #[test]
-    #[cfg(debug_assertions)] // overflow checks are only enabled in debug mode
+    #[cfg(debug_assertions)] // Проверки переполнения включены только в режиме отладки
     #[should_panic(expected = "overflow")]
     fn test_factorial_overflow() {
-        // ⚠️ This test only passes in debug mode (overflow checks enabled).
-        // In release mode (`cargo test --release`), u64 arithmetic wraps
-        // silently and no panic occurs. Use `checked_mul` or the
-        // `overflow-checks = true` profile setting for release-mode safety.
-        factorial(100); // Should panic on overflow
+        // ⚠️ Этот тест проходит только в режиме отладки, где включены проверки переполнения.
+        // В режиме выпуска (`cargo test --release`) арифметика u64 переполняется
+        // молча, и паники нет. Для безопасности в режиме выпуска применяйте
+        // `checked_mul` или настройку профиля `overflow-checks = true`.
+        factorial(100); // Должен возбудить панику при переполнении
     }
 
     #[test]
     fn test_with_result() -> Result<(), Box<dyn std::error::Error>> {
-        // Tests can return Result — ? works inside!
+        // Тесты могут возвращать Result: оператор ? работает внутри
         let value: u64 = "42".parse()?;
         assert_eq!(value, 42);
         Ok(())
@@ -53,9 +53,9 @@ mod tests {
 ```
 
 ```rust
-// --- Integration tests: in tests/ directory ---
+// --- Интеграционные тесты: в каталоге tests/ ---
 // tests/integration_test.rs
-// These test your crate's PUBLIC API only
+// Они проверяют ТОЛЬКО открытый API крейта
 
 use my_crate::factorial;
 
@@ -66,19 +66,19 @@ fn test_factorial_from_outside() {
 ```
 
 ```rust
-// --- Doc tests: in documentation comments ---
-/// Computes the factorial of `n`.
+// --- Doc-тесты: в комментариях документации ---
+/// Вычисляет факториал `n`.
 ///
-/// # Examples
+/// # Примеры
 ///
 /// ```
 /// use my_crate::factorial;
 /// assert_eq!(factorial(5), 120);
 /// ```
 ///
-/// # Panics
+/// # Паники
 ///
-/// Panics if the result overflows `u64`.
+/// Возбуждает панику, если результат переполняет `u64`.
 ///
 /// ```should_panic
 /// my_crate::factorial(100);
@@ -86,17 +86,17 @@ fn test_factorial_from_outside() {
 pub fn factorial(n: u64) -> u64 {
     (1..=n).product()
 }
-// Doc tests are compiled and run by `cargo test` — they keep examples honest.
+// Doc-тесты компилирует и запускает `cargo test`: примеры остаются верными.
 ```
 
-### Test Fixtures and Setup
+### Подготовка данных и очистка
 
 ```rust
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // Shared setup — create a helper function
+    // Общая подготовка: вспомогательная функция
     fn setup_database() -> TestDb {
         let db = TestDb::new_in_memory();
         db.run_migrations();
@@ -119,7 +119,7 @@ mod tests {
         assert!(db.get_user("Bob").is_none());
     }
 
-    // Cleanup with Drop (RAII):
+    // Очистка через Drop, приём RAII:
     struct TempDir {
         path: std::path::PathBuf,
     }
@@ -141,16 +141,16 @@ mod tests {
 
     #[test]
     fn test_file_operations() {
-        let dir = TempDir::new(); // Created
+        let dir = TempDir::new(); // Каталог создан
         std::fs::write(dir.path.join("test.txt"), "hello").unwrap();
         assert!(dir.path.join("test.txt").exists());
-    } // dir dropped here → temp directory cleaned up
+    } // Здесь dir уничтожают, временный каталог удаляется
 }
 ```
 
-### Property-Based Testing (proptest)
+### Тестирование свойств (proptest)
 
-Instead of testing specific values, test *properties* that should always hold:
+Вместо проверки конкретных значений проверяют *свойства*, которые должны выполняться всегда:
 
 ```rust
 // Cargo.toml: proptest = "1"
@@ -163,7 +163,7 @@ fn reverse(v: &[i32]) -> Vec<i32> {
 proptest! {
     #[test]
     fn test_reverse_twice_is_identity(v in prop::collection::vec(any::<i32>(), 0..100)) {
-        // Property: reversing twice gives back the original
+        // Свойство: двойной разворот даёт исходный вектор
         assert_eq!(reverse(&reverse(&v)), v);
     }
 
@@ -177,12 +177,12 @@ proptest! {
         v.sort();
         let sorted_once = v.clone();
         v.sort();
-        assert_eq!(v, sorted_once); // Sorting twice = sorting once
+        assert_eq!(v, sorted_once); // Двойная сортировка равна одинарной
     }
 
     #[test]
     fn test_parse_roundtrip(x in any::<f64>().prop_filter("finite", |x| x.is_finite())) {
-        // Property: formatting then parsing gives back the same value
+        // Свойство: форматирование и разбор возвращают то же значение
         let s = format!("{x}");
         let parsed: f64 = s.parse().unwrap();
         prop_assert!((x - parsed).abs() < f64::EPSILON);
@@ -190,12 +190,12 @@ proptest! {
 }
 ```
 
-> **When to use proptest**: When you're testing a function with a large input
-> space and want confidence it works for edge cases you didn't think of.
-> proptest generates hundreds of random inputs and shrinks failures to the
-> minimal reproducing case.
+> **Когда нужен proptest**: когда функция принимает много разных входов и нужна
+> уверенность, что она работает на крайних случаях, о которых вы не подумали.
+> proptest порождает сотни случайных входов и сокращает отказ до минимального
+> воспроизводимого случая.
 
-### Benchmarking with criterion
+### Измерение быстродействия через criterion
 
 ```rust
 // Cargo.toml:
@@ -221,7 +221,7 @@ fn bench_fibonacci(c: &mut Criterion) {
         b.iter(|| fibonacci(black_box(20)))
     });
 
-    // Compare different implementations:
+    // Сравниваем реализации:
     let mut group = c.benchmark_group("fibonacci_compare");
     for size in [10, 15, 20, 25] {
         group.bench_with_input(
@@ -236,16 +236,16 @@ fn bench_fibonacci(c: &mut Criterion) {
 criterion_group!(benches, bench_fibonacci);
 criterion_main!(benches);
 
-// Run: cargo bench
-// Produces HTML reports in target/criterion/
+// Запуск: cargo bench
+// Отчёты HTML появятся в target/criterion/
 ```
 
-### Mocking Strategies without Frameworks
+### Подмена зависимостей без каркасов
 
-Rust's trait system provides natural dependency injection — no mocking framework required:
+Система трейтов Rust даёт естественное внедрение зависимостей: каркас подмены не нужен:
 
 ```rust
-// Define behavior as a trait
+// Описываем поведение трейтом
 trait Clock {
     fn now(&self) -> std::time::Instant;
 }
@@ -254,13 +254,13 @@ trait HttpClient {
     fn get(&self, url: &str) -> Result<String, String>;
 }
 
-// Production implementations
+// Рабочие реализации
 struct RealClock;
 impl Clock for RealClock {
     fn now(&self) -> std::time::Instant { std::time::Instant::now() }
 }
 
-// Service depends on abstractions
+// Сервис зависит от абстракций
 struct CacheService<C: Clock, H: HttpClient> {
     clock: C,
     client: H,
@@ -269,12 +269,12 @@ struct CacheService<C: Clock, H: HttpClient> {
 
 impl<C: Clock, H: HttpClient> CacheService<C, H> {
     fn fetch(&self, url: &str) -> Result<String, String> {
-        // Uses self.clock and self.client — injectable
+        // Применяет self.clock и self.client: их можно подменить
         self.client.get(url)
     }
 }
 
-// Test with mock implementations — no framework needed!
+// Тест с подменёнными реализациями: каркас не нужен
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -308,29 +308,29 @@ mod tests {
 }
 ```
 
-> **Test philosophy**: Prefer real dependencies in integration tests, trait-based
-> mocks in unit tests. Avoid mocking frameworks unless your dependency graph is
-> complex — Rust's trait generics handle most cases naturally.
+> **Как подходить к тестам**: в интеграционных тестах применяйте настоящие зависимости,
+> в модульных — подмену через трейты. Каркасы подмены нужны только при сложном графе
+> зависимостей. Обобщения по трейтам в Rust закрывают большинство случаев естественно.
 
-> **Key Takeaways — Testing**
-> - Doc tests (`///`) double as documentation and regression tests — they're compiled and run
-> - `proptest` generates random inputs to find edge cases you'd never write manually
-> - `criterion` provides statistically rigorous benchmarks with HTML reports
-> - Mock via trait generics + test doubles, not mock frameworks
+> **Главное — тестирование**
+> - Doc-тесты (`///`) работают и документацией, и тестом регрессии: их компилируют и запускают
+> - `proptest` порождает случайные входы и находит крайние случаи, которые не написать вручную
+> - `criterion` даёт статистически надёжные измерения и отчёты HTML
+> - Подмена через обобщения по трейтам и тестовые реализации, без каркасов подмены
 
-> **See also:** [Ch 12 — Macros](ch13-macros-code-that-writes-code.md) for testing macro-generated code. [Ch 14 — API Design](ch15-crate-architecture-and-api-design.md) for how module layout affects test organization.
+> **См. также:** [глава 13 — макросы](ch13-macros-code-that-writes-code.md) разбирает тестирование кода, порождённого макросами. [Глава 15 — проектирование API](ch15-crate-architecture-and-api-design.md) объясняет, как структура модулей влияет на организацию тестов.
 
 ---
 
-### Exercise: Property-Based Testing with proptest ★★ (~25 min)
+### Упражнение: тесты свойств через proptest ★★ (около 25 минут)
 
-Write a `SortedVec<T: Ord>` wrapper that maintains a sorted invariant. Use `proptest` to verify that:
-1. After any sequence of insertions, the internal vec is always sorted
-2. `contains()` agrees with the stdlib `Vec::contains()`
-3. The length equals the number of insertions
+Напишите обёртку `SortedVec<T: Ord>`, которая поддерживает инвариант сортированности. Проверьте через `proptest`, что:
+1. После любой последовательности вставок внутренний вектор всегда отсортирован
+2. `contains()` совпадает со стандартным `Vec::contains()`
+3. Длина равна числу вставок
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust,ignore
 #[derive(Debug)]
@@ -390,4 +390,3 @@ mod tests {
 </details>
 
 ***
-

@@ -1,37 +1,37 @@
-# 4. Pin and Unpin 🔴
+# 4. Pin и Unpin 🔴
 
-> **What you'll learn:**
-> - Why self-referential structs break when moved in memory
-> - What `Pin<P>` guarantees and how it prevents moves
-> - The three practical pinning patterns: `Box::pin()`, `tokio::pin!()`, `Pin::new()`
-> - When `Unpin` gives you an escape hatch
+> **Что вы изучите:**
+> - Почему самоссылающиеся структуры ломаются при перемещении в памяти
+> - Что гарантирует `Pin<P>` и как он запрещает перемещение
+> - Три практических приёма закрепления: `Box::pin()`, `tokio::pin!()`, `Pin::new()`
+> - Когда `Unpin` снимает ограничение
 
-## Why Pin Exists
+## Зачем нужен Pin
 
-This is the most confusing concept in async Rust. Let's build the intuition step by step.
+Это самое сложное понятие в асинхронном Rust. Разберём его по шагам.
 
-### The Problem: Self-Referential Structs
+### Проблема: самоссылающиеся структуры
 
-When the compiler transforms an `async fn` into a state machine, that state machine may contain references to its own fields. This creates a *self-referential struct* — and moving it in memory would invalidate those internal references.
+Компилятор превращает `async fn` в конечный автомат. Этот автомат может хранить ссылки на собственные поля. Получается *самоссылающаяся структура*. Перемещение в памяти сделает внутренние ссылки недействительными.
 
 ```rust
-// What the compiler generates (simplified) for:
+// Что компилятор порождает (упрощённо) для кода:
 // async fn example() {
 //     let data = vec![1, 2, 3];
-//     let reference = &data;       // Points to data above
+//     let reference = &data;       // ссылается на data выше
 //     use_ref(reference).await;
 // }
 
-// Becomes something like:
+// Получается примерно такое:
 enum ExampleStateMachine {
     State0 {
         data: Vec<i32>,
-        // reference: &Vec<i32>,  // PROBLEM: points to `data` above
-        //                        // If this struct moves, the pointer is dangling!
+        // reference: &Vec<i32>,  // ПРОБЛЕМА: ссылается на data выше.
+        //                        // При перемещении структуры указатель станет висячим.
     },
     State1 {
         data: Vec<i32>,
-        reference: *const Vec<i32>, // Internal pointer to data field
+        reference: *const Vec<i32>, // Внутренний указатель на поле data
     },
     Complete,
 }
@@ -39,16 +39,16 @@ enum ExampleStateMachine {
 
 ```mermaid
 graph LR
-    subgraph "Before Move (Valid)"
-        A["data: [1,2,3]<br/>at addr 0x1000"]
-        B["reference: 0x1000<br/>(points to data)"]
-        B -->|"valid"| A
+    subgraph "До перемещения (корректно)"
+        A["data: [1,2,3]<br/>адрес 0x1000"]
+        B["reference: 0x1000<br/>(указывает на data)"]
+        B -->|"корректно"| A
     end
 
-    subgraph "After Move (INVALID)"
-        C["data: [1,2,3]<br/>at addr 0x2000"]
-        D["reference: 0x1000<br/>(still points to OLD location!)"]
-        D -->|"dangling!"| E["💥 0x1000<br/>(freed/garbage)"]
+    subgraph "После перемещения (ошибка)"
+        C["data: [1,2,3]<br/>адрес 0x2000"]
+        D["reference: 0x1000<br/>(указывает на старое место)"]
+        D -->|"висячий указатель"| E["💥 0x1000<br/>(память освобождена)"]
     end
 
     style E fill:#ffcdd2,color:#000
@@ -56,141 +56,141 @@ graph LR
     style B fill:#c8e6c9,color:#000
 ```
 
-### Self-Referential Structs
+### Самоссылающиеся структуры
 
-This isn't an academic concern. Every `async fn` that holds a reference across an `.await` point creates a self-referential state machine:
+Это не теоретическая проблема. Каждый `async fn`, который держит ссылку через точку `.await`, создаёт самоссылающийся автомат.
 
 ```rust
 async fn problematic() {
     let data = String::from("hello");
-    let slice = &data[..]; // slice borrows data
-    
-    some_io().await; // <-- .await point: state machine stores both data AND slice
-    
-    println!("{slice}"); // uses the reference after await
+    let slice = &data[..]; // slice заимствует data
+
+    some_io().await; // Точка .await: автомат хранит и data, и slice
+
+    println!("{slice}"); // Ссылка используется после await
 }
-// The generated state machine has `data: String` and `slice: &str`
-// where slice points INTO data. Moving the state machine = dangling pointer.
+// Порождается автомат с полями data: String и slice: &str.
+// Поле slice указывает внутрь data. Перемещение автомата даёт висячий указатель.
 ```
 
-### Pin in Practice
+### Pin на практике
 
-`Pin<P>` is a wrapper that prevents moving the value behind the pointer:
+`Pin<P>` — обёртка, которая запрещает перемещение значения за указателем.
 
 ```rust
 use std::pin::Pin;
 
 let mut data = String::from("hello");
 
-// Pin it — now it can't be moved
+// Закрепляем: перемещение запрещено
 let pinned: Pin<&mut String> = Pin::new(&mut data);
 
-// Can still use it:
+// Значение по-прежнему доступно:
 println!("{}", pinned.as_ref().get_ref()); // "hello"
 
-// But we can't get &mut String back (which would allow mem::swap):
-// let mutable: &mut String = Pin::into_inner(pinned); // Only if String: Unpin
-// String IS Unpin, so this actually works for String.
-// But for self-referential state machines (which are !Unpin), it's blocked.
+// Но нельзя вернуть &mut String: через него возможен mem::swap.
+// let mutable: &mut String = Pin::into_inner(pinned); // Только если String: Unpin
+// String реализует Unpin, поэтому для String этот код работает.
+// Для самоссылающихся автоматов с !Unpin такой код запрещён.
 ```
 
-In real code, you mostly encounter Pin in three places:
+В рабочем коде `Pin` встречается в трёх местах:
 
 ```rust
-// 1. poll() signature — all futures are polled through Pin
+// 1. Сигнатура poll(): все фьючеры опрашивают через Pin
 fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Output>;
 
-// 2. Box::pin() — heap-allocate and pin a future
+// 2. Box::pin(): размещаем фьючер в куче и закрепляем
 let future: Pin<Box<dyn Future<Output = i32>>> = Box::pin(async { 42 });
 
-// 3. tokio::pin!() — pin a future on the stack
+// 3. tokio::pin!(): закрепляем фьючер в стеке
 tokio::pin!(my_future);
-// Now my_future: Pin<&mut impl Future>
+// Теперь my_future имеет тип Pin<&mut impl Future>
 ```
 
-### The Unpin Escape Hatch
+### Unpin снимает ограничение
 
-Most types in Rust are `Unpin` — they don't contain self-references, so pinning is a no-op. Only compiler-generated state machines (from `async fn`) are `!Unpin`.
+Большинство типов Rust реализуют `Unpin`. Они не содержат самоссылок, поэтому закрепление для них ничего не меняет. Только автоматы, порождённые `async fn`, имеют `!Unpin`.
 
 ```rust
-// These are all Unpin — pinning them does nothing special:
+// Все эти типы реализуют Unpin: закрепление ничего не меняет:
 // i32, String, Vec<T>, HashMap<K,V>, Box<T>, &T, &mut T
 
-// These are !Unpin — they MUST be pinned before polling:
-// The state machines generated by `async fn` and `async {}`
+// Эти типы имеют !Unpin: до опроса их нужно закрепить:
+// Автоматы, порождённые async fn и async {}
 
-// Practical implication:
-// If you write a Future by hand and it has NO self-references,
-// implement Unpin to make it easier to work with:
-impl Unpin for MySimpleFuture {} // "I'm safe to move, trust me"
+// Практическое следствие:
+// Если фьючер написан вручную и не содержит самоссылок,
+// реализуйте Unpin: с таким фьючером проще работать.
+impl Unpin for MySimpleFuture {} // Перемещение безопасно
 ```
 
-### Quick Reference
+### Краткая справка
 
-| What | When | How |
+| Что | Когда | Как |
 |------|------|-----|
-| Pin a future on the heap | Storing in a collection, returning from function | `Box::pin(future)` |
-| Pin a future on the stack | Local use in `select!` or manual polling | `std::pin::pin!(future)` or `tokio::pin!(future)` |
-| Pin in function signature | Accepting pinned futures | `future: Pin<&mut F>` |
-| Require Unpin | When you need to move a future after creation | `F: Future + Unpin` |
+| Закрепить фьючер в куче | Хранение в коллекции, возврат из функции | `Box::pin(future)` |
+| Закрепить фьючер в стеке | Локальное применение в `select!` или ручной опрос | `std::pin::pin!(future)` или `tokio::pin!(future)` |
+| Закрепление в сигнатуре функции | Приём закреплённых фьючеров | `future: Pin<&mut F>` |
+| Требование `Unpin` | Нужно переместить фьючер после создания | `F: Future + Unpin` |
 
 <details>
-<summary><strong>🏋️ Exercise: Pin and Move</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: закрепление и перемещение</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Which of these code snippets compile? For each one that doesn't, explain why and fix it.
+**Задача:** какие фрагменты кода компилируются? Для каждого некомпилируемого объясните причину и исправьте код.
 
 ```rust
-// Snippet A
+// Фрагмент A
 let fut = async { 42 };
 let pinned = Box::pin(fut);
-let moved = pinned; // Move the Box
+let moved = pinned; // Перемещаем Box
 let result = moved.await;
 
-// Snippet B
+// Фрагмент B
 let fut = async { 42 };
 tokio::pin!(fut);
-let moved = fut; // Move the pinned future
+let moved = fut; // Перемещаем закреплённый фьючер
 let result = moved.await;
 
-// Snippet C
+// Фрагмент C
 use std::pin::Pin;
 let mut fut = async { 42 };
 let pinned = Pin::new(&mut fut);
 ```
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
-**Snippet A**: ✅ **Compiles.** `Box::pin()` puts the future on the heap. Moving the `Box` moves the *pointer*, not the future itself. The future stays pinned in its heap location.
+**Фрагмент A.** ✅ Компилируется. `Box::pin()` размещает фьючер в куче. Перемещение `Box` перемещает *указатель*, а не фьючер. Фьючер остаётся закреплённым по адресу в куче.
 
-**Snippet B**: ✅ **Compiles.** `tokio::pin!` pins the future to the stack and rebinds `fut` as `Pin<&mut ...>`. `let moved = fut` moves the **`Pin` wrapper** (a pointer), not the underlying future — the future stays pinned on the stack. This is just like `Box::pin`: moving the `Box` doesn't move the heap allocation. However, `fut` is consumed by the move, so you can't use `fut` afterwards — only `moved`:
+**Фрагмент B.** ✅ Компилируется. `tokio::pin!` закрепляет фьючер в стеке и связывает `fut` с `Pin<&mut ...>`. Выражение `let moved = fut` перемещает **обёртку `Pin`**, то есть указатель, а не сам фьючер. Фьючер остаётся закреплённым в стеке. Это как с `Box::pin`: перемещение `Box` не перемещает выделение в куче. При этом переменная `fut` израсходована. Дальше применяйте `moved`:
+
 ```rust
 let fut = async { 42 };
 tokio::pin!(fut);
-let moved = fut;        // Moves the Pin<&mut> wrapper — OK
-// fut.await;           // ❌ Error: fut was moved
-let result = moved.await; // ✅ Use moved instead
+let moved = fut;        // Перемещаем обёртку Pin<&mut>: допустимо
+// fut.await;           // ❌ Ошибка: fut уже перемещён
+let result = moved.await; // ✅ Применяйте moved
 ```
 
-**Snippet C**: ❌ **Does not compile.** `Pin::new()` requires `T: Unpin`. Async blocks generate `!Unpin` types. **Fix**: Use `Box::pin()` or `unsafe Pin::new_unchecked()`:
+**Фрагмент C.** ❌ Не компилируется. `Pin::new()` требует `T: Unpin`, а асинхронные блоки дают типы `!Unpin`. **Исправление:** примените `Box::pin()` или `unsafe Pin::new_unchecked()`.
+
 ```rust
 let fut = async { 42 };
-let pinned = Box::pin(fut); // Heap-pin — works with !Unpin
+let pinned = Box::pin(fut); // Закрепление в куче: работает с !Unpin
 ```
 
-**Key takeaway**: `Box::pin()` is the safe, easy way to pin `!Unpin` futures. `tokio::pin!()` pins on the stack — you can move the `Pin<&mut>` wrapper (it's just a pointer), but the underlying future stays put. `Pin::new()` only works with `Unpin` types.
+**Главное:** `Box::pin()` — безопасный и простой способ закрепить фьючеры `!Unpin`. `tokio::pin!()` закрепляет фьючер в стеке. Обёртку `Pin<&mut>` можно перемещать: это указатель. Сам фьючер остаётся на месте. `Pin::new()` работает только с типами `Unpin`.
 
 </details>
 </details>
 
-> **Key Takeaways — Pin and Unpin**
-> - `Pin<P>` is a wrapper that **prevents the pointee from being moved** — essential for self-referential state machines
-> - `Box::pin()` is the safe, easy default for pinning futures on the heap
-> - `tokio::pin!()` pins on the stack — you can move the `Pin<&mut>` wrapper, but the underlying future stays put
-> - `Unpin` is an auto-trait opt-out: types that implement `Unpin` can be moved even when pinned (most types are `Unpin`; async blocks are not)
+> **Главное — Pin и Unpin**
+> - `Pin<P>` — обёртка, которая **запрещает перемещение значения за указателем**. Она необходима для самоссылающихся автоматов
+> - `Box::pin()` — безопасный способ по умолчанию для закрепления в куче
+> - `tokio::pin!()` закрепляет в стеке. Обёртку `Pin<&mut>` перемещать можно, сам фьючер остаётся на месте
+> - `Unpin` снимает ограничение. Типы с `Unpin` можно перемещать, даже если они закреплены. Большинство типов реализуют `Unpin`, асинхронные блоки — нет
 
-> **See also:** [Ch 2 — The Future Trait](ch02-the-future-trait.md) for `Pin<&mut Self>` in poll, [Ch 5 — The State Machine Reveal](ch05-the-state-machine-reveal.md) for why async state machines are self-referential
+> **См. также:** [глава 2 — трейт Future](ch02-the-future-trait.md) объясняет `Pin<&mut Self>` в `poll()`. [Глава 5 — конечный автомат](ch05-the-state-machine-reveal.md) объясняет, почему асинхронные автоматы самоссылающиеся.
 
 ***
-
-

@@ -1,26 +1,26 @@
-## When and Why to Use Unsafe
+## Когда и зачем нужен unsafe
 
-> **What you'll learn:** What `unsafe` permits and why it exists, writing Python extensions with PyO3 (the killer feature for Python devs),
-> Rust's testing framework vs pytest, mocking with mockall, and benchmarking.
+> **Что вы изучите:** что разрешает `unsafe` и зачем он существует, расширения Python на PyO3 (сильное преимущество для разработчиков на Python),
+> среду тестирования Rust и pytest, подмену зависимостей через mockall и измерение быстродействия.
 >
-> **Difficulty:** 🔴 Advanced
+> **Сложность:** 🔴 продвинутый уровень
 
-`unsafe` in Rust is an escape hatch — it tells the compiler "I'm doing something
-you can't verify, but I promise it's correct." Python has no equivalent because
-Python never gives you direct memory access.
+`unsafe` в Rust — аварийный выход: он говорит компилятору «я делаю то, что ты проверить
+не можешь, но обещаю корректность». В Python аналога нет: Python не даёт прямого доступа
+к памяти.
 
 ```mermaid
 flowchart TB
-    subgraph Safe ["Safe Rust (99% of code)"]
-        S1["Your application logic"]
+    subgraph Safe ["Безопасный Rust, 99 % кода"]
+        S1["Логика приложения"]
         S2["pub fn safe_api(&self) -> Result"]
     end
-    subgraph Unsafe ["unsafe block (minimal, audited)"]
-        U1["Raw pointer dereference"]
-        U2["FFI call to C/Python"]
+    subgraph Unsafe ["Блок unsafe: минимальный, проверенный"]
+        U1["Разыменование сырого указателя"]
+        U2["Вызов FFI в C или Python"]
     end
-    subgraph External ["External (C / Python / OS)"]
-        E1["libc / PyO3 / system calls"]
+    subgraph External ["Внешний код: C, Python, ОС"]
+        E1["libc, PyO3, системные вызовы"]
     end
     S1 --> S2
     S2 --> U1
@@ -32,61 +32,61 @@ flowchart TB
     style External fill:#f8d7da,stroke:#dc3545
 ```
 
-> **The pattern**: Safe API wraps a small `unsafe` block. Callers never see `unsafe`. Python's `ctypes` has no such boundary — every FFI call is implicitly unsafe.
+> **Приём**: безопасный API оборачивает небольшой блок `unsafe`. Вызывающий код `unsafe` не видит. В `ctypes` из Python такой границы нет: каждый вызов FFI неявно небезопасен.
 >
-> 📌 **See also**: [Ch. 13 — Concurrency](ch13-concurrency.md) covers `Send`/`Sync` traits which are `unsafe` auto-traits that the compiler checks for thread safety.
+> 📌 **См. также**: [глава 13 — одновременность](ch13-concurrency.md) разбирает трейты `Send` и `Sync`: это небезопасные автоматические трейты, которые компилятор проверяет для потокобезопасности.
 
-### What unsafe Allows
+### Что разрешает unsafe
 ```rust
-// unsafe lets you do FIVE things that safe Rust forbids:
-// 1. Dereference raw pointers
-// 2. Call unsafe functions/methods
-// 3. Access mutable static variables
-// 4. Implement unsafe traits
-// 5. Access union fields
+// unsafe разрешает ПЯТЬ действий, запрещённых в безопасном Rust:
+// 1. Разыменовывать сырые указатели
+// 2. Вызывать небезопасные функции и методы
+// 3. Обращаться к изменяемым статическим переменным
+// 4. Реализовывать небезопасные трейты
+// 5. Обращаться к полям объединения
 
-// Example: calling a C function
+// Пример: вызов функции C
 extern "C" {
     fn abs(input: i32) -> i32;
 }
 
 fn main() {
-    // SAFETY: abs() is a well-defined C standard library function.
-    let result = unsafe { abs(-42) };  // Safe Rust can't verify C code
+    // БЕЗОПАСНОСТЬ: abs() — определённая функция стандартной библиотеки C.
+    let result = unsafe { abs(-42) };  // Безопасный Rust не может проверить код C
     println!("{result}");               // 42
 }
 ```
 
-### When to Use unsafe
+### Когда нужен unsafe
 ```rust
-// 1. FFI — calling C libraries (most common reason)
-// 2. Performance-critical inner loops (rare)
-// 3. Data structures the borrow checker can't express (rare)
+// 1. FFI: вызов библиотек C, самая частая причина.
+// 2. Критичные по быстродействию внутренние циклы, редко.
+// 3. Структуры данных, которые проверка заимствований не выражает, редко.
 
-// As a Python developer, you'll mostly encounter unsafe in:
-// - PyO3 internals (Python ↔ Rust bridge)
-// - C library bindings
-// - Low-level system calls
+// Как разработчик на Python, вы встретите unsafe в основном в:
+// - внутреннем коде PyO3, мосте между Python и Rust;
+// - привязках к библиотекам C;
+// - низкоуровневых системных вызовах.
 
-// Rule of thumb: if you're writing application code (not library code),
-// you should almost never need unsafe. If you think you do, ask in the
-// Rust community first — there's usually a safe alternative.
+// Правило: в прикладном коде, а не в библиотечном, unsafe почти никогда
+// не нужен. Если кажется, что нужен, сначала спросите сообщество Rust:
+// обычно есть безопасная альтернатива.
 ```
 
 ***
 
-## PyO3: Rust Extensions for Python
+## PyO3: расширения Rust для Python
 
-PyO3 is the bridge between Python and Rust. It lets you write Rust functions and
-classes that are callable from Python — perfect for replacing slow Python hotspots.
+PyO3 — мост между Python и Rust. Он позволяет писать функции и классы на Rust,
+вызываемые из Python. Это удобно для замены медленных участков Python.
 
-### Creating a Python Extension in Rust
+### Создание расширения Python на Rust
 ```bash
-# Setup
-pip install maturin    # Build tool for Rust Python extensions
-maturin init           # Creates project structure
+# Настройка
+pip install maturin    # Средство сборки расширений Rust для Python
+maturin init           # Создаёт структуру проекта
 
-# Project structure:
+# Структура проекта:
 # my_extension/
 # ├── Cargo.toml
 # ├── pyproject.toml
@@ -102,17 +102,17 @@ version = "0.1.0"
 edition = "2021"
 
 [lib]
-crate-type = ["cdylib"]    # Shared library for Python
+crate-type = ["cdylib"]    # Разделяемая библиотека для Python
 
 [dependencies]
 pyo3 = { version = "0.22", features = ["extension-module"] }
 ```
 
 ```rust
-// src/lib.rs — Rust functions callable from Python
+// src/lib.rs: функции Rust, вызываемые из Python
 use pyo3::prelude::*;
 
-/// A fast Fibonacci function written in Rust.
+/// Быстрая функция Фибоначчи на Rust.
 #[pyfunction]
 fn fibonacci(n: u64) -> u64 {
     let (mut a, mut b) = (0u64, 1u64);
@@ -124,7 +124,7 @@ fn fibonacci(n: u64) -> u64 {
     a
 }
 
-/// Find all prime numbers up to n (Sieve of Eratosthenes).
+/// Все простые числа до n: решето Эратосфена.
 #[pyfunction]
 fn primes_up_to(n: usize) -> Vec<usize> {
     let mut is_prime = vec![true; n + 1];
@@ -140,7 +140,7 @@ fn primes_up_to(n: usize) -> Vec<usize> {
     (2..=n).filter(|&i| is_prime[i]).collect()
 }
 
-/// A Rust class usable from Python.
+/// Класс Rust, применимый из Python.
 #[pyclass]
 struct Counter {
     value: i64,
@@ -166,7 +166,7 @@ impl Counter {
     }
 }
 
-/// The Python module definition.
+/// Определение модуля Python.
 #[pymodule]
 fn my_extension(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(fibonacci, m)?)?;
@@ -176,31 +176,31 @@ fn my_extension(m: &Bound<'_, PyModule>) -> PyResult<()> {
 }
 ```
 
-### Using from Python
+### Применение из Python
 ```bash
-# Build and install:
-maturin develop --release   # Builds and installs into current venv
+# Сборка и установка:
+maturin develop --release   # Собирает и устанавливает в текущую виртуальную среду
 ```
 
 ```python
-# Python — use the Rust extension like any Python module
+# Python: расширение применяют как обычный модуль Python
 import my_extension
 
-# Call Rust function
+# Вызов функции Rust
 result = my_extension.fibonacci(50)
-print(result)  # 12586269025 — computed in microseconds
+print(result)  # 12586269025: вычислено за микросекунды
 
-# Use Rust class
+# Класс Rust
 counter = my_extension.Counter(0)
 counter.increment()
 counter.increment()
 print(counter.get_value())  # 2
 print(counter)              # Counter(value=2)
 
-# Performance comparison:
+# Сравнение быстродействия:
 import time
 
-# Python version
+# Версия Python
 def py_primes(n):
     sieve = [True] * (n + 1)
     for i in range(2, int(n**0.5) + 1):
@@ -217,58 +217,59 @@ start = time.perf_counter()
 rs_result = my_extension.primes_up_to(10_000_000)
 rs_time = time.perf_counter() - start
 
-print(f"Python: {py_time:.3f}s")    # ~3.5s
-print(f"Rust:   {rs_time:.3f}s")    # ~0.05s — 70x faster!
+print(f"Python: {py_time:.3f}s")    # около 3,5 с
+print(f"Rust:   {rs_time:.3f}s")    # около 0,05 с: в 70 раз быстрее
 print(f"Same results: {py_result == rs_result}")  # True
 ```
 
-### PyO3 Quick Reference
+### Краткая справка по PyO3
 
-| Python Concept | PyO3 Attribute | Notes |
+| Понятие Python | Атрибут PyO3 | Примечание |
 |---------------|----------------|-------|
-| Function | `#[pyfunction]` | Exposed to Python |
-| Class | `#[pyclass]` | Python-visible class |
-| Method | `#[pymethods]` | Methods on a pyclass |
-| `__init__` | `#[new]` | Constructor |
-| `__repr__` | `fn __repr__()` | String representation |
-| `__str__` | `fn __str__()` | Display string |
-| `__len__` | `fn __len__()` | Length |
-| `__getitem__` | `fn __getitem__()` | Indexing |
-| Property | `#[getter]` / `#[setter]` | Attribute access |
-| Static method | `#[staticmethod]` | No self |
-| Class method | `#[classmethod]` | Takes cls |
+| Функция | `#[pyfunction]` | Доступна из Python |
+| Класс | `#[pyclass]` | Класс, видимый в Python |
+| Метод | `#[pymethods]` | Методы pyclass |
+| `__init__` | `#[new]` | Конструктор |
+| `__repr__` | `fn __repr__()` | Строковое представление |
+| `__str__` | `fn __str__()` | Строка для вывода |
+| `__len__` | `fn __len__()` | Длина |
+| `__getitem__` | `fn __getitem__()` | Доступ по индексу |
+| Свойство | `#[getter]`, `#[setter]` | Доступ к атрибуту |
+| Статический метод | `#[staticmethod]` | Без self |
+| Метод класса | `#[classmethod]` | Принимает cls |
 
-### FFI Safety Patterns
+### Приёмы безопасности FFI
 
-When exposing Rust to Python (via PyO3 or raw C FFI), these rules prevent the most common bugs:
+При передаче Rust в Python через PyO3 или чистый FFI эти правила предотвращают частые ошибки.
 
-1. **Never let a panic cross the FFI boundary** — a Rust panic unwinding into Python (or C) is **undefined behavior**. PyO3 handles this automatically for `#[pyfunction]`, but raw `extern "C"` functions need explicit protection:
-    ```rust
+1. **Не допускайте паники через границу FFI.** Паника Rust, разматывающаяся в Python или C, даёт **неопределённое поведение**. PyO3 обрабатывает это сам для `#[pyfunction]`, а функции `extern "C"` требуют явной защиты:
+
+    ````rust
     #[no_mangle]
     pub extern "C" fn raw_ffi_function() -> i32 {
         match std::panic::catch_unwind(|| {
-            // actual logic
+            // настоящая логика
             42
         }) {
             Ok(result) => result,
-            Err(_) => -1,  // Return error code instead of panicking into C/Python
+            Err(_) => -1,  // Возвращаем код ошибки вместо паники в C или Python
         }
     }
-    ```
+    ````
 
-2. **`#[repr(C)]` for shared structs** — if Python/C reads struct fields directly, you **must** use `#[repr(C)]` to guarantee C-compatible layout. If you're passing opaque pointers (which PyO3 does for `#[pyclass]`), it's not needed.
+2. **`#[repr(C)]` для общих структур.** Если Python или C читает поля структуры напрямую, нужен `#[repr(C)]`: он гарантирует раскладку, совместимую с C. При передаче непрозрачных указателей, как делает PyO3 для `#[pyclass]`, атрибут не нужен.
 
-3. **`extern "C"`** — required for raw FFI functions so the calling convention matches what C/Python expects. PyO3's `#[pyfunction]` handles this for you.
+3. **`extern "C"`.** Нужен функциям чистого FFI, чтобы соглашение о вызовах совпадало с ожиданиями C и Python. В PyO3 это делает `#[pyfunction]`.
 
-> **PyO3 advantage**: PyO3 wraps most of these safety concerns for you — panic catching, type conversion, GIL management. Prefer PyO3 over raw FFI unless you have a specific reason not to.
+> **Преимущество PyO3**: PyO3 закрывает большую часть этих задач: перехват паник, преобразование типов, управление GIL. Предпочитайте PyO3 чистому FFI, если нет особой причины.
 
 ***
 
 
-<!-- ch14a: Testing -->
-## Unit Tests vs pytest
+<!-- ch14a: тесты -->
+## Модульные тесты и pytest
 
-### Python Testing with pytest
+### Тестирование Python через pytest
 ```python
 # test_calculator.py
 import pytest
@@ -287,7 +288,7 @@ def test_divide_by_zero():
     with pytest.raises(ZeroDivisionError):
         divide(1, 0)
 
-# Parameterized tests
+# Параметризованные тесты
 @pytest.mark.parametrize("a,b,expected", [
     (1, 2, 3),
     (0, 0, 0),
@@ -297,7 +298,7 @@ def test_divide_by_zero():
 def test_add_parametrized(a, b, expected):
     assert add(a, b) == expected
 
-# Fixtures
+# Заготовки данных
 @pytest.fixture
 def sample_data():
     return [1, 2, 3, 4, 5]
@@ -307,17 +308,17 @@ def test_sum(sample_data):
 ```
 
 ```bash
-# Running tests
-pytest                      # Run all tests
-pytest test_calculator.py   # Run one file
-pytest -k "test_add"        # Run matching tests
-pytest -v                   # Verbose output
-pytest --tb=short           # Short tracebacks
+# Запуск тестов
+pytest                      # Все тесты
+pytest test_calculator.py   # Один файл
+pytest -k "test_add"        # Тесты по имени
+pytest -v                   # Подробный вывод
+pytest --tb=short           # Короткие трассировки
 ```
 
-### Rust Built-in Testing
+### Встроенное тестирование Rust
 ```rust
-// src/calculator.rs — tests live in the SAME file!
+// src/calculator.rs: тесты живут в ТОМ ЖЕ файле
 fn add(a: i32, b: i32) -> i32 {
     a + b
 }
@@ -330,10 +331,10 @@ fn divide(a: f64, b: f64) -> Result<f64, String> {
     }
 }
 
-// Tests go in a #[cfg(test)] module — only compiled during `cargo test`
+// Тесты в модуле #[cfg(test)]: компилируются только при cargo test
 #[cfg(test)]
 mod tests {
-    use super::*;  // Import everything from parent module
+    use super::*;  // Импорт всего из родительского модуля
 
     #[test]
     fn test_add() {
@@ -355,49 +356,49 @@ mod tests {
         assert!(divide(1.0, 0.0).is_err());
     }
 
-    // Test that something panics (like pytest.raises)
+    // Проверка паники, как pytest.raises
     #[test]
     #[should_panic(expected = "out of bounds")]
     fn test_out_of_bounds() {
         let v = vec![1, 2, 3];
-        let _ = v[99];  // Panics
+        let _ = v[99];  // Паника
     }
 }
 ```
 
 ```bash
-# Running tests
-cargo test                         # Run all tests
-cargo test test_add                # Run matching tests
-cargo test -- --nocapture          # Show println! output
-cargo test -p my_crate             # Test one crate in workspace
-cargo test -- --test-threads=1     # Sequential (for tests with side effects)
+# Запуск тестов
+cargo test                         # Все тесты
+cargo test test_add                # Тесты по имени
+cargo test -- --nocapture          # Показать вывод println!
+cargo test -p my_crate             # Один крейт рабочего пространства
+cargo test -- --test-threads=1     # Последовательно, для тестов с побочными эффектами
 ```
 
-### Testing Quick Reference
+### Краткая справка по тестированию
 
-| pytest | Rust | Notes |
+| pytest | Rust | Примечание |
 |--------|------|-------|
-| `assert x == y` | `assert_eq!(x, y)` | Equality |
-| `assert x != y` | `assert_ne!(x, y)` | Inequality |
-| `assert condition` | `assert!(condition)` | Boolean |
-| `assert condition, "msg"` | `assert!(condition, "msg")` | With message |
-| `pytest.raises(E)` | `#[should_panic]` | Expect panic |
-| `@pytest.fixture` | Setup in test or helper fn | No built-in fixtures |
-| `@pytest.mark.parametrize` | `rstest` crate | Parameterized tests |
-| `conftest.py` | `tests/common/mod.rs` | Shared test helpers |
-| `pytest.skip()` | `#[ignore]` | Skip a test |
-| `tmp_path` fixture | `tempfile` crate | Temporary directories |
+| `assert x == y` | `assert_eq!(x, y)` | Равенство |
+| `assert x != y` | `assert_ne!(x, y)` | Неравенство |
+| `assert condition` | `assert!(condition)` | Логическое условие |
+| `assert condition, "msg"` | `assert!(condition, "msg")` | С сообщением |
+| `pytest.raises(E)` | `#[should_panic]` | Ожидание паники |
+| `@pytest.fixture` | Подготовка в тесте или помощник | Встроенных заготовок нет |
+| `@pytest.mark.parametrize` | Крейт `rstest` | Параметризованные тесты |
+| `conftest.py` | `tests/common/mod.rs` | Общие помощники тестов |
+| `pytest.skip()` | `#[ignore]` | Пропуск теста |
+| Заготовка `tmp_path` | Крейт `tempfile` | Временные каталоги |
 
 ***
 
-## Parameterized Tests with rstest
+## Параметризованные тесты через rstest
 ```rust
 // Cargo.toml: rstest = "0.23"
 
 use rstest::rstest;
 
-// Like @pytest.mark.parametrize
+// Аналог @pytest.mark.parametrize
 #[rstest]
 #[case(1, 2, 3)]
 #[case(0, 0, 0)]
@@ -407,7 +408,7 @@ fn test_add(#[case] a: i32, #[case] b: i32, #[case] expected: i32) {
     assert_eq!(add(a, b), expected);
 }
 
-// Like @pytest.fixture
+// Аналог @pytest.fixture
 use rstest::fixture;
 
 #[fixture]
@@ -423,9 +424,9 @@ fn test_sum(sample_data: Vec<i32>) {
 
 ***
 
-## Mocking with mockall
+## Подмена зависимостей через mockall
 ```python
-# Python — mocking with unittest.mock
+# Python: подмена через unittest.mock
 from unittest.mock import Mock, patch
 
 def test_fetch_user():
@@ -438,12 +439,12 @@ def test_fetch_user():
 ```
 
 ```rust
-// Rust — mocking with mockall crate
+// Rust: подмена через крейт mockall
 // Cargo.toml: mockall = "0.13"
 
 use mockall::{automock, predicate::*};
 
-#[automock]                          // Generates MockDatabase automatically
+#[automock]                          // Создаёт MockDatabase автоматически
 trait Database {
     fn get_user(&self, id: i64) -> Option<User>;
 }
@@ -467,15 +468,15 @@ fn test_fetch_user() {
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Safe Wrapper Around Unsafe</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: безопасная обёртка над unsafe</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Write a safe function `split_at_mid` that takes a `&mut [i32]` and returns two mutable slices `(&mut [i32], &mut [i32])` split at the midpoint. Internally, use `unsafe` with raw pointers (simulating what `split_at_mut` does). Then wrap it in a safe API.
+**Задача:** напишите безопасную функцию `split_at_mid`. Она принимает `&mut [i32]` и возвращает два изменяемых среза `(&mut [i32], &mut [i32])`, разделённых посередине. Внутри примените `unsafe` с сырыми указателями, как это делает `split_at_mut`. Снаружи оставьте безопасный API.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 fn split_at_mid(slice: &mut [i32]) -> (&mut [i32], &mut [i32]) {
@@ -483,10 +484,10 @@ fn split_at_mid(slice: &mut [i32]) -> (&mut [i32], &mut [i32]) {
     let ptr = slice.as_mut_ptr();
     let len = slice.len();
 
-    assert!(mid <= len); // Safety check before unsafe
+    assert!(mid <= len); // Проверка перед unsafe
 
-    // SAFETY: mid <= len (asserted above), and ptr comes from a valid &mut slice,
-    // so both sub-slices are within bounds and non-overlapping.
+    // БЕЗОПАСНОСТЬ: mid <= len проверено выше, ptr получен из корректного
+    // &mut среза. Оба подсреза в границах и не перекрываются.
     unsafe {
         (
             std::slice::from_raw_parts_mut(ptr, mid),
@@ -505,11 +506,9 @@ fn main() {
 }
 ```
 
-**Key takeaway**: The `unsafe` block is small and guarded by the `assert!`. The public API is fully safe — callers never see `unsafe`. This is the Rust pattern: unsafe internals, safe interfaces. Python's `ctypes` gives you no such guarantees.
+**Главное**: блок `unsafe` небольшой и защищён проверкой `assert!`. Публичный API полностью безопасен: вызывающий код `unsafe` не видит. Это приём Rust: небезопасная внутренняя часть и безопасный интерфейс. `ctypes` в Python таких гарантий не даёт.
 
 </details>
 </details>
 
 ***
-
-

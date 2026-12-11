@@ -1,14 +1,14 @@
-# 2. The Future Trait 🟡
+# 2. Трейт Future 🟡
 
-> **What you'll learn:**
-> - The `Future` trait: `Output`, `poll()`, `Context`, `Waker`
-> - How a waker tells the executor "poll me again"
-> - The contract: never call `wake()` = your program silently hangs
-> - Implementing a real future by hand (`Delay`)
+> **Что вы изучите:**
+> - Трейт `Future`: `Output`, `poll()`, `Context`, `Waker`
+> - Как `Waker` сообщает исполнителю, что нужен новый опрос
+> - Контракт: без вызова `wake()` программа зависнет молча
+> - Как написать настоящий фьючер вручную (`Delay`)
 
-## Anatomy of a Future
+## Устройство фьючера
 
-Everything in async Rust ultimately implements this trait:
+В асинхронном Rust всё в итоге реализует этот трейт:
 
 ```rust
 pub trait Future {
@@ -18,76 +18,76 @@ pub trait Future {
 }
 
 pub enum Poll<T> {
-    Ready(T),   // The future has completed with value T
-    Pending,    // The future is not ready yet — call me back later
+    Ready(T),   // Фьючер завершился со значением T
+    Pending,    // Фьючер не готов. Опросите позже
 }
 ```
 
-That's it. A `Future` is anything that can be *polled* — asked "are you done yet?" — and responds with either "yes, here's the result" or "not yet, I'll wake you up when I'm ready."
+Это всё. Фьючер — любой объект, который можно *опросить* вопросом «ты готов?». Ответ — «да, вот результат» или «ещё нет, я разбужу тебя, когда буду готов».
 
 ### Output, poll(), Context, Waker
 
 ```mermaid
 sequenceDiagram
-    participant E as Executor
-    participant F as Future (Task)
-    participant OS as Operating System<br/>(e.g., epoll/kqueue)
-    participant R as Reactor (Runtime)
+    participant E as Исполнитель
+    participant F as Фьючер (задача)
+    participant OS as Операционная система<br/>(например, epoll/kqueue)
+    participant R as Реактор (среда исполнения)
 
-    E->>F: Calls poll(cx)
-    Note right of F: Future attempts operation
-    F->>OS: Syscall (e.g., read TCP socket)
-    OS-->>F: Returns Error: Not Ready
-    
-    F->>R: Registers: (Waker)
-    F-->>E: Returns Poll::Pending
-    Note left of E: Task is moved out<br/>of run queue
+    E->>F: Вызывает poll(cx)
+    Note right of F: Фьючер пробует выполнить операцию
+    F->>OS: Системный вызов (например, чтение сокета TCP)
+    OS-->>F: Возвращает ошибку: не готово
 
-    E->>E: (Executor runs other tasks OR sleeps)
-    R->>OS: epoll_wait() / Polls OS for events
+    F->>R: Регистрирует Waker
+    F-->>E: Возвращает Poll::Pending
+    Note left of E: Задача уходит<br/>из очереди выполнения
 
-    Note right of OS: (Sometime Later) New data arrives
-    OS-->>R: Wakes Reactor: data is NOW READY
-    
-    R->>R: Reactor finds Waker
-    R->>E: Calls Waker::wake()
-    Note right of E: Task is pushed back<br/>to Executor's run queue
+    E->>E: (Исполнитель берёт другие задачи или ждёт)
+    R->>OS: epoll_wait(): реактор ждёт событий ОС
 
-    E->>F: Calls poll(cx) again
-    Note right of F: Future attempts operation again
-    F->>OS: Syscall (e.g., read TCP socket)
-    OS-->>F: Success: Returns Data Buffer
-    F-->>E: Returns Poll::Ready(Data)
+    Note right of OS: (Позже) Приходят новые данные
+    OS-->>R: Будит реактор: данные готовы
+
+    R->>R: Реактор находит Waker
+    R->>E: Вызывает Waker::wake()
+    Note right of E: Задача возвращается<br/>в очередь исполнителя
+
+    E->>F: Снова вызывает poll(cx)
+    Note right of F: Фьючер повторяет операцию
+    F->>OS: Системный вызов (например, чтение сокета TCP)
+    OS-->>F: Успех: возвращает буфер данных
+    F-->>E: Возвращает Poll::Ready(Data)
 ```
 
-Let's break down each piece:
+Разберём каждый элемент:
 
 ```rust
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-// A future that returns 42 immediately
+// Фьючер, который сразу возвращает 42
 struct Ready42;
 
 impl Future for Ready42 {
-    type Output = i32; // What the future eventually produces
+    type Output = i32; // Что фьючер в итоге вернёт
 
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<i32> {
-        Poll::Ready(42) // Always ready — no waiting
+        Poll::Ready(42) // Всегда готов: ожидания нет
     }
 }
 ```
 
-**The components**:
-- **`Output`** — the type of value produced when the future completes
-- **`poll()`** — called by the executor to check progress; returns `Ready(value)` or `Pending`
-- **`Pin<&mut Self>`** — ensures the future won't be moved in memory (we'll cover why in Ch. 4)
-- **`Context`** — carries the `Waker` so the future can signal the executor when it's ready to make progress
+**Составные части**:
+- **`Output`** — тип значения, которое фьючер вернёт при завершении
+- **`poll()`** — исполнитель вызывает метод, чтобы проверить продвижение. Метод возвращает `Ready(value)` или `Pending`
+- **`Pin<&mut Self>`** — гарантирует, что фьючер не переместится в памяти. Причину разберём в главе 4
+- **`Context`** — хранит `Waker`. Через него фьючер сообщает исполнителю, что готов продвигаться
 
-### The Waker Contract
+### Контракт Waker
 
-The `Waker` is the callback mechanism. When a future returns `Pending`, it *must* arrange for `waker.wake()` to be called later — otherwise the executor will never poll it again and the program hangs.
+`Waker` — механизм обратного вызова. Когда фьючер возвращает `Pending`, он *обязан* обеспечить вызов `waker.wake()` позже. Иначе исполнитель больше не опросит фьючер, и программа зависнет.
 
 ```rust
 use std::task::{Context, Poll, Waker};
@@ -97,7 +97,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-/// A future that completes after a delay (toy implementation)
+/// Фьючер, который завершается через задержку. Учебная реализация.
 struct Delay {
     completed: Arc<Mutex<bool>>,
     waker_stored: Arc<Mutex<Option<Waker>>>,
@@ -120,15 +120,15 @@ impl Future for Delay {
     type Output = ();
 
     fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        // Check if already completed before storing waker
+        // Проверяем завершение до сохранения Waker
         if *self.completed.lock().unwrap() {
             return Poll::Ready(());
         }
 
-        // Store the waker - executor may pass a new one on each poll
+        // Сохраняем Waker: при каждом опросе исполнитель может передать новый
         *self.waker_stored.lock().unwrap() = Some(cx.waker().clone());
 
-        // Start the background timer on first poll
+        // Запускаем таймер в фоне при первом опросе
         if !self.started {
             self.started = true;
             let completed = Arc::clone(&self.completed);
@@ -139,38 +139,36 @@ impl Future for Delay {
                 thread::sleep(duration);
                 *completed.lock().unwrap() = true;
 
-                // CRITICAL: wake the executor so it polls us again
+                // ВАЖНО: будим исполнитель, чтобы он опросил фьючер снова
                 if let Some(w) = waker.lock().unwrap().take() {
-                    w.wake(); // "Hey executor, I'm ready — poll me again!"
+                    w.wake(); // Сообщаем исполнителю о готовности
                 }
             });
         }
 
-        // Double-check completion after storing waker (handles race condition)
+        // Повторно проверяем завершение после сохранения Waker: закрываем гонку
         if *self.completed.lock().unwrap() {
             return Poll::Ready(());
         }
 
-        Poll::Pending // Not done yet
+        Poll::Pending // Ещё не готово
     }
 }
 ```
 
-> **Key insight**: In C#, the TaskScheduler handles waking automatically.
-> In Rust, **you** (or the I/O library you use) are responsible for calling
-> `waker.wake()`. Forget it, and your program silently hangs.
+> **Главное:** в C# планировщик задач будит исполнитель сам. В Rust за вызов `waker.wake()` отвечаете вы или библиотека ввода-вывода. Без вызова программа зависнет молча.
 
-### Exercise: Implement a CountdownFuture
+### Упражнение: реализуйте CountdownFuture
 
 <details>
-<summary>🏋️ Exercise (click to expand)</summary>
+<summary>🏋️ Упражнение (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Implement a `CountdownFuture` that counts down from N to 0, printing the current count each time it's polled. When it reaches 0, it completes with `Ready("Liftoff!")`.
+**Задача:** реализуйте `CountdownFuture`. Он считает от N до 0 и печатает текущее значение при каждом опросе. На нуле он завершается со значением `Ready("Liftoff!")`.
 
-*Hint*: The future needs to store the current count and decrement it on each poll. Remember to always re-register the waker!
+*Подсказка:* фьючер хранит текущий счётчик и уменьшает его при каждом опросе. Не забывайте заново регистрировать `Waker`.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::future::Future;
@@ -197,26 +195,24 @@ impl Future for CountdownFuture {
         } else {
             println!("{}...", self.count);
             self.count -= 1;
-            cx.waker().wake_by_ref(); // Schedule re-poll immediately
+            cx.waker().wake_by_ref(); // Сразу планируем новый опрос
             Poll::Pending
         }
     }
 }
 ```
 
-**Key takeaway**: This future is polled once per count. Each time it returns `Pending`, it immediately wakes itself to be polled again. In production, you'd use a timer instead of busy-polling.
+**Главное:** этот фьючер опрашивают по одному разу на каждый шаг счёта. Каждый раз он возвращает `Pending` и сразу будит себя для нового опроса. В рабочем коде вместо активного опроса применяйте таймер.
 
 </details>
 </details>
 
-> **Key Takeaways — The Future Trait**
-> - `Future::poll()` returns `Poll::Ready(value)` or `Poll::Pending`
-> - A future must register a `Waker` before returning `Pending` — the executor uses it to know when to re-poll
-> - `Pin<&mut Self>` guarantees the future won't be moved in memory (needed for self-referential state machines — see Ch 4)
-> - Everything in async Rust — `async fn`, `.await`, combinators — is built on this one trait
+> **Главное — трейт Future**
+> - `Future::poll()` возвращает `Poll::Ready(value)` или `Poll::Pending`
+> - До возврата `Pending` фьючер обязан зарегистрировать `Waker`. Через него исполнитель узнаёт, когда опросить фьючер снова
+> - `Pin<&mut Self>` гарантирует, что фьючер не переместится в памяти. Это нужно для самоссылающихся автоматов, см. главу 4
+> - Весь асинхронный Rust — `async fn`, `.await`, комбинаторы — построен на этом трейте
 
-> **See also:** [Ch 3 — How Poll Works](ch03-how-poll-works.md) for the executor loop, [Ch 6 — Building Futures by Hand](ch06-building-futures-by-hand.md) for more complex implementations
+> **См. также:** [глава 3 — как работает опрос](ch03-how-poll-works.md) объясняет цикл исполнителя. [Глава 6 — фьючеры вручную](ch06-building-futures-by-hand.md) даёт более сложные реализации.
 
 ***
-
-

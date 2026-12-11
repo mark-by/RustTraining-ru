@@ -1,42 +1,42 @@
-# 9. Smart Pointers and Interior Mutability 🟡
+# 9. Умные указатели и внутренняя изменяемость 🟡
 
-> **What you'll learn:**
-> - Box, Rc, Arc for heap allocation and shared ownership
-> - Weak references for breaking Rc/Arc reference cycles
-> - Cell, RefCell, and Cow for interior mutability patterns
-> - Pin for self-referential types and ManuallyDrop for lifecycle control
+> **Что вы изучите:**
+> - Box, Rc, Arc для выделения в куче и общего владения
+> - Слабые ссылки для разрыва циклов Rc и Arc
+> - Cell, RefCell и Cow для внутренней изменяемости
+> - Pin для самоссылающихся типов и ManuallyDrop для управления временем жизни
 
-## Box, Rc, Arc — Heap Allocation and Sharing
+## Box, Rc, Arc: выделение в куче и общее владение
 
 ```rust
-// --- Box<T>: Single owner, heap allocation ---
-// Use when: recursive types, large values, trait objects
+// --- Box<T>: один владелец, выделение в куче ---
+// Когда применять: рекурсивные типы, большие значения, трейт-объекты
 let boxed: Box<i32> = Box::new(42);
-println!("{}", *boxed); // Deref to i32
+println!("{}", *boxed); // Разыменование до i32
 
-// Recursive type requires Box (otherwise infinite size):
+// Рекурсивный тип требует Box, иначе размер бесконечен:
 enum List<T> {
     Cons(T, Box<List<T>>),
     Nil,
 }
 
-// Trait object (dynamic dispatch):
+// Трейт-объект: динамическая диспетчеризация
 let writer: Box<dyn std::io::Write> = Box::new(std::io::stdout());
 
-// --- Rc<T>: Multiple owners, single-threaded ---
-// Use when: shared ownership within one thread (no Send/Sync)
+// --- Rc<T>: несколько владельцев, один поток ---
+// Когда применять: общее владение в одном потоке, без Send и Sync
 use std::rc::Rc;
 
 let a = Rc::new(vec![1, 2, 3]);
-let b = Rc::clone(&a); // Increments reference count (NOT deep clone)
+let b = Rc::clone(&a); // Увеличивает счётчик ссылок, глубокой копии НЕТ
 let c = Rc::clone(&a);
 println!("Ref count: {}", Rc::strong_count(&a)); // 3
 
-// All three point to the same Vec. When the last Rc is dropped,
-// the Vec is deallocated.
+// Все три указывают на один Vec. Когда уничтожат последний Rc,
+// Vec освободится.
 
-// --- Arc<T>: Multiple owners, thread-safe ---
-// Use when: shared ownership across threads
+// --- Arc<T>: несколько владельцев, потокобезопасно ---
+// Когда применять: общее владение между потоками
 use std::sync::Arc;
 
 let shared = Arc::new(String::from("shared data"));
@@ -47,10 +47,10 @@ let handles: Vec<_> = (0..5).map(|_| {
 for h in handles { h.join().unwrap(); }
 ```
 
-### Weak References — Breaking Reference Cycles
+### Слабые ссылки: разрыв циклов
 
-`Rc` and `Arc` use reference counting, which cannot free cycles (A → B → A).
-`Weak<T>` is a non-owning handle that does **not** increment the strong count:
+`Rc` и `Arc` применяют подсчёт ссылок, который не освобождает циклы (A → B → A).
+`Weak<T>` — дескриптор без владения: он **не** увеличивает число сильных ссылок:
 
 ```rust
 use std::rc::{Rc, Weak};
@@ -58,7 +58,7 @@ use std::cell::RefCell;
 
 struct Node {
     value: i32,
-    parent: RefCell<Weak<Node>>,   // does NOT keep parent alive
+    parent: RefCell<Weak<Node>>,   // НЕ держит родителя живым
     children: RefCell<Vec<Rc<Node>>>,
 }
 
@@ -70,26 +70,27 @@ let child = Rc::new(Node {
 });
 parent.children.borrow_mut().push(Rc::clone(&child));
 
-// Access parent from child — returns Option<Rc<Node>>:
+// Обращаемся к родителю из ребёнка: возвращается Option<Rc<Node>>
 if let Some(p) = child.parent.borrow().upgrade() {
     println!("Child's parent value: {}", p.value); // 0
 }
-// When `parent` is dropped, strong_count → 0, memory is freed.
-// `child.parent.upgrade()` would then return `None`.
+// Когда parent уничтожат, strong_count станет 0 и память освободится.
+// Тогда child.parent.upgrade() вернёт None.
 ```
 
-**Rule of thumb**: Use `Rc`/`Arc` for ownership edges, `Weak` for back-references
-and caches. For thread-safe code, use `Arc<T>` with `sync::Weak<T>`.
+**Правило**: `Rc` и `Arc` применяйте для рёбер владения, `Weak` — для обратных ссылок
+и кэшей. В потокобезопасном коде берите `Arc<T>` с `sync::Weak<T>`.
 
-### Cell and RefCell — Interior Mutability
+### Cell и RefCell: внутренняя изменяемость
 
-Sometimes you need to mutate data behind a shared (`&`) reference. Rust provides *interior mutability* with runtime borrow checking:
+Иногда нужно изменять данные через общую ссылку `&`. Rust даёт *внутреннюю изменяемость*
+с проверкой заимствований при работе:
 
 ```rust
 use std::cell::{Cell, RefCell};
 
-// --- Cell<T>: Copy-based interior mutability ---
-// Only for Copy types (or types you swap in/out)
+// --- Cell<T>: внутренняя изменяемость через копирование ---
+// Только для типов Copy или для значений, которые можно подменить целиком
 struct Counter {
     count: Cell<u32>,
 }
@@ -97,15 +98,15 @@ struct Counter {
 impl Counter {
     fn new() -> Self { Counter { count: Cell::new(0) } }
 
-    fn increment(&self) { // &self, not &mut self!
+    fn increment(&self) { // &self, а не &mut self
         self.count.set(self.count.get() + 1);
     }
 
     fn value(&self) -> u32 { self.count.get() }
 }
 
-// --- RefCell<T>: Runtime borrow checking ---
-// Panics if you violate borrow rules at runtime
+// --- RefCell<T>: проверка заимствований при работе ---
+// Возбуждает панику при нарушении правил заимствования во время работы
 struct Cache {
     data: RefCell<Vec<String>>,
 }
@@ -113,41 +114,42 @@ struct Cache {
 impl Cache {
     fn new() -> Self { Cache { data: RefCell::new(Vec::new()) } }
 
-    fn add(&self, item: String) { // &self — looks immutable from outside
-        self.data.borrow_mut().push(item); // Runtime-checked &mut
+    fn add(&self, item: String) { // &self: снаружи выглядит неизменяемым
+        self.data.borrow_mut().push(item); // &mut с проверкой при работе
     }
 
     fn get_all(&self) -> Vec<String> {
-        self.data.borrow().clone() // Runtime-checked &
+        self.data.borrow().clone() // & с проверкой при работе
     }
 
     fn bad_example(&self) {
         let _guard1 = self.data.borrow();
         // let _guard2 = self.data.borrow_mut();
-        // ❌ PANICS at runtime — can't have &mut while & exists
+        // ❌ ПАНИКА во время работы: нельзя &mut, пока жива &
     }
 }
 ```
 
-> **Cell vs RefCell**: `Cell` never panics (it copies/swaps values) but only
-> works with `Copy` types or via `swap()`/`replace()`. `RefCell` works with any
-> type but panics on double-mutable-borrow. Neither is `Sync` — for multithreaded
-> use, see `Mutex`/`RwLock`.
+> **Cell и RefCell**: `Cell` не возбуждает панику: он копирует или подменяет значения,
+> но работает только с типами `Copy` либо через `swap()` и `replace()`. `RefCell`
+> работает с любым типом, но возбуждает панику при двойном изменяемом заимствовании.
+> Ни тот, ни другой не реализует `Sync`: для потоков см. `Mutex` и `RwLock`.
 
-### Cow — Clone on Write
+### Cow: клонирование при записи
 
-`Cow` (Clone on Write) holds either a borrowed or owned value. It clones *only* when mutation is needed:
+`Cow` (Clone on Write) хранит либо заимствованное, либо собственное значение.
+Он клонирует данные *только* при необходимости изменения:
 
 ```rust
 use std::borrow::Cow;
 
-// Avoids allocating when no modification is needed:
+// Не выделяет память, когда изменение не нужно:
 fn normalize(input: &str) -> Cow<'_, str> {
     if input.contains('\t') {
-        // Only allocate if tabs need replacing
+        // Выделяем, только если нужно заменить табуляции
         Cow::Owned(input.replace('\t', "    "))
     } else {
-        // No allocation — just return a reference
+        // Без выделения: возвращаем ссылку
         Cow::Borrowed(input)
     }
 }
@@ -156,76 +158,76 @@ fn main() {
     let clean = "no tabs here";
     let dirty = "tabs\there";
 
-    let r1 = normalize(clean); // Cow::Borrowed — zero allocation
-    let r2 = normalize(dirty); // Cow::Owned — allocated new String
+    let r1 = normalize(clean); // Cow::Borrowed: выделения нет
+    let r2 = normalize(dirty); // Cow::Owned: выделена новая String
 
     println!("{r1}");
     println!("{r2}");
 }
 
-// Also useful for function parameters that MIGHT need ownership:
+// Полезно для параметров функций, которым владение МОЖЕТ понадобиться:
 fn process(data: Cow<'_, [u8]>) {
-    // Can read data without copying
+    // Читаем данные без копирования
     println!("Length: {}", data.len());
-    // If we need to mutate, Cow auto-clones:
-    let mut owned = data.into_owned(); // Clone only if Borrowed
+    // Если нужно изменить, Cow сам клонирует:
+    let mut owned = data.into_owned(); // Клонирует, только если было Borrowed
     owned.push(0xFF);
 }
 ```
 
-#### `Cow<'_, [u8]>` for Binary Data
+#### `Cow<'_, [u8]>` для двоичных данных
 
-`Cow` is especially useful for byte-oriented APIs where data may or may not
-need transformation (checksum insertion, padding, escaping). This avoids
-allocating a `Vec<u8>` on the common fast path:
+`Cow` особенно полезен в API для байт, где данные могут требовать преобразования:
+вставка контрольной суммы, дополнение, экранирование. Это убирает выделение `Vec<u8>`
+на частом быстром пути:
 
 ```rust
 use std::borrow::Cow;
 
-/// Pads a frame to a minimum length, borrowing when no padding is needed.
+/// Дополняет кадр до минимальной длины, заимствуя данные, когда дополнение не нужно.
 fn pad_frame(frame: &[u8], min_len: usize) -> Cow<'_, [u8]> {
     if frame.len() >= min_len {
-        Cow::Borrowed(frame)  // Already long enough — zero allocation
+        Cow::Borrowed(frame)  // Длина уже достаточна: выделения нет
     } else {
         let mut padded = frame.to_vec();
         padded.resize(min_len, 0x00);
-        Cow::Owned(padded)    // Allocate only when padding is required
+        Cow::Owned(padded)    // Выделяем, только когда дополнение нужно
     }
 }
 
-let short = pad_frame(&[0xDE, 0xAD], 8);    // Owned — padded to 8 bytes
-let long  = pad_frame(&[0; 64], 8);          // Borrowed — already ≥ 8
+let short = pad_frame(&[0xDE, 0xAD], 8);    // Owned: дополнено до 8 байт
+let long  = pad_frame(&[0; 64], 8);          // Borrowed: уже не меньше 8
 ```
 
-> **Tip**: Combine `Cow<[u8]>` with `bytes::Bytes` (Ch10) when you need
-> reference-counted sharing of potentially-transformed buffers.
+> **Совет**: сочетайте `Cow<[u8]>` с `bytes::Bytes` (глава 11), когда нужен общий доступ
+> с подсчётом ссылок к буферам, которые могут преобразовываться.
 
-### When to Use Which Pointer
+### Какой указатель выбрать
 
-| Pointer | Owner Count | Thread-Safe | Mutability | Use When |
+| Указатель | Владельцев | Потокобезопасность | Изменяемость | Когда применять |
 |---------|:-----------:|:-----------:|:----------:|----------|
-| `Box<T>` | 1 | ✅ (if T: Send) | Via `&mut` | Heap allocation, trait objects, recursive types |
-| `Rc<T>` | N | ❌ | None (wrap in Cell/RefCell) | Shared ownership, single thread, graphs/trees |
-| `Arc<T>` | N | ✅ | None (wrap in Mutex/RwLock) | Shared ownership across threads |
-| `Cell<T>` | — | ❌ | `.get()` / `.set()` | Interior mutability for Copy types |
-| `RefCell<T>` | — | ❌ | `.borrow()` / `.borrow_mut()` | Interior mutability for any type, single thread |
-| `Cow<'_, T>` | 0 or 1 | ✅ (if T: Send) | Clone on write | Avoid allocation when data is often unchanged |
+| `Box<T>` | 1 | ✅ если T реализует Send | Через `&mut` | Выделение в куче, трейт-объекты, рекурсивные типы |
+| `Rc<T>` | N | ❌ | Нет, оберните в Cell или RefCell | Общее владение в одном потоке, графы и деревья |
+| `Arc<T>` | N | ✅ | Нет, оберните в Mutex или RwLock | Общее владение между потоками |
+| `Cell<T>` | — | ❌ | `.get()` и `.set()` | Внутренняя изменяемость для типов Copy |
+| `RefCell<T>` | — | ❌ | `.borrow()` и `.borrow_mut()` | Внутренняя изменяемость любого типа в одном потоке |
+| `Cow<'_, T>` | 0 или 1 | ✅ если T реализует Send | Клонирование при записи | Когда данные часто не меняются |
 
-### Pin and Self-Referential Types
+### Pin и самоссылающиеся типы
 
-`Pin<P>` prevents a value from being moved in memory. This is essential for
-**self-referential types** — structs that contain a pointer to their own data —
-and for `Future`s, which may hold references across `.await` points.
+`Pin<P>` запрещает перемещение значения в памяти. Это важно для **самоссылающихся типов**
+(структур с указателем на собственные данные) и для `Future`, которые могут хранить
+ссылки через точки `.await`.
 
 ```rust
 use std::pin::Pin;
 use std::marker::PhantomPinned;
 
-// A self-referential struct (simplified):
+// Самоссылающаяся структура, упрощённо:
 struct SelfRef {
     data: String,
-    ptr: *const String, // Points to `data` above
-    _pin: PhantomPinned, // Opts out of Unpin — can't be moved
+    ptr: *const String, // Указывает на data выше
+    _pin: PhantomPinned, // Отключает Unpin: перемещать нельзя
 }
 
 impl SelfRef {
@@ -237,7 +239,7 @@ impl SelfRef {
         };
         let mut boxed = Box::pin(val);
 
-        // SAFETY: we don't move the data after setting the pointer
+        // БЕЗОПАСНОСТЬ: после установки указателя данные не перемещаются
         let self_ptr: *const String = &boxed.data;
         unsafe {
             let mut_ref = Pin::as_mut(&mut boxed);
@@ -251,109 +253,110 @@ impl SelfRef {
     }
 
     fn ptr_data(&self) -> &str {
-        // SAFETY: ptr was set to point to self.data while pinned
+        // БЕЗОПАСНОСТЬ: ptr установлен на self.data, пока значение закреплено
         unsafe { &*self.ptr }
     }
 }
 
 fn main() {
     let pinned = SelfRef::new("hello");
-    assert_eq!(pinned.data(), pinned.ptr_data()); // Both "hello"
-    // std::mem::swap would invalidate ptr — but Pin prevents it
+    assert_eq!(pinned.data(), pinned.ptr_data()); // Оба "hello"
+    // std::mem::swap сделал бы ptr недействительным, но Pin это запрещает
 }
 ```
 
-**Key concepts**:
+**Ключевые понятия**:
 
-| Concept | Meaning |
+| Понятие | Значение |
 |---------|--------|
-| `Unpin` (auto-trait) | "Moving this type is safe." Most types are `Unpin` by default. |
-| `!Unpin` / `PhantomPinned` | "I have internal pointers — don't move me." |
-| `Pin<&mut T>` | A mutable reference that guarantees `T` won't move |
-| `Pin<Box<T>>` | An owned, heap-pinned value |
+| `Unpin`, автоматический трейт | «Перемещать этот тип безопасно». Большинство типов реализуют `Unpin` по умолчанию |
+| `!Unpin` и `PhantomPinned` | «У меня внутренние указатели, не перемещайте» |
+| `Pin<&mut T>` | Изменяемая ссылка, гарантирующая, что `T` не переместится |
+| `Pin<Box<T>>` | Значение с владением, закреплённое в куче |
 
-**Why this matters for async**: Every `async fn` desugars to a `Future` that may
-hold references across `.await` points — making it self-referential. The async
-runtime uses `Pin<&mut Future>` to guarantee the future isn't moved once polled.
+**Почему это важно для асинхронности**: каждая `async fn` разворачивается в `Future`.
+Такой фьючер может хранить ссылки через точки `.await`, то есть становится самоссылающимся.
+Среда исполнения применяет `Pin<&mut Future>`, чтобы гарантировать, что после первого
+опроса фьючер не переместится.
 
 ```rust
-// When you write:
+// Когда вы пишете:
 async fn fetch(url: &str) -> String {
-    let response = http_get(url).await; // reference held across await
+    let response = http_get(url).await; // ссылка живёт через await
     response.text().await
 }
 
-// The compiler generates a state machine struct that is !Unpin,
-// and the runtime pins it before calling Future::poll().
+// Компилятор порождает структуру автомата с !Unpin,
+// а среда исполнения закрепляет её до вызова Future::poll().
 ```
 
-> **When to care about Pin**: (1) Implementing `Future` manually, (2) writing
-> async runtimes or combinators, (3) any struct with self-referential pointers.
-> For normal application code, `async/await` handles pinning transparently.
-> See the companion *Async Rust Training* for deeper coverage.
+> **Когда думать о Pin**: при ручной реализации `Future`, при написании асинхронных
+> сред и комбинаторов, в любой структуре с самоссылающимися указателями. В обычном
+> прикладном коде `async/await` скрывает закрепление. Подробнее см. книгу
+> «Асинхронный Rust».
 >
-> **Crate alternatives**: For self-referential structs without manual `Pin`,
-> consider [`ouroboros`](https://crates.io/crates/ouroboros) or
-> [`self_cell`](https://crates.io/crates/self_cell) — they generate safe
-> wrappers with correct pinning and drop semantics.
+> **Готовые крейты**: для самоссылающихся структур без ручного `Pin` рассмотрите
+> [`ouroboros`](https://crates.io/crates/ouroboros) или
+> [`self_cell`](https://crates.io/crates/self_cell). Они порождают безопасные обёртки
+> с верным закреплением и уничтожением.
 
-### Pin Projections — Structural Pinning
+### Проекции Pin — структурное закрепление
 
-When you have a `Pin<&mut MyStruct>`, you often need to access individual fields.
-**Pin projection** is the pattern for safely going from `Pin<&mut Struct>` to
-`Pin<&mut Field>` (for pinned fields) or `&mut Field` (for unpinned fields).
+Когда у вас есть `Pin<&mut MyStruct>`, часто нужен доступ к отдельным полям.
+Приём **проекция Pin** даёт безопасный переход от `Pin<&mut Struct>` к `Pin<&mut Field>`
+для закреплённых полей. Для незакреплённых полей она даёт `&mut Field`.
 
-#### The Problem: Field Access on Pinned Types
+#### Проблема: доступ к полям закреплённого типа
 
 ```rust
 use std::pin::Pin;
 use std::marker::PhantomPinned;
 
 struct MyFuture {
-    data: String,              // Regular field — safe to move
-    state: InternalState,      // Self-referential — must stay pinned
+    data: String,              // Обычное поле: перемещать безопасно
+    state: InternalState,      // Самоссылающееся: должно оставаться закреплённым
     _pin: PhantomPinned,
 }
 
 enum InternalState {
-    Waiting { ptr: *const String }, // Points to `data` — self-referential
+    Waiting { ptr: *const String }, // Указывает на data: самоссылка
     Done,
 }
 
-// Given `Pin<&mut MyFuture>`, how do you access `data` and `state`?
-// You CAN'T just do `pinned.data` — the compiler won't let you
-// get a &mut to a field of a pinned value without unsafe.
+// Дан Pin<&mut MyFuture>. Как получить доступ к data и state?
+// Просто написать pinned.data НЕЛЬЗЯ: компилятор не даст &mut
+// на поле закреплённого значения без unsafe.
 ```
 
-#### Manual Pin Projection (unsafe)
+#### Ручная проекция Pin (unsafe)
 
 ```rust
 impl MyFuture {
-    // Project to `data` — this field is structurally unpinned (safe to move)
+    // Проекция на data: поле структурно не закреплено, перемещать безопасно
     fn data(self: Pin<&mut Self>) -> &mut String {
-        // SAFETY: `data` is not structurally pinned. Moving `data` alone
-        // doesn't move the whole struct, so Pin's guarantee is preserved.
+        // БЕЗОПАСНОСТЬ: data структурно не закреплено. Перемещение одного
+        // data не перемещает всю структуру, гарантия Pin сохраняется.
         unsafe { &mut self.get_unchecked_mut().data }
     }
 
-    // Project to `state` — this field IS structurally pinned
+    // Проекция на state: поле структурно ЗАКРЕПЛЕНО
     fn state(self: Pin<&mut Self>) -> Pin<&mut InternalState> {
-        // SAFETY: `state` is structurally pinned — we maintain the
-        // pin invariant by returning Pin<&mut InternalState>.
+        // БЕЗОПАСНОСТЬ: state структурно закреплено. Инвариант Pin
+        // сохраняется, потому что возвращается Pin<&mut InternalState>.
         unsafe { Pin::new_unchecked(&mut self.get_unchecked_mut().state) }
     }
 }
 ```
 
-**Structural pinning rules** — a field is "structurally pinned" if:
-1. Moving/swapping that field alone could invalidate a self-reference
-2. The struct's `Drop` impl must not move the field
-3. The struct must be `!Unpin` (enforced by `PhantomPinned` or a `!Unpin` field)
+**Правила структурного закрепления**. Поле считается структурно закреплённым, если:
+1. Перемещение или подмена этого поля может нарушить самоссылку
+2. Реализация `Drop` структуры не перемещает это поле
+3. Структура имеет `!Unpin`: это обеспечивает `PhantomPinned` или поле с `!Unpin`
 
-#### `pin-project` — Safe Pin Projections (Zero Unsafe)
+#### `pin-project` — безопасные проекции без unsafe
 
-The `pin-project` crate generates provably correct projections at compile time,
-eliminating the need for manual `unsafe`:
+Крейт `pin-project` порождает доказуемо верные проекции при компиляции и убирает
+ручной `unsafe`:
 
 ```rust
 use pin_project::pin_project;
@@ -361,20 +364,20 @@ use std::pin::Pin;
 use std::future::Future;
 use std::task::{Context, Poll};
 
-#[pin_project]                   // <-- Generates projection methods
+#[pin_project]                   // <-- Порождает методы проекции
 struct TimedFuture<F: Future> {
-    #[pin]                       // <-- Structurally pinned (it's a Future)
+    #[pin]                       // <-- Структурно закреплено: это Future
     inner: F,
-    started_at: std::time::Instant, // NOT pinned — plain data
+    started_at: std::time::Instant, // НЕ закреплено: обычные данные
 }
 
 impl<F: Future> Future for TimedFuture<F> {
     type Output = (F::Output, std::time::Duration);
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let this = self.project();  // Safe! Generated by pin_project
-        //   this.inner   : Pin<&mut F>              — pinned field
-        //   this.started_at : &mut std::time::Instant — unpinned field
+        let this = self.project();  // Безопасно: метод порождён pin_project
+        //   this.inner      : Pin<&mut F>              — закреплённое поле
+        //   this.started_at : &mut std::time::Instant — незакреплённое поле
 
         match this.inner.poll(cx) {
             Poll::Ready(output) => {
@@ -387,20 +390,20 @@ impl<F: Future> Future for TimedFuture<F> {
 }
 ```
 
-#### `pin-project` vs Manual Projection
+#### `pin-project` и ручная проекция
 
-| Aspect | Manual (`unsafe`) | `pin-project` |
+| Свойство | Вручную (`unsafe`) | `pin-project` |
 |--------|-------------------|---------------|
-| Safety | You prove invariants | Compiler-verified |
-| Boilerplate | Low (but error-prone) | Zero — derive macro |
-| `Drop` interaction | Must not move pinned fields | Enforced: `#[pinned_drop]` |
-| Compile-time cost | None | Proc-macro expansion |
-| Use case | Primitives, `no_std` | Application / library code |
+| Безопасность | Инварианты доказывает автор | Проверяет компилятор |
+| Шаблонный код | Мало, но легко ошибиться | Нет: макрос derive |
+| Взаимодействие с `Drop` | Поля нельзя перемещать | Проверяется через `#[pinned_drop]` |
+| Стоимость компиляции | Нет | Разворачивание процедурного макроса |
+| Случай применения | Примитивы, `no_std` | Прикладной и библиотечный код |
 
-#### `#[pinned_drop]` — Drop for Pinned Types
+#### `#[pinned_drop]` — Drop для закреплённых типов
 
-When a type has `#[pin]` fields, `pin-project` requires `#[pinned_drop]`
-instead of a regular `Drop` impl to prevent accidentally moving pinned fields:
+Когда у типа есть поля `#[pin]`, `pin-project` требует `#[pinned_drop]` вместо
+обычной реализации `Drop`. Так исключается случайное перемещение закреплённых полей:
 
 ```rust
 use pin_project::{pin_project, pinned_drop};
@@ -410,51 +413,50 @@ use std::pin::Pin;
 struct Connection<F> {
     #[pin]
     future: F,
-    buffer: Vec<u8>,  // Not pinned — can be moved in drop
+    buffer: Vec<u8>,  // Не закреплено: в drop перемещать можно
 }
 
 #[pinned_drop]
 impl<F> PinnedDrop for Connection<F> {
     fn drop(self: Pin<&mut Self>) {
         let this = self.project();
-        // `this.future` is Pin<&mut F> — can't be moved, only dropped in place
-        // `this.buffer` is &mut Vec<u8> — can be drained, cleared, etc.
+        // this.future — Pin<&mut F>: перемещать нельзя, только уничтожить на месте
+        // this.buffer — &mut Vec<u8>: можно очистить и так далее
         this.buffer.clear();
         println!("Connection dropped, buffer cleared");
     }
 }
 ```
 
-#### When Pin Projections Matter in Practice
+#### Когда проекции Pin нужны на практике
 
-> **Note**: The diagram below uses Mermaid syntax. It renders on GitHub and in
-> tools that support Mermaid (mdBook with `mermaid` plugin, VS Code with
-> Mermaid extension). In plain Markdown viewers, you'll see the raw source.
+> **Примечание**: диаграмма ниже написана на Mermaid. Она отображается на GitHub
+> и в инструментах с поддержкой Mermaid: mdBook с расширением `mermaid`, VS Code
+> с расширением Mermaid. В обычных просмотрщиках виден исходный текст.
 
 ```mermaid
 graph TD
-    A["Do you implement Future manually?"] -->|Yes| B["Does the future hold references<br/>across .await points?"]
-    A -->|No| C["async/await handles Pin for you<br/>✅ No projections needed"]
-    B -->|Yes| D["Use #[pin_project] on your<br/>future struct"]
-    B -->|No| E["Your future is Unpin<br/>✅ No projections needed"]
-    D --> F["Mark futures/streams as #[pin]<br/>Leave data fields unpinned"]
-    
+    A["Реализуете Future вручную?"] -->|Да| B["Фьючер хранит ссылки<br/>через точки .await?"]
+    A -->|Нет| C["async/await сам управляет Pin<br/>✅ Проекции не нужны"]
+    B -->|Да| D["Примените #[pin_project]<br/>к структуре фьючера"]
+    B -->|Нет| E["Фьючер реализует Unpin<br/>✅ Проекции не нужны"]
+    D --> F["Помечайте фьючеры и потоки #[pin]<br/>Поля данных оставляйте без #[pin]"]
+
     style C fill:#91e5a3,color:#000
     style E fill:#91e5a3,color:#000
     style D fill:#ffa07a,color:#000
     style F fill:#ffa07a,color:#000
 ```
 
-> **Rule of thumb**: If you're wrapping another `Future` or `Stream`, use
-> `pin-project`. If you're writing application code with `async/await`, you'll
-> never need pin projections directly. See the companion
-> *Async Rust Training* for async combinator patterns that use pin projections.
+> **Правило**: если вы оборачиваете другой `Future` или `Stream`, применяйте `pin-project`.
+> В прикладном коде на `async/await` проекции Pin не нужны. Приёмы комбинаторов
+> с проекциями Pin разобраны в книге «Асинхронный Rust».
 
-### Drop Ordering and ManuallyDrop
+### Порядок уничтожения и ManuallyDrop
 
-Rust's drop order is deterministic but has rules worth knowing:
+Порядок уничтожения в Rust определён, но у него есть правила, которые стоит знать.
 
-#### Drop Order Rules
+#### Правила порядка уничтожения
 
 ```rust
 struct Label(&'static str);
@@ -464,51 +466,50 @@ impl Drop for Label {
 }
 
 fn main() {
-    let a = Label("first");   // Declared first
-    let b = Label("second");  // Declared second
-    let c = Label("third");   // Declared third
+    let a = Label("first");   // Объявлена первой
+    let b = Label("second");  // Объявлена второй
+    let c = Label("third");   // Объявлена третьей
 }
-// Output:
-//   Dropping third    ← locals drop in REVERSE declaration order
+// Вывод:
+//   Dropping third    ← локальные переменные уничтожаются в ОБРАТНОМ порядке объявления
 //   Dropping second
 //   Dropping first
 ```
 
-**The three rules**:
+**Три правила**:
 
-| What | Drop Order | Rationale |
+| Что | Порядок уничтожения | Причина |
 |------|-----------|----------|
-| **Local variables** | Reverse declaration order | Later variables might reference earlier ones |
-| **Struct fields** | Declaration order (top to bottom) | Matches construction order (stable since Rust 1.0, guaranteed by [RFC 1857](https://rust-lang.github.io/rfcs/1857-stabilize-drop-order.html)) |
-| **Tuple elements** | Declaration order (left to right) | `(a, b, c)` → drop `a`, then `b`, then `c` |
+| **Локальные переменные** | Обратный порядок объявления | Поздние переменные могут ссылаться на ранние |
+| **Поля структуры** | Порядок объявления, сверху вниз | Совпадает с порядком создания: стабильно с Rust 1.0, закреплено [RFC 1857](https://rust-lang.github.io/rfcs/1857-stabilize-drop-order.html) |
+| **Элементы кортежа** | Порядок объявления, слева направо | `(a, b, c)`: сначала `a`, затем `b`, затем `c` |
 
 ```rust
 struct Server {
-    listener: Label,  // Dropped 1st
-    handler: Label,   // Dropped 2nd
-    logger: Label,    // Dropped 3rd
+    listener: Label,  // Уничтожается первым
+    handler: Label,   // Уничтожается вторым
+    logger: Label,    // Уничтожается третьим
 }
-// Fields drop top-to-bottom (declaration order).
-// This matters when fields reference each other or hold resources.
+// Поля уничтожаются сверху вниз, в порядке объявления.
+// Это важно, когда поля ссылаются друг на друга или держат ресурсы.
 ```
 
-> **Practical impact**: If your struct has a `JoinHandle` and a `Sender`,
-> field order determines which drops first. If the thread reads from the
-> channel, drop the `Sender` first (close the channel) so the thread exits,
-> then join the handle. Put `Sender` above `JoinHandle` in the struct.
+> **Практическое следствие**: если в структуре есть `JoinHandle` и `Sender`,
+> порядок полей определяет, что уничтожится первым. Если поток читает из канала,
+> сначала уничтожьте `Sender`, чтобы закрыть канал и дать потоку выйти, затем
+> дождитесь дескриптора. Разместите `Sender` выше `JoinHandle`.
 
-#### `ManuallyDrop<T>` — Suppressing Automatic Drop
+#### `ManuallyDrop<T>` — отключение автоматического уничтожения
 
-`ManuallyDrop<T>` wraps a value and prevents its destructor from running
-automatically. You take responsibility for dropping it (or intentionally
-leaking it):
+`ManuallyDrop<T>` оборачивает значение и не даёт деструктору выполниться автоматически.
+Ответственность за уничтожение или намеренную утечку берёт на себя автор кода:
 
 ```rust
 use std::mem::ManuallyDrop;
 
-// Use case 1: Prevent double-free in unsafe code
+// Случай 1. Не допускаем двойного освобождения в unsafe-коде
 struct TwoPhaseBuffer {
-    // We need to drop the Vec ourselves to control timing
+    // Vec нужно уничтожить самим, чтобы управлять моментом
     data: ManuallyDrop<Vec<u8>>,
     committed: bool,
 }
@@ -536,84 +537,86 @@ impl Drop for TwoPhaseBuffer {
         if !self.committed {
             println!("Rolling back — dropping uncommitted data");
         }
-        // SAFETY: data is always valid here; we only drop it once.
+        // БЕЗОПАСНОСТЬ: data всегда корректно; уничтожаем ровно один раз.
         unsafe { ManuallyDrop::drop(&mut self.data); }
     }
 }
 ```
 
 ```rust
-// Use case 2: Intentional leak (e.g., global singletons)
+// Случай 2. Намеренная утечка: например, глобальные единственные экземпляры
 fn leaked_string() -> &'static str {
-    // Box::leak() is the idiomatic way to create a &'static reference:
+    // Box::leak() — идиоматичный способ создать ссылку &'static:
     let s = String::from("lives forever");
     Box::leak(s.into_boxed_str())
-    // ⚠️ This is a controlled memory leak. The String's heap allocation
-    // is never freed. Only use for long-lived singletons.
+    // ⚠️ Это управляемая утечка памяти. Выделение String в куче
+    // не освобождается никогда. Применяйте только для долгоживущих
+    // единственных экземпляров.
 }
 
-// ManuallyDrop alternative (requires unsafe):
-// ⚠️ Prefer Box::leak() above — this is shown only to illustrate
-// ManuallyDrop semantics (suppressing Drop while the heap data survives).
+// Вариант через ManuallyDrop, требует unsafe:
+// ⚠️ Предпочитайте Box::leak() выше. Этот код показывает только семантику
+// ManuallyDrop: отключение Drop при живых данных в куче.
 fn leaked_string_manual() -> &'static str {
     use std::mem::ManuallyDrop;
     let md = ManuallyDrop::new(String::from("lives forever"));
-    // SAFETY: ManuallyDrop prevents deallocation; the heap data lives
-    // forever, so a 'static reference is valid.
+    // БЕЗОПАСНОСТЬ: ManuallyDrop запрещает освобождение, данные в куче
+    // живут вечно, поэтому ссылка 'static корректна.
     unsafe { &*(md.as_str() as *const str) }
 }
 ```
 
 ```rust
-// Use case 3: Union fields (only one variant is valid at a time)
+// Случай 3. Поля объединения: в каждый момент активно только одно
 use std::mem::ManuallyDrop;
 
 union IntOrString {
     i: u64,
     s: ManuallyDrop<String>,
-    // String has a Drop impl, so it MUST be wrapped in ManuallyDrop
-    // inside a union — the compiler can't know which field is active.
+    // У String есть Drop, поэтому в объединении её ОБЯЗАТЕЛЬНО
+    // оборачивают в ManuallyDrop: компилятор не знает, какое поле активно.
 }
 
-// No automatic Drop — the code that constructs IntOrString must also
-// handle cleanup. If the String variant is active, call:
+// Автоматического Drop нет: код, создавший IntOrString, отвечает и за очистку.
+// Если активно поле String, вызовите:
 //   unsafe { ManuallyDrop::drop(&mut value.s); }
-// without a Drop impl, the union is simply leaked (no UB, just a leak).
+// без реализации Drop объединение просто утекает: неопределённого поведения нет,
+// только утечка.
 ```
 
-**ManuallyDrop vs `mem::forget`**:
+**ManuallyDrop и `mem::forget`**:
 
 | | `ManuallyDrop<T>` | `mem::forget(value)` |
 |---|---|---|
-| When | Wrap at construction | Consume later |
-| Access inner | `&*md` / `&mut *md` | Value is gone |
-| Drop later | `ManuallyDrop::drop(&mut md)` | Not possible |
-| Use case | Fine-grained lifecycle control | Fire-and-forget leak |
+| Когда | Оборачивают при создании | Расходуют позже |
+| Доступ к значению | `&*md` и `&mut *md` | Значения больше нет |
+| Уничтожение позже | `ManuallyDrop::drop(&mut md)` | Невозможно |
+| Случай применения | Точное управление временем жизни | Утечка без управления |
 
-> **Rule**: Use `ManuallyDrop` in unsafe abstractions where you need to control
-> *exactly* when a destructor runs. In safe application code, you almost never
-> need it — Rust's automatic drop ordering handles things correctly.
+> **Правило**: `ManuallyDrop` применяйте в небезопасных абстракциях, где нужно управлять
+> *точным* моментом вызова деструктора. В безопасном прикладном коде он почти не нужен:
+> автоматический порядок уничтожения работает верно.
 
-> **Key Takeaways — Smart Pointers**
-> - `Box` for single ownership on heap; `Rc`/`Arc` for shared ownership (single-/multi-threaded)
-> - `Cell`/`RefCell` provide interior mutability; `RefCell` panics on violations at runtime
-> - `Cow` avoids allocation on the common path; `Pin` prevents moves for self-referential types
-> - Drop order: fields drop in declaration order (RFC 1857); locals drop in reverse declaration order
+> **Главное — умные указатели**
+> - `Box` для единственного владельца в куче; `Rc` и `Arc` для общего владения в одном потоке и между потоками
+> - `Cell` и `RefCell` дают внутреннюю изменяемость; `RefCell` возбуждает панику при нарушении правил
+> - `Cow` избегает выделения на частом пути; `Pin` запрещает перемещение самоссылающихся типов
+> - Порядок уничтожения: поля уничтожаются в порядке объявления (RFC 1857), локальные переменные в обратном порядке
 
-> **See also:** [Ch 6 — Concurrency](ch06-concurrency-vs-parallelism-vs-threads.md) for Arc + Mutex patterns. [Ch 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) for PhantomData used with smart pointers.
+> **См. также:** [глава 6 — одновременность](ch06-concurrency-vs-parallelism-vs-threads.md) разбирает приёмы Arc и Mutex. [Глава 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) объясняет PhantomData рядом с умными указателями.
 
 ```mermaid
 graph TD
-    Box["Box&lt;T&gt;<br>Single owner, heap"] --> Heap["Heap allocation"]
-    Rc["Rc&lt;T&gt;<br>Shared, single-thread"] --> Heap
-    Arc["Arc&lt;T&gt;<br>Shared, multi-thread"] --> Heap
+    Box["Box&lt;T&gt;<br>Один владелец, куча"] --> Heap["Память в куче"]
+    Rc["Rc&lt;T&gt;<br>Общий, один поток"] --> Heap
+    Arc["Arc&lt;T&gt;<br>Общий, много потоков"] --> Heap
 
-    Rc --> Weak1["Weak&lt;T&gt;<br>Non-owning"]
-    Arc --> Weak2["Weak&lt;T&gt;<br>Non-owning"]
+    Rc --> Weak1["Weak&lt;T&gt;<br>Без владения"]
+    Arc --> Weak2["Weak&lt;T&gt;<br>Без владения"]
 
-    Cell["Cell&lt;T&gt;<br>Copy interior mut"] --> Stack["Stack / interior"]
-    RefCell["RefCell&lt;T&gt;<br>Runtime borrow check"] --> Stack
-    Cow["Cow&lt;T&gt;<br>Clone on write"] --> Stack
+    Cell["Cell&lt;T&gt;<br>Изменяемость для Copy"] --> Stack["Стек и внутренние данные"]
+    RefCell["RefCell&lt;T&gt;<br>Проверка при работе"] --> Stack
+    Cow["Cow&lt;T&gt;<br>Клонирование при записи"] --> Stack
 
     style Box fill:#d4efdf,stroke:#27ae60,color:#000
     style Rc fill:#e8f4f8,stroke:#2980b9,color:#000
@@ -629,12 +632,13 @@ graph TD
 
 ---
 
-### Exercise: Reference-Counted Graph ★★ (~30 min)
+### Упражнение: граф с подсчётом ссылок ★★ (около 30 минут)
 
-Build a directed graph using `Rc<RefCell<Node>>` where each node has a name and a list of children. Create a cycle (A → B → C → A) using `Weak` to break the back-edge. Verify no memory leak with `Rc::strong_count`.
+Постройте ориентированный граф на `Rc<RefCell<Node>>`. У каждого узла есть имя и список детей.
+Создайте цикл A → B → C → A, где `Weak` разрывает обратное ребро. Убедитесь, что утечки памяти нет, через `Rc::strong_count`.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::cell::RefCell;
@@ -667,27 +671,27 @@ fn main() {
     let b = Node::new("B");
     let c = Node::new("C");
 
-    // A → B → C, with C back-referencing A via Weak
+    // A → B → C, а C ссылается обратно на A через Weak
     a.borrow_mut().children.push(Rc::clone(&b));
     b.borrow_mut().children.push(Rc::clone(&c));
-    c.borrow_mut().back_ref = Some(Rc::downgrade(&a)); // Weak ref!
+    c.borrow_mut().back_ref = Some(Rc::downgrade(&a)); // Слабая ссылка
 
-    println!("A strong count: {}", Rc::strong_count(&a)); // 1 (only `a` binding)
-    println!("B strong count: {}", Rc::strong_count(&b)); // 2 (b + A's child)
-    println!("C strong count: {}", Rc::strong_count(&c)); // 2 (c + B's child)
+    println!("A strong count: {}", Rc::strong_count(&a)); // 1: только привязка a
+    println!("B strong count: {}", Rc::strong_count(&b)); // 2: b и ребёнок A
+    println!("C strong count: {}", Rc::strong_count(&c)); // 2: c и ребёнок B
 
-    // Upgrade the weak ref to prove it works:
+    // Поднимаем слабую ссылку, чтобы проверить работу:
     let c_ref = c.borrow();
     if let Some(back) = &c_ref.back_ref {
         if let Some(a_ref) = back.upgrade() {
             println!("C points back to: {}", a_ref.borrow().name);
         }
     }
-    // When a, b, c go out of scope, all Nodes drop (no cycle leak!)
+    // Когда a, b и c выйдут из области видимости, все Node уничтожатся:
+    // цикл не держит память.
 }
 ```
 
 </details>
 
 ***
-

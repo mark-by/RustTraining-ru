@@ -1,59 +1,61 @@
-# Capstone Project: Type-Safe Task Scheduler
+# Итоговый проект: типобезопасный планировщик задач
 
-This project integrates patterns from across the book into a single, production-style system. You'll build a **type-safe, concurrent task scheduler** that uses generics, traits, typestate, channels, error handling, and testing.
+Проект объединяет приёмы всей книги в одну систему рабочего качества. Вы построите
+**типобезопасный планировщик одновременных задач** на обобщениях, трейтах, типовом состоянии,
+каналах, обработке ошибок и тестах.
 
-**Estimated time**: 4–6 hours | **Difficulty**: ★★★
+**Расчётное время**: 4–6 часов | **Сложность**: ★★★
 
-> **What you'll practice:**
-> - Generics and trait bounds (Ch 1–2)
-> - Typestate pattern for task lifecycle (Ch 3)
-> - PhantomData for zero-cost state markers (Ch 4)
-> - Channels for worker communication (Ch 5)
-> - Concurrency with scoped threads (Ch 6)
-> - Error handling with `thiserror` (Ch 9)
-> - Testing with property-based tests (Ch 13)
-> - API design with `TryFrom` and validated types (Ch 14)
+> **Что вы отработаете:**
+> - Обобщения и границы трейтов (главы 1–2)
+> - Приём типового состояния для жизненного цикла задачи (глава 3)
+> - PhantomData для маркеров состояния без затрат (глава 4)
+> - Каналы для связи с работниками (глава 5)
+> - Одновременность через потоки с областью видимости (глава 6)
+> - Обработку ошибок через `thiserror` (глава 9)
+> - Тесты свойств (глава 13)
+> - Проектирование API через `TryFrom` и проверенные типы (глава 14)
 
-## The Problem
+## Задача
 
-Build a task scheduler where:
+Постройте планировщик задач со свойствами:
 
-1. **Tasks** have a typed lifecycle: `Pending → Running → Completed` (or `Failed`)
-2. **Workers** pull tasks from a channel, execute them, and report results
-3. The **scheduler** manages task submission, worker coordination, and result collection
-4. Invalid state transitions are **compile-time errors**
+1. **Задачи** имеют типизированный жизненный цикл: `Pending → Running → Completed` или `Failed`
+2. **Работники** берут задачи из канала, выполняют их и сообщают результат
+3. **Планировщик** управляет приёмом задач, координацией работников и сбором результатов
+4. Недопустимые переходы состояний дают **ошибку компиляции**
 
 ```mermaid
 stateDiagram-v2
     [*] --> Pending: scheduler.submit(task)
-    Pending --> Running: worker picks up task
-    Running --> Completed: task succeeds
-    Running --> Failed: task returns Err
+    Pending --> Running: работник берёт задачу
+    Running --> Completed: задача выполнена
+    Running --> Failed: задача вернула Err
     Completed --> [*]: scheduler.results()
     Failed --> [*]: scheduler.results()
 
-    Pending --> Pending: ❌ can't execute directly
-    Completed --> Running: ❌ can't re-run
+    Pending --> Pending: ❌ выполнить напрямую нельзя
+    Completed --> Running: ❌ повторно запустить нельзя
 ```
 
-## Step 1: Define the Task Types
+## Шаг 1: типы задачи
 
-Start with the typestate markers and a generic `Task`:
+Начните с маркеров типового состояния и обобщённой `Task`:
 
 ```rust
 use std::marker::PhantomData;
 
-// --- State markers (zero-sized) ---
+// --- Маркеры состояний нулевого размера ---
 struct Pending;
 struct Running;
 struct Completed;
 struct Failed;
 
-// --- Task ID (newtype for type safety) ---
+// --- Идентификатор задачи: newtype для типобезопасности ---
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct TaskId(u64);
 
-// --- The Task struct, parameterized by lifecycle state ---
+// --- Структура Task, параметризованная состоянием жизненного цикла ---
 struct Task<State, R> {
     id: TaskId,
     name: String,
@@ -62,15 +64,16 @@ struct Task<State, R> {
 }
 ```
 
-**Your job**: Implement state transitions so that:
-- `Task<Pending, R>` can transition to `Task<Running, R>` (via `start()`)
-- `Task<Running, R>` can transition to `Task<Completed, R>` or `Task<Failed, R>`
-- No other transitions compile
+**Ваша задача:** реализуйте переходы состояний так, чтобы:
+
+- `Task<Pending, R>` переходила в `Task<Running, R>` через `start()`
+- `Task<Running, R>` переходила в `Task<Completed, R>` или `Task<Failed, R>`
+- Другие переходы не компилировались
 
 <details>
-<summary>💡 Hint</summary>
+<summary>💡 Подсказка</summary>
 
-Each transition method should consume `self` and return the new state:
+Метод перехода должен забирать `self` и возвращать новое состояние:
 
 ```rust
 impl<R> Task<Pending, R> {
@@ -87,9 +90,9 @@ impl<R> Task<Pending, R> {
 
 </details>
 
-## Step 2: Define the Work Function
+## Шаг 2: функция работы
 
-Tasks need a function to execute. Use a boxed closure:
+Задаче нужна функция для выполнения. Примените упакованное замыкание:
 
 ```rust
 struct WorkItem<R: Send + 'static> {
@@ -99,12 +102,12 @@ struct WorkItem<R: Send + 'static> {
 }
 ```
 
-**Your job**: Implement `WorkItem::new()` that accepts a task name and closure.
-Add a `TaskId` generator (simple atomic counter or mutex-protected counter).
+**Ваша задача:** реализуйте `WorkItem::new()`, которая принимает имя задачи и замыкание.
+Добавьте генератор `TaskId`: простой атомарный счётчик или счётчик под мьютексом.
 
-## Step 3: Error Handling
+## Шаг 3: обработка ошибок
 
-Define the scheduler's error types using `thiserror`:
+Объявите типы ошибок планировщика через `thiserror`:
 
 ```rust,ignore
 use thiserror::Error;
@@ -125,9 +128,9 @@ pub enum SchedulerError {
 }
 ```
 
-## Step 4: The Scheduler
+## Шаг 4: планировщик
 
-Build the scheduler using channels (Ch 5) and scoped threads (Ch 6):
+Постройте планировщик на каналах (глава 5) и потоках с областью видимости (глава 6):
 
 ```rust
 use std::sync::mpsc;
@@ -145,13 +148,14 @@ struct TaskResult<R> {
 }
 ```
 
-**Your job**: Implement:
-- `Scheduler::new(num_workers: usize) -> Self` — creates channels and spawns workers
+**Ваша задача:** реализуйте:
+
+- `Scheduler::new(num_workers: usize) -> Self`: создаёт каналы и запускает работников
 - `Scheduler::submit(&self, item: WorkItem<R>) -> Result<TaskId, SchedulerError>`
-- `Scheduler::shutdown(self) -> Vec<TaskResult<R>>` — drops the sender, joins workers, collects results
+- `Scheduler::shutdown(self) -> Vec<TaskResult<R>>`: уничтожает отправителя, дожидается работников, собирает результаты
 
 <details>
-<summary>💡 Hint — Worker loop</summary>
+<summary>💡 Подсказка: цикл работника</summary>
 
 ```rust
 fn worker_loop<R: Send + 'static>(
@@ -173,7 +177,7 @@ fn worker_loop<R: Send + 'static>(
                     outcome,
                 });
             }
-            Err(_) => break, // Channel closed
+            Err(_) => break, // Канал закрыт
         }
     }
 }
@@ -181,14 +185,14 @@ fn worker_loop<R: Send + 'static>(
 
 </details>
 
-## Step 5: Integration Test
+## Шаг 5: интеграционные тесты
 
-Write tests that verify:
+Напишите тесты, которые проверяют:
 
-1. **Happy path**: Submit 10 tasks, shut down, verify all 10 results are `Ok`
-2. **Error handling**: Submit tasks that fail, verify `TaskResult.outcome` is `Err`
-3. **Empty scheduler**: Create and immediately shut down — no panics
-4. **Property test** (bonus): Use `proptest` to verify that for any N tasks (1..100), the scheduler always returns exactly N results
+1. **Удачный путь**: отправьте 10 задач, завершите работу, проверьте, что все 10 результатов `Ok`
+2. **Обработка ошибок**: отправьте задачи с отказом, проверьте, что `TaskResult.outcome` равно `Err`
+3. **Пустой планировщик**: создайте и сразу завершите: паник быть не должно
+4. **Тест свойств** дополнительно: примените `proptest` и проверьте, что для любого N задач (1..100) планировщик всегда возвращает ровно N результатов
 
 ```rust
 #[cfg(test)]
@@ -232,20 +236,20 @@ mod tests {
 }
 ```
 
-## Step 6: Put It All Together
+## Шаг 6: собираем вместе
 
-Here's the `main()` that demonstrates the full system:
+Вот `main()`, который показывает систему целиком:
 
 ```rust,ignore
 fn main() {
     let scheduler = Scheduler::<String>::new(4);
 
-    // Submit tasks with varying workloads
+    // Отправляем задачи с разной нагрузкой
     for i in 0..20 {
         let item = WorkItem::new(
             format!("compute-{i}"),
             move || {
-                // Simulate work
+                // Имитируем работу
                 std::thread::sleep(std::time::Duration::from_millis(10));
                 if i % 7 == 0 {
                     Err(format!("task {i} hit a simulated error"))
@@ -254,7 +258,8 @@ fn main() {
                 }
             },
         );
-        // NOTE: .unwrap() is used for brevity — handle SendError in production.
+        // Примечание: .unwrap() применён для краткости.
+        // В рабочем коде обрабатывайте SendError.
         scheduler.submit(item).unwrap();
     }
 
@@ -276,25 +281,25 @@ fn main() {
 }
 ```
 
-## Evaluation Criteria
+## Критерии оценки
 
-| Criterion | Target |
+| Критерий | Цель |
 |-----------|--------|
-| Type safety | Invalid state transitions don't compile |
-| Concurrency | Workers run in parallel, no data races |
-| Error handling | All failures captured in `TaskResult`, no panics |
-| Testing | At least 3 tests; bonus for proptest |
-| Code organization | Clean module structure, public API uses validated types |
-| Documentation | Key types have doc comments explaining invariants |
+| Типобезопасность | Недопустимые переходы состояний не компилируются |
+| Одновременность | Работники работают параллельно, гонок данных нет |
+| Обработка ошибок | Все отказы попадают в `TaskResult`, паник нет |
+| Тесты | Не менее 3 тестов; proptest дополнительно |
+| Организация кода | Чистая структура модулей, открытый API на проверенных типах |
+| Документация | У ключевых типов есть комментарии об инвариантах |
 
-## Extension Ideas
+## Идеи развития
 
-Once the basic scheduler works, try these enhancements:
+Когда базовый планировщик заработает, попробуйте улучшения.
 
-1. **Priority queue**: Add a `Priority` newtype (1–10) and process higher-priority tasks first
-2. **Retry policy**: Failed tasks retry up to N times before being marked permanently failed
-3. **Cancellation**: Add a `cancel(TaskId)` method that removes pending tasks
-4. **Async version**: Port to `tokio::spawn` with `tokio::sync::mpsc` channels (Ch 15)
-5. **Metrics**: Track per-worker task counts, average execution time, and failure rates
+1. **Очередь с приоритетом.** Добавьте newtype `Priority` (1–10) и обрабатывайте задачи с высоким приоритетом первыми.
+2. **Политика повторов.** Задачи с отказом повторяются до N раз, затем помечаются окончательно отказавшими.
+3. **Отмена.** Добавьте метод `cancel(TaskId)`, который убирает ожидающие задачи.
+4. **Асинхронный вариант.** Перенесите на `tokio::spawn` с каналами `tokio::sync::mpsc` (глава 15).
+5. **Метрики.** Считайте число задач на работника, среднее время выполнения и долю отказов.
 
 ***

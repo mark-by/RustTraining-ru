@@ -1,38 +1,38 @@
-# Capstone Project: Async Chat Server
+# Итоговый проект: асинхронный чат-сервер
 
-This project integrates patterns from across the book into a single, production-style application. You'll build a **multi-room async chat server** using tokio, channels, streams, graceful shutdown, and proper error handling.
+Проект объединяет приёмы из всей книги в одно приложение рабочего вида. Вы построите **асинхронный чат-сервер с комнатами** на tokio, каналах, потоках данных, корректном завершении и обработке ошибок.
 
-**Estimated time**: 4–6 hours | **Difficulty**: ★★★
+**Расчётное время**: 4–6 часов | **Сложность**: ★★★
 
-> **What you'll practice:**
-> - `tokio::spawn` and the `'static` requirement (Ch 8)
-> - Channels: `mpsc` for messages, `broadcast` for rooms, `watch` for shutdown (Ch 8)
-> - Streams: reading lines from TCP connections (Ch 11)
-> - Common pitfalls: cancellation safety, MutexGuard across `.await` (Ch 12)
-> - Production patterns: graceful shutdown, backpressure (Ch 13)
-> - Async traits for pluggable backends (Ch 10)
+> **Что вы отработаете:**
+> - `tokio::spawn` и требование `'static` (глава 8)
+> - Каналы: `mpsc` для сообщений, `broadcast` для комнат, `watch` для завершения (глава 8)
+> - Потоки данных: чтение строк из соединений TCP (глава 11)
+> - Типичные ошибки: безопасность отмены, `MutexGuard` через `.await` (глава 12)
+> - Промышленные приёмы: корректное завершение, обратное давление (глава 13)
+> - Асинхронные трейты для сменных хранилищ (глава 10)
 
-## The Problem
+## Задача
 
-Build a TCP chat server where:
+Постройте TCP-чат-сервер со свойствами:
 
-1. **Clients** connect via TCP and join named rooms
-2. **Messages** are broadcast to all clients in the same room
-3. **Commands**: `/join <room>`, `/nick <name>`, `/rooms`, `/quit`
-4. The server shuts down gracefully on Ctrl+C — finishing in-flight messages
+1. **Клиенты** подключаются по TCP и входят в именованные комнаты
+2. **Сообщения** получают все клиенты той же комнаты
+3. **Команды**: `/join <room>`, `/nick <name>`, `/rooms`, `/quit`
+4. Сервер корректно завершается по Ctrl+C и успевает обработать текущие сообщения
 
 ```mermaid
 graph LR
-    C1["Client 1<br/>(Alice)"] -->|TCP| SERVER["Chat Server"]
-    C2["Client 2<br/>(Bob)"] -->|TCP| SERVER
-    C3["Client 3<br/>(Carol)"] -->|TCP| SERVER
+    C1["Клиент 1<br/>(Alice)"] -->|TCP| SERVER["Чат-сервер"]
+    C2["Клиент 2<br/>(Bob)"] -->|TCP| SERVER
+    C3["Клиент 3<br/>(Carol)"] -->|TCP| SERVER
 
-    SERVER --> R1["#general<br/>broadcast channel"]
-    SERVER --> R2["#rust<br/>broadcast channel"]
+    SERVER --> R1["#general<br/>канал broadcast"]
+    SERVER --> R2["#rust<br/>канал broadcast"]
 
-    R1 -->|msg| C1
-    R1 -->|msg| C2
-    R2 -->|msg| C3
+    R1 -->|сообщение| C1
+    R1 -->|сообщение| C2
+    R2 -->|сообщение| C3
 
     CTRL["Ctrl+C"] -->|watch| SERVER
 
@@ -42,9 +42,9 @@ graph LR
     style CTRL fill:#fadbd8,stroke:#e74c3c,color:#000
 ```
 
-## Step 1: Basic TCP Accept Loop
+## Шаг 1: базовый цикл приёма TCP
 
-Start with a server that accepts connections and echoes lines back:
+Начните с сервера, который принимает соединения и возвращает строки обратно:
 
 ```rust
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -79,11 +79,11 @@ async fn main() -> anyhow::Result<()> {
 }
 ```
 
-**Your job**: Verify this compiles and works with `telnet localhost 8080`.
+**Ваша задача:** проверьте, что код компилируется и работает с `telnet localhost 8080`.
 
-## Step 2: Room State with Broadcast Channels
+## Шаг 2: состояние комнат на каналах broadcast
 
-Each room is a `broadcast::Sender`. All clients in a room subscribe to receive messages.
+Каждая комната — это `broadcast::Sender`. Все клиенты комнаты подписываются на сообщения.
 
 ```rust
 use std::collections::HashMap;
@@ -95,40 +95,42 @@ type RoomMap = Arc<RwLock<HashMap<String, broadcast::Sender<String>>>>;
 fn get_or_create_room(rooms: &mut HashMap<String, broadcast::Sender<String>>, name: &str) -> broadcast::Sender<String> {
     rooms.entry(name.to_string())
         .or_insert_with(|| {
-            let (tx, _) = broadcast::channel(100); // 100-message buffer
+            let (tx, _) = broadcast::channel(100); // Буфер на 100 сообщений
             tx
         })
         .clone()
 }
 ```
 
-**Your job**: Implement room state so that:
-- Clients start in `#general`
-- `/join <room>` switches rooms (unsubscribe from old, subscribe to new)
-- Messages are broadcast to all clients in the sender's current room
+**Ваша задача:** реализуйте состояние комнат. Условия:
+
+- Клиенты начинают в `#general`
+- `/join <room>` переключает комнату: отписка от старой, подписка на новую
+- Сообщения получают все клиенты текущей комнаты отправителя
 
 <details>
-<summary>💡 Hint — Client task structure</summary>
+<summary>💡 Подсказка: устройство задачи клиента</summary>
 
-Each client task needs two concurrent loops:
-1. **Read from TCP** → parse commands or broadcast to room
-2. **Read from broadcast receiver** → write to TCP
+Каждой задаче клиента нужны два одновременных цикла.
 
-Use `tokio::select!` to run both:
+1. **Чтение из TCP** → разбор команд или рассылка в комнату
+2. **Чтение из получателя broadcast** → запись в TCP
+
+Примените `tokio::select!` для обоих:
 
 ```rust
 loop {
     tokio::select! {
-        // Client sent us a line
+        // Клиент прислал строку
         result = reader.read_line(&mut line) => {
             match result {
                 Ok(0) | Err(_) => break,
                 Ok(_) => {
-                    // Parse command or broadcast message
+                    // Разбираем команду или рассылаем сообщение
                 }
             }
         }
-        // Room broadcast received
+        // Получена рассылка комнаты
         result = room_rx.recv() => {
             match result {
                 Ok(msg) => {
@@ -143,39 +145,40 @@ loop {
 
 </details>
 
-## Step 3: Commands
+## Шаг 3: команды
 
-Implement the command protocol:
+Реализуйте протокол команд.
 
-| Command | Action |
+| Команда | Действие |
 |---------|--------|
-| `/join <room>` | Leave current room, join new room, announce in both |
-| `/nick <name>` | Change display name |
-| `/rooms` | List all active rooms and member counts |
-| `/quit` | Disconnect gracefully |
-| Anything else | Broadcast as a chat message |
+| `/join <room>` | Выйти из текущей комнаты, войти в новую, объявить в обеих |
+| `/nick <name>` | Сменить отображаемое имя |
+| `/rooms` | Показать все активные комнаты и число участников |
+| `/quit` | Отключиться корректно |
+| Любая другая строка | Разослать как сообщение чата |
 
-**Your job**: Parse commands from the input line. For `/rooms`, you'll need to read from the `RoomMap` — use `RwLock::read()` to avoid blocking other clients.
+**Ваша задача:** разбирайте команды из входной строки. Для `/rooms` нужен доступ к `RoomMap`. Применяйте `RwLock::read()`, чтобы не блокировать других клиентов.
 
-## Step 4: Graceful Shutdown
+## Шаг 4: корректное завершение
 
-Add Ctrl+C handling so the server:
-1. Stops accepting new connections
-2. Sends "Server shutting down..." to all rooms
-3. Waits for in-flight messages to drain
-4. Exits cleanly
+Добавьте обработку Ctrl+C. Сервер должен выполнить четыре шага.
+
+1. Перестать принимать новые соединения
+2. Отправить во все комнаты сообщение «Server shutting down...»
+3. Дождаться обработки текущих сообщений
+4. Завершиться без ошибок
 
 ```rust
 use tokio::sync::watch;
 
 let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-// In the accept loop:
+// В цикле приёма:
 loop {
     tokio::select! {
         result = listener.accept() => {
             let (socket, addr) = result?;
-            // spawn client task with shutdown_rx.clone()
+            // запускаем задачу клиента с shutdown_rx.clone()
         }
         _ = tokio::signal::ctrl_c() => {
             println!("Shutdown signal received");
@@ -186,45 +189,45 @@ loop {
 }
 ```
 
-**Your job**: Add `shutdown_rx.changed()` to each client's `select!` loop so clients exit when shutdown is signaled.
+**Ваша задача:** добавьте `shutdown_rx.changed()` в цикл `select!` каждой задачи клиента. Тогда клиенты выйдут по сигналу завершения.
 
-## Step 5: Error Handling and Edge Cases
+## Шаг 5: обработка ошибок и крайние случаи
 
-Production-harden the server:
+Доведите сервер до рабочего состояния.
 
-1. **Lagging receivers**: `broadcast::recv()` returns `RecvError::Lagged(n)` if a slow client misses messages. Handle it gracefully (log + continue, don't crash).
-2. **Nickname validation**: Reject empty or too-long nicknames.
-3. **Backpressure**: The broadcast channel buffer is bounded (100). If a client can't keep up, they get the `Lagged` error.
-4. **Timeout**: Disconnect clients that are idle for >5 minutes.
+1. **Отстающие получатели.** `broadcast::recv()` возвращает `RecvError::Lagged(n)`, если медленный клиент пропустил сообщения. Обработайте ошибку: запишите в журнал и продолжите работу. Не допускайте паники.
+2. **Проверка псевдонима.** Отклоняйте пустые и слишком длинные псевдонимы.
+3. **Обратное давление.** Буфер канала broadcast ограничен (100). Если клиент не успевает, он получает ошибку `Lagged`.
+4. **Таймаут.** Отключайте клиентов, которые не проявляют активности дольше 5 минут.
 
 ```rust
 use tokio::time::{timeout, Duration};
 
-// Wrap the read in a timeout:
+// Ограничиваем чтение таймаутом:
 match timeout(Duration::from_secs(300), reader.read_line(&mut line)).await {
-    Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break, // EOF, error, or timeout
-    Ok(Ok(_)) => { /* process line */ }
+    Ok(Ok(0)) | Ok(Err(_)) | Err(_) => break, // Конец файла, ошибка или таймаут
+    Ok(Ok(_)) => { /* обрабатываем строку */ }
 }
 ```
 
-## Step 6: Integration Test
+## Шаг 6: интеграционный тест
 
-Write a test that starts the server, connects two clients, and verifies message delivery:
+Напишите тест. Он запускает сервер, подключает двух клиентов и проверяет доставку сообщения:
 
 ```rust
 #[tokio::test]
 async fn two_clients_can_chat() {
-    // Start server in background
-    let server = tokio::spawn(run_server("127.0.0.1:0")); // Port 0 = OS picks
+    // Запускаем сервер в фоне
+    let server = tokio::spawn(run_server("127.0.0.1:0")); // Порт 0: номер выбирает ОС
 
-    // Connect two clients
+    // Подключаем двух клиентов
     let mut client1 = TcpStream::connect(addr).await.unwrap();
     let mut client2 = TcpStream::connect(addr).await.unwrap();
 
-    // Client 1 sends a message
+    // Клиент 1 отправляет сообщение
     client1.write_all(b"Hello from client 1\n").await.unwrap();
 
-    // Client 2 should receive it
+    // Клиент 2 должен получить его
     let mut buf = vec![0u8; 1024];
     let n = client2.read(&mut buf).await.unwrap();
     let msg = String::from_utf8_lossy(&buf[..n]);
@@ -232,25 +235,25 @@ async fn two_clients_can_chat() {
 }
 ```
 
-## Evaluation Criteria
+## Критерии оценки
 
-| Criterion | Target |
+| Критерий | Цель |
 |-----------|--------|
-| Concurrency | Multiple clients in multiple rooms, no blocking |
-| Correctness | Messages only go to clients in the same room |
-| Graceful shutdown | Ctrl+C drains messages and exits cleanly |
-| Error handling | Lagged receivers, disconnections, timeouts handled |
-| Code organization | Clean separation: accept loop, client task, room state |
-| Testing | At least 2 integration tests |
+| Одновременность | Несколько клиентов в нескольких комнатах, без блокировок |
+| Корректность | Сообщения получают только клиенты той же комнаты |
+| Корректное завершение | По Ctrl+C сообщения обрабатываются, выход без ошибок |
+| Обработка ошибок | Отстающие получатели, отключения и таймауты обработаны |
+| Организация кода | Чистое разделение: цикл приёма, задача клиента, состояние комнат |
+| Тестирование | Не менее 2 интеграционных тестов |
 
-## Extension Ideas
+## Идеи развития
 
-Once the basic chat server works, try these enhancements:
+Когда базовый чат-сервер заработает, попробуйте улучшения.
 
-1. **Persistent history**: Store last N messages per room; replay to new joiners
-2. **WebSocket support**: Accept both TCP and WebSocket clients using `tokio-tungstenite`
-3. **Rate limiting**: Use `tokio::time::Interval` to limit messages per client per second
-4. **Metrics**: Track connected clients, messages/sec, room count via `prometheus` crate
-5. **TLS**: Add `tokio-rustls` for encrypted connections
+1. **История сообщений.** Храните последние N сообщений комнаты и отдавайте их новым участникам.
+2. **Поддержка WebSocket.** Принимайте клиентов TCP и WebSocket через `tokio-tungstenite`.
+3. **Ограничение частоты.** Применяйте `tokio::time::Interval`, чтобы ограничить число сообщений клиента в секунду.
+4. **Метрики.** Отслеживайте число клиентов, сообщений в секунду и комнат через крейт `prometheus`.
+5. **TLS.** Добавьте `tokio-rustls` для шифрованных соединений.
 
 ***

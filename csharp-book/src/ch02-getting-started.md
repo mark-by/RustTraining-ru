@@ -1,45 +1,45 @@
-## Installation and Setup
+## Установка и настройка
 
-> **What you'll learn:** How to install Rust and set up your IDE, the Cargo build system vs MSBuild/NuGet,
-> your first Rust program compared to C#, and how to read command-line input.
+> **Что вы изучите:** как установить Rust и настроить среду разработки, систему сборки Cargo в сравнении с MSBuild и NuGet,
+> первую программу на Rust в сравнении с C#, а также чтение ввода из командной строки.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 Начальный уровень
 
-### Installing Rust
+### Установка Rust
 ```bash
-# Install Rust (works on Windows, macOS, Linux)
+# Установка Rust: работает в Windows, macOS и Linux
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 
-# On Windows, you can also download from: https://rustup.rs/
+# В Windows можно также скачать установщик: https://rustup.rs/
 ```
 
-### Rust Tools vs C# Tools
-| C# Tool | Rust Equivalent | Purpose |
+### Инструменты Rust и инструменты C#
+| Инструмент C# | Аналог в Rust | Назначение |
 |---------|----------------|---------|
-| `dotnet new` | `cargo new` | Create new project |
-| `dotnet build` | `cargo build` | Compile project |
-| `dotnet run` | `cargo run` | Run project |
-| `dotnet test` | `cargo test` | Run tests |
-| NuGet | Crates.io | Package repository |
-| MSBuild | Cargo | Build system |
-| Visual Studio | VS Code + rust-analyzer | IDE |
+| `dotnet new` | `cargo new` | Создать проект |
+| `dotnet build` | `cargo build` | Собрать проект |
+| `dotnet run` | `cargo run` | Запустить проект |
+| `dotnet test` | `cargo test` | Запустить тесты |
+| NuGet | Crates.io | Хранилище пакетов |
+| MSBuild | Cargo | Система сборки |
+| Visual Studio | VS Code и rust-analyzer | Среда разработки |
 
-### IDE Setup
-1. **VS Code** (Recommended for beginners)
-   - Install "rust-analyzer" extension
-   - Install "CodeLLDB" for debugging
+### Настройка среды разработки
+1. **VS Code**, рекомендуется новичкам
+   - Установите расширение "rust-analyzer"
+   - Установите "CodeLLDB" для отладки
 
-2. **Visual Studio** (Windows)
-   - Install Rust support extension
+2. **Visual Studio** в Windows
+   - Установите расширение поддержки Rust
 
-3. **JetBrains RustRover** (Full IDE)
-   - Similar to Rider for C#
+3. **JetBrains RustRover**, полноценная среда разработки
+   - Похожа на Rider для C#
 
 ***
 
-## Your First Rust Program
+## Ваша первая программа на Rust
 
-### C# Hello World
+### Hello World на C#
 ```csharp
 // Program.cs
 using System;
@@ -56,7 +56,7 @@ namespace HelloWorld
 }
 ```
 
-### Rust Hello World
+### Hello World на Rust
 ```rust
 // main.rs
 fn main() {
@@ -64,34 +64,34 @@ fn main() {
 }
 ```
 
-### Key Differences for C# Developers
-1. **No classes required** - Functions can exist at the top level
-2. **No namespaces** - Uses module system instead
-3. **`println!` is a macro** - Notice the `!` 
-4. **Semicolons matter** - Omitting the trailing semicolon turns a statement into a return expression
-5. **No explicit return type** - `main` returns `()` (unit type)
+### Главные различия для разработчика на C#
+1. **Классы не нужны**: функции могут существовать на верхнем уровне
+2. **Пространств имён нет**: вместо них система модулей
+3. **`println!` это макрос**: обратите внимание на `!`
+4. **Точка с запятой важна**: без неё в конце оператор становится выражением возврата
+5. **Тип возврата не указан**: `main` возвращает `()` (единичный тип)
 
-### Creating Your First Project
+### Создание первого проекта
 ```bash
-# Create new project (like 'dotnet new console')
+# Создаём проект, как 'dotnet new console'
 cargo new hello_rust
 cd hello_rust
 
-# Project structure created:
+# Создана такая структура:
 # hello_rust/
-# ├── Cargo.toml      (like .csproj file)
+# ├── Cargo.toml      (как файл .csproj)
 # └── src/
-#     └── main.rs     (like Program.cs)
+#     └── main.rs     (как Program.cs)
 
-# Run the project (like 'dotnet run')
+# Запускаем проект, как 'dotnet run'
 cargo run
 ```
 
 ***
 
-## Cargo vs NuGet/MSBuild
+## Cargo в сравнении с NuGet и MSBuild
 
-### Project Configuration
+### Настройка проекта
 
 **C# (.csproj)**
 ```xml
@@ -114,36 +114,36 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-serde_json = "1.0"    # Like Newtonsoft.Json
-log = "0.4"           # Like Serilog
+serde_json = "1.0"    # Как Newtonsoft.Json
+log = "0.4"           # Как Serilog
 ```
 
-### Common Cargo Commands
+### Частые команды Cargo
 ```bash
-# Create new project
+# Создание проекта
 cargo new my_project
-cargo new my_project --lib  # Create library project
+cargo new my_project --lib  # Создание библиотечного проекта
 
-# Build and run
-cargo build          # Like 'dotnet build'
-cargo run            # Like 'dotnet run'
-cargo test           # Like 'dotnet test'
+# Сборка и запуск
+cargo build          # Как 'dotnet build'
+cargo run            # Как 'dotnet run'
+cargo test           # Как 'dotnet test'
 
-# Package management
-cargo add serde      # Add dependency (like 'dotnet add package')
-cargo update         # Update dependencies
+# Управление пакетами
+cargo add serde      # Добавить зависимость, как 'dotnet add package'
+cargo update         # Обновить зависимости
 
-# Release build
-cargo build --release  # Optimized build
-cargo run --release    # Run optimized version
+# Сборка выпуска
+cargo build --release  # Оптимизированная сборка
+cargo run --release    # Запуск оптимизированной версии
 
-# Documentation
-cargo doc --open     # Generate and open docs
+# Документация
+cargo doc --open     # Собрать и открыть документацию
 ```
 
-### Workspace vs Solution
+### Рабочее пространство и решение
 
-**C# Solution (.sln)**
+**Решение C# (.sln)**
 ```text
 MySolution/
 ├── MySolution.sln
@@ -155,7 +155,7 @@ MySolution/
     └── Tests.csproj
 ```
 
-**Rust Workspace (Cargo.toml)**
+**Рабочее пространство Rust (Cargo.toml)**
 ```toml
 [workspace]
 members = [
@@ -167,18 +167,19 @@ members = [
 
 ***
 
-## Reading Input and CLI Arguments
+## Чтение ввода и аргументов командной строки
 
-Every C# developer knows `Console.ReadLine()`. Here's how to handle user input, environment variables, and command-line arguments in Rust.
+Любой разработчик на C# знает `Console.ReadLine()`. Вот как работать с вводом
+пользователя, переменными среды и аргументами командной строки в Rust.
 
-### Console Input
+### Ввод с консоли
 ```csharp
-// C# — reading user input
+// C#: чтение ввода пользователя
 Console.Write("Enter your name: ");
-string? name = Console.ReadLine();  // Returns string? in .NET 6+
+string? name = Console.ReadLine();  // В .NET 6+ возвращает string?
 Console.WriteLine($"Hello, {name}!");
 
-// Parsing input
+// Разбор ввода
 Console.Write("Enter a number: ");
 if (int.TryParse(Console.ReadLine(), out int number))
 {
@@ -194,16 +195,16 @@ else
 use std::io::{self, Write};
 
 fn main() {
-    // Reading a line of input
+    // Чтение строки ввода
     print!("Enter your name: ");
-    io::stdout().flush().unwrap(); // flush because print! doesn't auto-flush
+    io::stdout().flush().unwrap(); // сбрасываем буфер: print! не делает этого сам
 
     let mut name = String::new();
     io::stdin().read_line(&mut name).expect("Failed to read line");
-    let name = name.trim(); // remove trailing newline
+    let name = name.trim(); // убираем перевод строки в конце
     println!("Hello, {name}!");
 
-    // Parsing input
+    // Разбор ввода
     print!("Enter a number: ");
     io::stdout().flush().unwrap();
 
@@ -216,9 +217,9 @@ fn main() {
 }
 ```
 
-### Command-Line Arguments
+### Аргументы командной строки
 ```csharp
-// C# — reading CLI args
+// C#: чтение аргументов командной строки
 static void Main(string[] args)
 {
     if (args.Length < 1)
@@ -236,11 +237,11 @@ use std::env;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
-    //  args[0] = program name (like C#'s Assembly name)
-    //  args[1..] = actual arguments
+    //  args[0] это имя программы, как имя сборки в C#
+    //  args[1..] это сами аргументы
 
     if args.len() < 2 {
-        eprintln!("Usage: {} <filename>", args[0]); // eprintln! → stderr
+        eprintln!("Usage: {} <filename>", args[0]); // eprintln! пишет в stderr
         std::process::exit(1);
     }
     let filename = &args[1];
@@ -248,7 +249,7 @@ fn main() {
 }
 ```
 
-### Environment Variables
+### Переменные среды
 ```csharp
 // C#
 string dbUrl = Environment.GetEnvironmentVariable("DATABASE_URL") ?? "localhost";
@@ -258,12 +259,13 @@ string dbUrl = Environment.GetEnvironmentVariable("DATABASE_URL") ?? "localhost"
 use std::env;
 
 let db_url = env::var("DATABASE_URL").unwrap_or_else(|_| "localhost".to_string());
-// env::var returns Result<String, VarError> — no nulls!
+// env::var возвращает Result<String, VarError>: null нет!
 ```
 
-### Production CLI Apps with `clap`
+### Утилиты командной строки на крейте `clap`
 
-For anything beyond trivial argument parsing, use the **`clap`** crate — it's the Rust equivalent of `System.CommandLine` or libraries like `CommandLineParser`.
+Для всего сложнее простого разбора аргументов берите крейт **`clap`**: это аналог
+`System.CommandLine` в Rust или библиотек вроде `CommandLineParser`.
 
 ```toml
 # Cargo.toml
@@ -274,29 +276,29 @@ clap = { version = "4", features = ["derive"] }
 ```rust
 use clap::Parser;
 
-/// A simple file processor — this doc comment becomes the help text
+/// Простой обработчик файлов: этот комментарий становится текстом справки
 #[derive(Parser, Debug)]
 #[command(name = "processor", version, about)]
 struct Args {
-    /// Input file to process
+    /// Входной файл для обработки
     #[arg(short, long)]
     input: String,
 
-    /// Output file (defaults to stdout)
+    /// Выходной файл, по умолчанию стандартный вывод
     #[arg(short, long)]
     output: Option<String>,
 
-    /// Enable verbose logging
+    /// Включить подробное журналирование
     #[arg(short, long, default_value_t = false)]
     verbose: bool,
 
-    /// Number of worker threads
+    /// Число рабочих потоков
     #[arg(short = 'j', long, default_value_t = 4)]
     threads: usize,
 }
 
 fn main() {
-    let args = Args::parse(); // auto-parses, validates, generates --help
+    let args = Args::parse(); // сам разбирает, проверяет и строит --help
 
     if args.verbose {
         println!("Input:   {}", args.input);
@@ -304,12 +306,12 @@ fn main() {
         println!("Threads: {}", args.threads);
     }
 
-    // Use args.input, args.output, etc.
+    // Используем args.input, args.output и прочие поля
 }
 ```
 
 ```bash
-# Auto-generated help:
+# Справка создаётся автоматически:
 $ processor --help
 A simple file processor
 
@@ -325,7 +327,7 @@ Options:
 ```
 
 ```csharp
-// C# equivalent with System.CommandLine (more boilerplate):
+// Аналог на C# с System.CommandLine, кода заметно больше:
 var inputOption = new Option<string>("--input", "Input file") { IsRequired = true };
 var verboseOption = new Option<bool>("--verbose", "Enable verbose logging");
 var rootCommand = new RootCommand("A simple file processor");
@@ -333,16 +335,15 @@ rootCommand.AddOption(inputOption);
 rootCommand.AddOption(verboseOption);
 rootCommand.SetHandler((input, verbose) => { /* ... */ }, inputOption, verboseOption);
 await rootCommand.InvokeAsync(args);
-// clap's derive macro approach is more concise and type-safe
+// Подход clap через макрос derive короче и типобезопаснее
 ```
 
-| C# | Rust | Notes |
+| C# | Rust | Замечания |
 |----|------|-------|
-| `Console.ReadLine()` | `io::stdin().read_line(&mut buf)` | Must provide buffer, returns `Result` |
-| `int.TryParse(s, out n)` | `s.parse::<i32>()` | Returns `Result<i32, ParseIntError>` |
-| `args[0]` | `env::args().nth(1)` | Rust args[0] = program name |
-| `Environment.GetEnvironmentVariable` | `env::var("KEY")` | Returns `Result`, not nullable |
-| `System.CommandLine` | `clap` | Derive-based, auto-generates help |
+| `Console.ReadLine()` | `io::stdin().read_line(&mut buf)` | Нужен буфер, возвращается `Result` |
+| `int.TryParse(s, out n)` | `s.parse::<i32>()` | Возвращается `Result<i32, ParseIntError>` |
+| `args[0]` | `env::args().nth(1)` | В Rust `args[0]` это имя программы |
+| `Environment.GetEnvironmentVariable` | `env::var("KEY")` | Возвращается `Result`, а не значение с null |
+| `System.CommandLine` | `clap` | Через derive, справка создаётся сама |
 
 ***
-

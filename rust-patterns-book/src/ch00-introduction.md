@@ -1,144 +1,144 @@
-# Rust Patterns & Engineering How-Tos
+# Паттерны Rust и инженерные приёмы
 
-## Speaker Intro
+## Об авторе
 
-- Principal Firmware Architect in Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) team
-- Industry veteran with expertise in security, systems programming (firmware, operating systems, hypervisors), CPU and platform architecture, and C++ systems
-- Started programming in Rust in 2017 (@AWS EC2), and have been in love with the language ever since
+- Ведущий архитектор встроенного программного обеспечения в команде Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering)
+- Опытный специалист в области безопасности, системного программирования (встроенное программное обеспечение, операционные системы, гипервизоры), архитектуры процессоров и платформ, систем на C++
+- Программирует на Rust с 2017 года (AWS EC2) и с тех пор любит этот язык
 
 ---
 
-A practical guide to intermediate-and-above Rust patterns that arise in real codebases. This is not a language tutorial — it assumes you can write basic Rust and want to level up. Each chapter isolates one concept, explains when and why to use it, and provides compilable examples with inline exercises.
+Практическое руководство по приёмам Rust среднего и высокого уровня, которые встречаются в настоящем коде. Это не учебник языка: предполагается, что вы умеете писать простой Rust и хотите расти. Каждая глава разбирает одно понятие, объясняет, когда и зачем его применять, и даёт компилируемые примеры с упражнениями.
 
-## Who This Is For
+## Кому подходит
 
-- Developers who have finished *The Rust Programming Language* but struggle with "how do I actually design this?"
-- C++/C# engineers translating production systems into Rust
-- Anyone who has hit a wall with generics, trait bounds, or lifetime errors and wants a systematic toolkit
+- Разработчикам, которые прочитали *The Rust Programming Language*, но не понимают, как проектировать код
+- Инженерам на C++ и C#, которые переносят рабочие системы на Rust
+- Всем, кто упёрся в обобщения, ограничения трейтов или ошибки времён жизни и хочет системный набор приёмов
 
-## Prerequisites
+## Требования
 
-Before starting, you should be comfortable with:
-- Ownership, borrowing, and lifetimes (basic level)
-- Enums, pattern matching, and `Option`/`Result`
-- Structs, methods, and basic traits (`Display`, `Debug`, `Clone`)
-- Cargo basics: `cargo build`, `cargo test`, `cargo run`
+До начала вы должны уверенно владеть темами:
 
-## How to Use This Book
+- Владение, заимствование и времена жизни: базовый уровень
+- Перечисления, сопоставление с образцом, `Option` и `Result`
+- Структуры, методы и основные трейты (`Display`, `Debug`, `Clone`)
+- Основы Cargo: `cargo build`, `cargo test`, `cargo run`
 
-### Difficulty Legend
+## Как читать книгу
 
-Each chapter is tagged with a difficulty level:
+### Обозначения сложности
 
-| Symbol | Level | Meaning |
+Каждая глава отмечена уровнем сложности:
+
+| Символ | Уровень | Значение |
 |--------|-------|---------|
-| 🟢 | Fundamentals | Core concepts every Rust developer needs |
-| 🟡 | Intermediate | Patterns used in production codebases |
-| 🔴 | Advanced | Deep language mechanics — revisit as needed |
+| 🟢 | Основы | Понятия, нужные каждому разработчику на Rust |
+| 🟡 | Средний | Приёмы из рабочего кода |
+| 🔴 | Продвинутый | Глубокие механизмы языка: возвращайтесь по мере необходимости |
 
-### Pacing Guide
+### План обучения
 
-| Chapters | Topic | Suggested Time | Checkpoint |
+| Главы | Тема | Время | Контрольная точка |
 |----------|-------|----------------|------------|
-| **Part I: Type-Level Patterns** | | | |
-| 1. Generics 🟢 | Monomorphization, const generics, `const fn` | 1–2 hours | Can explain when `dyn Trait` beats generics |
-| 2. Traits 🟡 | Associated types, GATs, blanket impls, vtables | 3–4 hours | Can design a trait with associated types |
-| 3. Newtype & Type-State 🟡 | Zero-cost safety, compile-time FSMs | 2–3 hours | Can build a type-state builder pattern |
-| 4. PhantomData 🔴 | Lifetime branding, variance, drop check | 2–3 hours | Can explain why `PhantomData<fn(T)>` differs from `PhantomData<T>` |
-| **Part II: Concurrency & Runtime** | | | |
-| 5. Channels 🟢 | `mpsc`, crossbeam, `select!`, actors | 1–2 hours | Can implement a channel-based worker pool |
-| 6. Concurrency 🟡 | Threads, rayon, Mutex, RwLock, atomics | 2–3 hours | Can pick the right sync primitive for a scenario |
-| 7. Closures 🟢 | `Fn`/`FnMut`/`FnOnce`, combinators | 1–2 hours | Can write a higher-order function that accepts closures |
-| 8. Functional vs. Imperative 🟡 | Combinators, iterator adapters, functional patterns | 2–3 hours | Can explain when functional style beats imperative |
-| 9. Smart Pointers 🟡 | Box, Rc, Arc, RefCell, Cow, Pin | 2–3 hours | Can explain when to use each smart pointer |
-| **Part III: Systems & Production** | | | |
-| 10. Error Handling 🟢 | thiserror, anyhow, `?` operator | 1–2 hours | Can design an error type hierarchy |
-| 11. Serialization 🟡 | serde, zero-copy, binary data | 2–3 hours | Can write a custom serde deserializer |
-| 12. Unsafe 🔴 | Superpowers, FFI, UB pitfalls, allocators | 2–3 hours | Can wrap unsafe code in a sound safe API |
-| 13. Macros 🟡 | `macro_rules!`, proc macros, `syn`/`quote` | 2–3 hours | Can write a declarative macro with `tt` munching |
-| 14. Testing 🟢 | Unit/integration/doc tests, proptest, criterion | 1–2 hours | Can set up property-based tests |
-| 15. API Design 🟡 | Module layout, ergonomic APIs, feature flags | 2–3 hours | Can apply the "parse, don't validate" pattern |
-| 16. Async 🔴 | Futures, Tokio, common pitfalls | 1–2 hours | Can identify async anti-patterns |
-| **Appendices** | | | |
-| Reference Card | Quick-look trait bounds, lifetimes, patterns | As needed | — |
-| Capstone Project | Type-safe task scheduler | 4–6 hours | Submit a working implementation |
+| **Часть I: приёмы уровня типов** | | | |
+| 1. Обобщения 🟢 | Мономорфизация, const-обобщения, `const fn` | 1–2 часа | Вы объясняете, когда `dyn Trait` лучше обобщений |
+| 2. Трейты 🟡 | Связанные типы, GAT, бланкетные реализации, vtables | 3–4 часа | Вы проектируете трейт со связанными типами |
+| 3. newtype и типовое состояние 🟡 | Безопасность без затрат, автоматы при компиляции | 2–3 часа | Вы строите построитель на типовом состоянии |
+| 4. PhantomData 🔴 | Маркировка времён жизни, вариативность, проверка при уничтожении | 2–3 часа | Вы объясняете, чем `PhantomData<fn(T)>` отличается от `PhantomData<T>` |
+| **Часть II: одновременность и среда исполнения** | | | |
+| 5. Каналы 🟢 | `mpsc`, crossbeam, `select!`, акторы | 1–2 часа | Вы реализуете пул работников на каналах |
+| 6. Одновременность 🟡 | Потоки, rayon, Mutex, RwLock, атомарные операции | 2–3 часа | Вы выбираете нужный примитив для задачи |
+| 7. Замыкания 🟢 | `Fn`, `FnMut`, `FnOnce`, комбинаторы | 1–2 часа | Вы пишете функцию высшего порядка с замыканием |
+| 8. Функциональный и императивный стиль 🟡 | Комбинаторы, адаптеры итераторов | 2–3 часа | Вы объясняете, когда функциональный стиль лучше |
+| 9. Умные указатели 🟡 | Box, Rc, Arc, RefCell, Cow, Pin | 2–3 часа | Вы объясняете, когда какой указатель применять |
+| **Часть III: системный код и промышленная эксплуатация** | | | |
+| 10. Обработка ошибок 🟢 | thiserror, anyhow, оператор `?` | 1–2 часа | Вы проектируете иерархию типов ошибок |
+| 11. Сериализация 🟡 | serde, данные без копирования, двоичные данные | 2–3 часа | Вы пишете свой десериализатор serde |
+| 12. Unsafe 🔴 | Супервозможности, FFI, ловушки неопределённого поведения, аллокаторы | 2–3 часа | Вы оборачиваете `unsafe` в корректный безопасный API |
+| 13. Макросы 🟡 | `macro_rules!`, процедурные макросы, `syn` и `quote` | 2–3 часа | Вы пишете декларативный макрос с разбором `tt` |
+| 14. Тестирование 🟢 | Модульные, интеграционные и doc-тесты, proptest, criterion | 1–2 часа | Вы настраиваете тесты свойств |
+| 15. Проектирование API 🟡 | Структура модулей, удобные API, флаги возможностей | 2–3 часа | Вы применяете приём «разбирай, не проверяй» |
+| 16. Async 🔴 | Фьючеры, Tokio, частые ошибки | 1–2 часа | Вы находите антипаттерны асинхронности |
+| **Приложения** | | | |
+| Справочная карточка | Границы трейтов, времена жизни, приёмы | По необходимости | — |
+| Итоговый проект | Типобезопасный планировщик задач | 4–6 часов | Сдаёте работающую реализацию |
 
-**Total estimated time**: 30–45 hours for thorough study with exercises.
+**Общее время**: 30–45 часов при полном изучении с упражнениями.
 
-### Working Through Exercises
+### Работа с упражнениями
 
-Every chapter ends with a hands-on exercise. For maximum learning:
+Каждая глава заканчивается упражнением. Для лучшего результата:
 
-1. **Try it yourself first** — spend at least 15 minutes before opening the solution
-2. **Type the code** — don't copy-paste; typing builds muscle memory
-3. **Modify the solution** — add a feature, change a constraint, break something on purpose
-4. **Check cross-references** — most exercises combine patterns from multiple chapters
+1. **Сначала попробуйте сами.** Потратьте не меньше 15 минут до раскрытия решения
+2. **Набирайте код руками**, не копируйте: так формируется навык
+3. **Измените решение:** добавьте возможность, поменяйте ограничение, намеренно сломайте
+4. **Проверьте ссылки:** большинство упражнений соединяет приёмы из нескольких глав
 
-The capstone project (Appendix) ties together patterns from across the book into a single, production-quality system.
+Итоговый проект в приложении связывает приёмы всей книги в одну систему рабочего качества.
 
-## Table of Contents
+## Содержание
 
-### Part I: Type-Level Patterns
+### Часть I: приёмы уровня типов
 
-**[1. Generics — The Full Picture](ch01-generics-the-full-picture.md)** 🟢
-Monomorphization, code bloat trade-offs, generics vs enums vs trait objects, const generics, `const fn`.
+**[1. Обобщения — полная картина](ch01-generics-the-full-picture.md)** 🟢
+Мономорфизация, компромиссы роста кода, обобщения, перечисления и трейт-объекты, const-обобщения, `const fn`.
 
-**[2. Traits In Depth](ch02-traits-in-depth.md)** 🟡
-Associated types, GATs, blanket impls, marker traits, vtables, HRTBs, extension traits, enum dispatch.
+**[2. Трейты подробно](ch02-traits-in-depth.md)** 🟡
+Связанные типы, GAT, бланкетные реализации, маркерные трейты, vtables, HRTB, расширяющие трейты, диспетчеризация через перечисление.
 
-**[3. The Newtype and Type-State Patterns](ch03-the-newtype-and-type-state-patterns.md)** 🟡
-Zero-cost type safety, compile-time state machines, builder patterns, config traits.
+**[3. Приёмы newtype и типового состояния](ch03-the-newtype-and-type-state-patterns.md)** 🟡
+Типобезопасность без затрат, автоматы состояний при компиляции, построители, конфигурационные трейты.
 
-**[4. PhantomData — Types That Carry No Data](ch04-phantomdata-types-that-carry-no-data.md)** 🔴
-Lifetime branding, unit-of-measure pattern, drop check, variance.
+**[4. PhantomData — типы без данных](ch04-phantomdata-types-that-carry-no-data.md)** 🔴
+Маркировка времён жизни, приём единиц измерения, проверка при уничтожении, вариативность.
 
-### Part II: Concurrency & Runtime
+### Часть II: одновременность и среда исполнения
 
-**[5. Channels and Message Passing](ch05-channels-and-message-passing.md)** 🟢
-`std::sync::mpsc`, crossbeam, `select!`, backpressure, actor pattern.
+**[5. Каналы и передача сообщений](ch05-channels-and-message-passing.md)** 🟢
+`std::sync::mpsc`, crossbeam, `select!`, обратное давление, приём акторов.
 
-**[6. Concurrency vs Parallelism vs Threads](ch06-concurrency-vs-parallelism-vs-threads.md)** 🟡
-OS threads, scoped threads, rayon, Mutex/RwLock/Atomics, Condvar, OnceLock, lock-free patterns.
+**[6. Одновременность, параллелизм и потоки](ch06-concurrency-vs-parallelism-vs-threads.md)** 🟡
+Потоки операционной системы, потоки с областью видимости, rayon, Mutex, RwLock и атомарные операции, Condvar, OnceLock, структуры без блокировок.
 
-**[7. Closures and Higher-Order Functions](ch07-closures-and-higher-order-functions.md)** 🟢
-`Fn`/`FnMut`/`FnOnce`, closures as parameters/return values, combinators, higher-order APIs.
+**[7. Замыкания и функции высшего порядка](ch07-closures-and-higher-order-functions.md)** 🟢
+`Fn`, `FnMut`, `FnOnce`, замыкания как параметры и возвращаемые значения, комбинаторы, API высшего порядка.
 
-**[8. Functional vs. Imperative: When Elegance Wins (and When It Doesn't)](ch08-functional-vs-imperative-when-elegance-wins.md)** 🟡
-Combinators, iterator adapters, functional patterns.
+**[8. Функциональный и императивный стиль: когда элегантность побеждает (а когда нет)](ch08-functional-vs-imperative-when-elegance-wins.md)** 🟡
+Комбинаторы, адаптеры итераторов, функциональные приёмы.
 
-**[9. Smart Pointers and Interior Mutability](ch09-smart-pointers-and-interior-mutability.md)** 🟡
-Box, Rc, Arc, Weak, Cell/RefCell, Cow, Pin, ManuallyDrop.
+**[9. Умные указатели и внутренняя изменяемость](ch09-smart-pointers-and-interior-mutability.md)** 🟡
+Box, Rc, Arc, Weak, Cell и RefCell, Cow, Pin, ManuallyDrop.
 
-### Part III: Systems & Production
+### Часть III: системный код и промышленная эксплуатация
 
-**[10. Error Handling Patterns](ch10-error-handling-patterns.md)** 🟢
-thiserror vs anyhow, `#[from]`, `.context()`, `?` operator, panics.
+**[10. Приёмы обработки ошибок](ch10-error-handling-patterns.md)** 🟢
+thiserror и anyhow, `#[from]`, `.context()`, оператор `?`, паники.
 
-**[11. Serialization, Zero-Copy, and Binary Data](ch11-serialization-zero-copy-and-binary-data.md)** 🟡
-serde fundamentals, enum representations, zero-copy deserialization, `repr(C)`, `bytes::Bytes`.
+**[11. Сериализация, данные без копирования, двоичные данные](ch11-serialization-zero-copy-and-binary-data.md)** 🟡
+Основы serde, представления перечислений, десериализация без копирования, `repr(C)`, `bytes::Bytes`.
 
-**[12. Unsafe Rust — Controlled Danger](ch12-unsafe-rust-controlled-danger.md)** 🔴
-Five superpowers, sound abstractions, FFI, UB pitfalls, arena/slab allocators.
+**[12. Небезопасный Rust — управляемый риск](ch12-unsafe-rust-controlled-danger.md)** 🔴
+Пять супервозможностей, корректные абстракции, FFI, ловушки неопределённого поведения, аренные и слэб-аллокаторы.
 
-**[13. Macros — Code That Writes Code](ch13-macros-code-that-writes-code.md)** 🟡
-`macro_rules!`, when (not) to use macros, proc macros, derive macros, `syn`/`quote`.
+**[13. Макросы — код, который пишет код](ch13-macros-code-that-writes-code.md)** 🟡
+`macro_rules!`, когда макросы нужны и когда нет, процедурные макросы, макросы derive, `syn` и `quote`.
 
-**[14. Testing and Benchmarking Patterns](ch14-testing-and-benchmarking-patterns.md)** 🟢
-Unit/integration/doc tests, proptest, criterion, mocking strategies.
+**[14. Приёмы тестирования и измерения](ch14-testing-and-benchmarking-patterns.md)** 🟢
+Модульные, интеграционные и doc-тесты, proptest, criterion, приёмы подмены.
 
-**[15. Crate Architecture and API Design](ch15-crate-architecture-and-api-design.md)** 🟡
-Module layout, API design checklist, ergonomic parameters, feature flags, workspaces.
+**[15. Архитектура крейта и проектирование API](ch15-crate-architecture-and-api-design.md)** 🟡
+Структура модулей, чек-лист проектирования API, удобные параметры, флаги возможностей, рабочие пространства.
 
-**[16. Async/Await Essentials](ch16-asyncawait-essentials.md)** 🔴
-Futures, Tokio quick-start, common pitfalls. (For deep async coverage, see our Async Rust Training.)
+**[16. Основы async/await](ch16-asyncawait-essentials.md)** 🔴
+Фьючеры, быстрый старт с Tokio, частые ошибки. Подробный разбор асинхронности см. в книге «Асинхронный Rust».
 
-### Appendices
+### Приложения
 
-**[Summary and Reference Card](ch18-summary-and-reference-card.md)**
-Pattern decision guide, trait bounds cheat sheet, lifetime elision rules, further reading.
+**[Главное и справочная карточка](ch18-summary-and-reference-card.md)**
+Путеводитель по приёмам, шпаргалка по границам трейтов, правила выведения времён жизни, что читать дальше.
 
-**[Capstone Project: Type-Safe Task Scheduler](ch19-capstone-project.md)**
-Integrate generics, traits, typestate, channels, error handling, and testing into a complete system.
+**[Итоговый проект: типобезопасный планировщик задач](ch19-capstone-project.md)**
+Обобщения, трейты, типовое состояние, каналы, обработка ошибок и тесты в одной полной системе.
 
 ***
-

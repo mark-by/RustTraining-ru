@@ -1,66 +1,66 @@
-# Capability Mixins — Compile-Time Hardware Contracts 🟡
+# Примеси возможностей: контракты оборудования при компиляции 🟡
 
-> **What you'll learn:** How ingredient traits (bus capabilities) combined with mixin traits and blanket impls eliminate diagnostic code duplication while guaranteeing every hardware dependency is satisfied at compile time.
+> **Что вы изучите:** как трейты-ингредиенты (возможности шин) вместе с трейтами-примесями и общими реализациями убирают дублирование диагностического кода и гарантируют выполнение всех зависимостей от оборудования при компиляции.
 >
-> **Cross-references:** [ch04](ch04-capability-tokens-zero-cost-proof-of-aut.md) (capability tokens), [ch09](ch09-phantom-types-for-resource-tracking.md) (phantom types), [ch10](ch10-putting-it-all-together-a-complete-diagn.md) (integration)
+> **Связанные главы:** [глава 4](ch04-capability-tokens-zero-cost-proof-of-aut.md) о токенах полномочий, [глава 9](ch09-phantom-types-for-resource-tracking.md) о фантомных типах, [глава 10](ch10-putting-it-all-together-a-complete-diagn.md) об интеграции
 
-## The Problem: Diagnostic Code Duplication
+## Проблема: дублирование диагностического кода
 
-Server platforms share diagnostic patterns across subsystems. Fan diagnostics,
-temperature monitoring, and power sequencing all follow similar workflows but
-operate on different hardware buses. Without abstraction, you get copy-paste:
+Серверные платформы повторяют диагностические приёмы в разных подсистемах.
+Диагностика вентиляторов, наблюдение за температурой и порядок включения питания
+идут похожими путями, но работают с разными шинами оборудования. Без абстракции
+получается копирование:
 
 ```c
-// C — duplicated logic across subsystems
+// C: логика размножается по подсистемам
 int run_fan_diag(spi_bus_t *spi, i2c_bus_t *i2c) {
-    // ... 50 lines of SPI sensor read ...
-    // ... 30 lines of I2C register check ...
-    // ... 20 lines of threshold comparison (same as CPU diag) ...
+    // ... 50 строк чтения датчика по SPI ...
+    // ... 30 строк проверки регистров по I2C ...
+    // ... 20 строк сравнения с порогами (как в диагностике процессора) ...
 }
 
 int run_cpu_temp_diag(i2c_bus_t *i2c, gpio_t *gpio) {
-    // ... 30 lines of I2C register check (same as fan diag) ...
-    // ... 15 lines of GPIO alert check ...
-    // ... 20 lines of threshold comparison (same as fan diag) ...
+    // ... 30 строк проверки регистров по I2C (как в диагностике вентиляторов) ...
+    // ... 15 строк проверки сигнала тревоги GPIO ...
+    // ... 20 строк сравнения с порогами (как в диагностике вентиляторов) ...
 }
 ```
 
-The threshold comparison logic is identical, but you can't extract it because the
-bus types differ. With capability mixins, each hardware bus is an **ingredient
-trait**, and diagnostic behaviors are automatically provided when the right
-ingredients are present.
+Логика сравнения с порогами одинакова, но вынести её нельзя: типы шин разные.
+С примесями возможностей каждая шина оборудования становится **трейтом-ингредиентом**,
+а диагностические поведения появляются автоматически, когда есть нужные ингредиенты.
 
-## Ingredient Traits (Hardware Capabilities)
+## Трейты-ингредиенты: возможности оборудования
 
-Each bus or peripheral is an associated type on a trait. A diagnostic controller
-declares which buses it has:
+Каждая шина или периферийное устройство — ассоциированный тип в трейте.
+Контроллер диагностики объявляет, какие шины у него есть:
 
 ```rust,ignore
-/// SPI bus capability.
+/// Возможность шины SPI.
 pub trait HasSpi {
     type Spi: SpiBus;
     fn spi(&self) -> &Self::Spi;
 }
 
-/// I2C bus capability.
+/// Возможность шины I2C.
 pub trait HasI2c {
     type I2c: I2cBus;
     fn i2c(&self) -> &Self::I2c;
 }
 
-/// GPIO pin access capability.
+/// Возможность работы с выводами GPIO.
 pub trait HasGpio {
     type Gpio: GpioController;
     fn gpio(&self) -> &Self::Gpio;
 }
 
-/// IPMI access capability.
+/// Возможность работы с IPMI.
 pub trait HasIpmi {
     type Ipmi: IpmiClient;
     fn ipmi(&self) -> &Self::Ipmi;
 }
 
-// Bus trait definitions:
+// Описания трейтов шин:
 pub trait SpiBus {
     fn transfer(&self, data: &[u8]) -> Vec<u8>;
 }
@@ -80,10 +80,9 @@ pub trait IpmiClient {
 }
 ```
 
-## Mixin Traits (Diagnostic Behaviors)
+## Трейты-примеси: диагностические поведения
 
-A mixin provides behavior **automatically** to any type that has the required
-capabilities:
+Примесь даёт поведение **автоматически** любому типу с нужными возможностями:
 
 ```rust,ignore
 # pub trait SpiBus { fn transfer(&self, data: &[u8]) -> Vec<u8>; }
@@ -98,22 +97,22 @@ capabilities:
 # pub trait HasGpio { type Gpio: GpioController; fn gpio(&self) -> &Self::Gpio; }
 # pub trait HasIpmi { type Ipmi: IpmiClient; fn ipmi(&self) -> &Self::Ipmi; }
 
-/// Fan diagnostic mixin — auto-implemented for anything with SPI + I2C.
+/// Примесь диагностики вентиляторов: реализуется сама для всех с SPI и I2C.
 pub trait FanDiagMixin: HasSpi + HasI2c {
     fn read_fan_speed(&self, fan_id: u8) -> u32 {
-        // Read tachometer via SPI
+        // Читаем тахометр по SPI
         let cmd = [0x80 | fan_id, 0x00];
         let response = self.spi().transfer(&cmd);
         u32::from_be_bytes([0, 0, response[0], response[1]])
     }
 
     fn set_fan_pwm(&self, fan_id: u8, duty_percent: u8) {
-        // Set PWM via I2C controller
+        // Задаём ШИМ через контроллер I2C
         self.i2c().write_register(0x2E, fan_id, duty_percent);
     }
 
     fn run_fan_diagnostic(&self) -> bool {
-        // Full diagnostic: read all fans, check thresholds
+        // Полная диагностика: читаем все вентиляторы, сверяем с порогами
         for fan_id in 0..6 {
             let speed = self.read_fan_speed(fan_id);
             if speed < 1000 || speed > 20000 {
@@ -125,14 +124,14 @@ pub trait FanDiagMixin: HasSpi + HasI2c {
     }
 }
 
-// Blanket implementation — ANY type with SPI + I2C gets FanDiagMixin for free
+// Общая реализация: любой тип с SPI и I2C получает FanDiagMixin бесплатно
 impl<T: HasSpi + HasI2c> FanDiagMixin for T {}
 
-/// Temperature monitoring mixin — requires I2C + GPIO.
+/// Примесь наблюдения за температурой: нужны I2C и GPIO.
 pub trait TempMonitorMixin: HasI2c + HasGpio {
     fn read_temperature(&self, sensor_addr: u8) -> f64 {
         let raw = self.i2c().read_register(sensor_addr, 0x00);
-        raw as f64 * 0.5  // 0.5°C per LSB
+        raw as f64 * 0.5  // 0,5 °C на единицу младшего разряда
     }
 
     fn check_thermal_alert(&self, alert_pin: u32) -> bool {
@@ -157,11 +156,11 @@ pub trait TempMonitorMixin: HasI2c + HasGpio {
 
 impl<T: HasI2c + HasGpio> TempMonitorMixin for T {}
 
-/// Power sequencing mixin — requires I2C + IPMI.
+/// Примесь порядка включения питания: нужны I2C и IPMI.
 pub trait PowerSeqMixin: HasI2c + HasIpmi {
     fn read_voltage_rail(&self, rail: u8) -> f64 {
         let raw = self.i2c().read_register(0x40, rail);
-        raw as f64 * 0.01  // 10mV per LSB
+        raw as f64 * 0.01  // 10 мВ на единицу младшего разряда
     }
 
     fn check_power_good(&self) -> bool {
@@ -173,10 +172,10 @@ pub trait PowerSeqMixin: HasI2c + HasIpmi {
 impl<T: HasI2c + HasIpmi> PowerSeqMixin for T {}
 ```
 
-## Concrete Controller — Mix and Match
+## Конкретный контроллер: набор возможностей
 
-A concrete diagnostic controller declares its capabilities, and **automatically
-inherits** all matching mixins:
+Конкретный контроллер диагностики объявляет свои возможности и **автоматически
+получает** все подходящие примеси:
 
 ```rust,ignore
 # pub trait SpiBus { fn transfer(&self, data: &[u8]) -> Vec<u8>; }
@@ -200,7 +199,7 @@ inherits** all matching mixins:
 # pub trait PowerSeqMixin: HasI2c + HasIpmi {}
 # impl<T: HasI2c + HasIpmi> PowerSeqMixin for T {}
 
-// Concrete bus implementations (stubs for illustration)
+// Конкретные реализации шин: заглушки для примера
 pub struct LinuxSpi { bus: u8 }
 impl SpiBus for LinuxSpi {
     fn transfer(&self, data: &[u8]) -> Vec<u8> { vec![0; data.len()] }
@@ -223,7 +222,7 @@ impl IpmiClient for IpmiToolClient {
     fn send_raw(&self, _netfn: u8, _cmd: u8, _data: &[u8]) -> Vec<u8> { vec![0x00] }
 }
 
-/// BaseBoardController has ALL buses → gets ALL mixins.
+/// BaseBoardController имеет все шины, поэтому получает все примеси.
 pub struct BaseBoardController {
     spi: LinuxSpi,
     i2c: LinuxI2c,
@@ -251,52 +250,48 @@ impl HasIpmi for BaseBoardController {
     fn ipmi(&self) -> &IpmiToolClient { &self.ipmi }
 }
 
-// BaseBoardController now automatically has:
-// - FanDiagMixin    (because it HasSpi + HasI2c)
-// - TempMonitorMixin (because it HasI2c + HasGpio)
-// - PowerSeqMixin   (because it HasI2c + HasIpmi)
-// No manual implementation needed — blanket impls do it all.
+// BaseBoardController теперь автоматически имеет:
+// - FanDiagMixin     (есть HasSpi + HasI2c)
+// - TempMonitorMixin (есть HasI2c + HasGpio)
+// - PowerSeqMixin    (есть HasI2c + HasIpmi)
+// Ручная реализация не нужна: всё делают общие реализации.
 ```
 
-## Correct-by-Construction Aspect
+## Свойство correct-by-construction
 
-The mixin pattern is correct-by-construction because:
+Приём примесей работает по принципу correct-by-construction:
 
-1. **You can't call `read_fan_speed()` without SPI** — the method only exists on
-   types that implement `HasSpi + HasI2c`
-2. **You can't forget a bus** — if you remove `HasSpi` from `BaseBoardController`,
-   `FanDiagMixin` methods disappear at compile time
-3. **Mock testing is automatic** — replace `LinuxSpi` with `MockSpi` and
-   all mixin logic works with the mock
-4. **New platforms just declare capabilities** — a GPU daughter card with only I2C
-   gets `TempMonitorMixin` (if it also has GPIO) but not `FanDiagMixin` (no SPI)
+1. **`read_fan_speed()` не вызвать без SPI**: метод есть только у типов, реализующих `HasSpi + HasI2c`
+2. **Шину нельзя забыть**: если убрать `HasSpi` из `BaseBoardController`, методы `FanDiagMixin` исчезнут при компиляции
+3. **Тестирование с подменой работает само**: замените `LinuxSpi` на `MockSpi`, и вся логика примесей заработает с подменой
+4. **Новая платформа только объявляет возможности**. Дочерняя плата GPU с одним I2C получает `TempMonitorMixin`, если есть ещё GPIO. `FanDiagMixin` она не получает, так как нет SPI
 
-### When to Use Capability Mixins
+### Когда нужны примеси возможностей
 
-| Scenario | Use mixins? |
+| Сценарий | Примеси? |
 |----------|:------:|
-| Cross-cutting diagnostic behaviors | ✅ Yes — prevent copy-paste |
-| Multi-bus hardware controllers | ✅ Yes — declare capabilities, get behaviors |
-| Platform-specific test harnesses | ✅ Yes — mock capabilities for testing |
-| Single-bus simple peripherals | ⚠️ Overhead may not be worth it |
-| Pure business logic (no hardware) | ❌ Simpler patterns suffice |
+| Сквозные диагностические поведения | ✅ Да: не дают копировать код |
+| Контроллеры с несколькими шинами | ✅ Да: объявите возможности, получите поведения |
+| Испытательные стенды для платформ | ✅ Да: подменяйте возможности в тестах |
+| Простые устройства с одной шиной | ⚠️ Накладные расходы могут не окупиться |
+| Чистая бизнес-логика без оборудования | ❌ Хватит более простых приёмов |
 
-## Mixin Trait Architecture
+## Архитектура трейтов-примесей
 
 ```mermaid
 flowchart TD
-    subgraph "Ingredient Traits"
+    subgraph "Трейты-ингредиенты"
         SPI["HasSpi"]
         I2C["HasI2c"]
         GPIO["HasGpio"]
     end
-    subgraph "Mixin Traits (blanket impls)"
+    subgraph "Трейты-примеси (общие реализации)"
         FAN["FanDiagMixin"]
         TEMP["TempMonitorMixin"]
     end
-    SPI & I2C -->|"requires both"| FAN
-    I2C & GPIO -->|"requires both"| TEMP
-    subgraph "Concrete Types"
+    SPI & I2C -->|"нужны оба"| FAN
+    I2C & GPIO -->|"нужны оба"| TEMP
+    subgraph "Конкретные типы"
         BBC["BaseBoardController"]
     end
     BBC -->|"impl HasSpi + HasI2c + HasGpio"| FAN & TEMP
@@ -308,16 +303,16 @@ flowchart TD
     style BBC fill:#fff3e0,color:#000
 ```
 
-## Exercise: Network Diagnostic Mixins
+## Упражнение: примеси сетевой диагностики
 
-Design a mixin system for network diagnostics:
-- Ingredient traits: `HasEthernet`, `HasIpmi`
-- Mixin: `LinkHealthMixin` (requires `HasEthernet`) with `check_link_status(&self)`
-- Mixin: `RemoteDiagMixin` (requires `HasEthernet + HasIpmi`) with `remote_health_check(&self)`
-- Concrete type: `NicController` that implements both ingredients.
+Спроектируйте систему примесей для сетевой диагностики:
+- Трейты-ингредиенты: `HasEthernet`, `HasIpmi`
+- Примесь `LinkHealthMixin` с `check_link_status(&self)`, требует `HasEthernet`
+- Примесь `RemoteDiagMixin` с `remote_health_check(&self)`, требует `HasEthernet + HasIpmi`
+- Конкретный тип `NicController`, реализующий оба ингредиента.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust,ignore
 pub trait HasEthernet {
@@ -353,18 +348,17 @@ impl HasEthernet for NicController {
 impl HasIpmi for NicController {
     fn ipmi_ping(&self) -> bool { true }
 }
-// NicController automatically gets both mixin methods
+// NicController автоматически получает оба метода примесей
 ```
 
 </details>
 
-## Key Takeaways
+## Главное
 
-1. **Ingredient traits declare hardware capabilities** — `HasSpi`, `HasI2c`, `HasGpio` are associated-type traits.
-2. **Mixin traits provide behaviour via blanket impls** — `impl<T: HasSpi + HasI2c> FanDiagMixin for T {}`.
-3. **Adding a new platform = listing its capabilities** — the compiler provides all matching mixin methods.
-4. **Removing a bus = compile errors everywhere it's used** — you can't forget to update downstream code.
-5. **Mock testing is free** — swap `LinuxSpi` for `MockSpi`; all mixin logic works unchanged.
+1. **Трейты-ингредиенты объявляют возможности оборудования**: `HasSpi`, `HasI2c`, `HasGpio` — трейты с ассоциированными типами.
+2. **Трейты-примеси дают поведение через общие реализации**: `impl<T: HasSpi + HasI2c> FanDiagMixin for T {}`.
+3. **Новая платформа — это список её возможностей**: компилятор сам даёт все подходящие методы примесей.
+4. **Убрали шину — получили ошибки везде, где она нужна**: забыть обновить зависимый код нельзя.
+5. **Подмена в тестах бесплатна**: замените `LinuxSpi` на `MockSpi`, и логика примесей не изменится.
 
 ---
-

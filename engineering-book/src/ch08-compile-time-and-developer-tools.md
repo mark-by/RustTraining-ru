@@ -1,97 +1,95 @@
-# Compile-Time and Developer Tools 🟡
+# Время компиляции и инструменты разработчика 🟡
 
-> **What you'll learn:**
-> - Compilation caching with `sccache` for local and CI builds
-> - Faster linking with `mold` (3-10× faster than the default linker)
-> - `cargo-nextest`: a faster, more informative test runner
-> - Developer visibility tools: `cargo-expand`, `cargo-geiger`, `cargo-watch`
-> - Workspace lints, MSRV policy, and documentation-as-CI
+> **Что вы изучите:**
+> - Кэширование компиляции через `sccache` на локальной машине и в CI
+> - Ускорение линковки через `mold`: в 3–10 раз быстрее стандартного линковщика
+> - `cargo-nextest`: более быстрый и информативный запуск тестов
+> - Инструменты обзора кода: `cargo-expand`, `cargo-geiger`, `cargo-watch`
+> - Проверки рабочего пространства, политику MSRV и документацию как проверку CI
 >
-> **Cross-references:** [Release Profiles](ch07-release-profiles-and-binary-size.md) — LTO and binary size optimization · [CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) — these tools integrate into your pipeline · [Dependencies](ch06-dependency-management-and-supply-chain-s.md) — fewer deps = faster compiles
+> **Связанные главы:** [профили выпуска](ch07-release-profiles-and-binary-size.md) — LTO и оптимизация размера файла · [конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md) — эти инструменты встраиваются в конвейер · [зависимости](ch06-dependency-management-and-supply-chain-s.md) — меньше зависимостей, быстрее сборка
 
-### Compile-Time Optimization: sccache, mold, cargo-nextest
+### Ускорение компиляции: sccache, mold, cargo-nextest
 
-Long compile times are the #1 developer pain point in Rust. These tools
-collectively can cut iteration time by 50-80%:
+Долгая компиляция — главная проблема разработчиков в Rust. Вместе эти инструменты сокращают цикл правки на 50–80 %.
 
-**`sccache` — Shared compilation cache:**
+**`sccache`: общий кэш компиляции:**
 
 ```bash
-# Install
+# Установка
 cargo install sccache
 
-# Configure as the Rust wrapper
+# Настраиваем как обёртку rustc
 export RUSTC_WRAPPER=sccache
 
-# Or set permanently in .cargo/config.toml:
+# Или постоянно в .cargo/config.toml:
 # [build]
 # rustc-wrapper = "sccache"
 
-# First build: normal speed (populates cache)
-cargo build --release  # 3 minutes
+# Первая сборка: обычная скорость, кэш заполняется
+cargo build --release  # 3 минуты
 
-# Clean + rebuild: cache hits for unchanged crates
-cargo clean && cargo build --release  # 45 seconds
+# Очистка и повторная сборка: попадания в кэш для неизменённых крейтов
+cargo clean && cargo build --release  # 45 секунд
 
-# Check cache statistics
+# Статистика кэша
 sccache --show-stats
 # Compile requests        1,234
 # Cache hits               987 (80%)
 # Cache misses             247
 ```
 
-`sccache` supports shared caches (S3, GCS, Azure Blob) for team-wide and CI
-cache sharing.
+`sccache` поддерживает общие кэши (S3, GCS, Azure Blob) для команды и CI.
 
-**`mold` — A faster linker:**
+**`mold`: более быстрый линковщик:**
 
-Linking is often the slowest phase. `mold` is 3-5× faster than `lld` and
-10-20× faster than the default GNU `ld`:
+Линковка часто самая долгая фаза. `mold` в 3–5 раз быстрее `lld` и в 10–20 раз быстрее стандартного GNU `ld`:
 
 ```bash
-# Install
-sudo apt install mold  # Ubuntu 22.04+
-# Note: mold is for ELF targets (Linux). macOS uses Mach-O, not ELF.
-# The macOS linker (ld64) is already quite fast; if you need faster:
-# brew install sold     # sold = mold for Mach-O (experimental, less mature)
-# In practice, macOS link times are rarely a bottleneck.
+# Установка
+sudo apt install mold  # Ubuntu 22.04 и новее
+# Примечание: mold предназначен для целей ELF (Linux).
+# macOS применяет Mach-O, а не ELF. Линковщик macOS (ld64) уже быстрый.
+# Если нужен более быстрый вариант: brew install sold.
+# sold — версия mold для Mach-O, экспериментальная и менее зрелая.
+# На практике линковка в macOS редко становится ограничением.
 ```
 
 ```toml
-# Use mold for linking
+# Применяем mold для линковки
 # .cargo/config.toml
 [target.x86_64-unknown-linux-gnu]
 rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 ```
 
 ```bash
-# See https://github.com/rui314/mold/blob/main/docs/mold.md#environment-variables
+# См. https://github.com/rui314/mold/blob/main/docs/mold.md#environment-variables
 export MOLD_JOBS=1
 
-# Verify mold is being used
+# Проверяем, что применяется mold
 cargo build -v 2>&1 | grep mold
 ```
 
-**`cargo-nextest` — A faster test runner:**
+**`cargo-nextest`: более быстрый запуск тестов:**
 
 ```bash
-# Install
+# Установка
 cargo install cargo-nextest
 
-# Run tests (parallel by default, per-test timeout, retry)
+# Запуск тестов: параллельно по умолчанию, таймаут на тест, повторы
 cargo nextest run
 
-# Key advantages over cargo test:
-# - Each test runs in its own process → better isolation
-# - Parallel execution with smart scheduling
-# - Per-test timeouts (no more hanging CI)
-# - JUnit XML output for CI
-# - Retry failed tests
+# Главные преимущества перед cargo test:
+# - каждый тест идёт в своём процессе, изоляция лучше
+# - параллельный запуск с разумным планированием
+# - таймауты на отдельный тест: CI больше не зависает
+# - вывод JUnit XML для CI
+# - повторы упавших тестов
 
-# Configuration
+# Настройка
 cargo nextest run --retries 2 --fail-fast
 
-# Archive test binaries (useful for CI: build once, test on multiple machines)
+# Архив тестовых файлов: собрать один раз, запускать на нескольких машинах
 cargo nextest archive --archive-file tests.tar.zst
 cargo nextest run --archive-file tests.tar.zst
 ```
@@ -109,54 +107,53 @@ fail-fast = false
 junit = { path = "test-results.xml" }
 ```
 
-**Combined dev configuration:**
+**Общая настройка для разработки:**
 
 ```toml
-# .cargo/config.toml — optimize the development inner loop
+# .cargo/config.toml: ускоряем цикл разработки
 [build]
-rustc-wrapper = "sccache"       # Cache compilation artifacts
+rustc-wrapper = "sccache"       # Кэшируем артефакты компиляции
 
 [target.x86_64-unknown-linux-gnu]
-rustflags = ["-C", "link-arg=-fuse-ld=mold"]  # Faster linking
+rustflags = ["-C", "link-arg=-fuse-ld=mold"]  # Линковка быстрее
 
-# Dev profile: optimize deps but not your code
-# (put in Cargo.toml)
+# Профиль разработки: оптимизируем зависимости, но не ваш код
+# (в Cargo.toml)
 # [profile.dev.package."*"]
 # opt-level = 2
 ```
 
-### cargo-expand and cargo-geiger — Visibility Tools
+### cargo-expand и cargo-geiger: обзор кода
 
-**`cargo-expand`** — see what macros generate:
+**`cargo-expand`** показывает, что порождают макросы:
 
 ```bash
 cargo install cargo-expand
 
-# Expand all macros in a specific module
+# Раскрываем все макросы в модуле
 cargo expand --lib accel_diag::vendor
 
-# Expand a specific derive
-# Given: #[derive(Debug, Serialize, Deserialize)]
-# cargo expand shows the generated impl blocks
+# Раскрываем конкретный derive.
+# Дан код: #[derive(Debug, Serialize, Deserialize)].
+# cargo expand показывает порождённые блоки impl.
 cargo expand --lib --tests
 ```
 
-Invaluable for debugging `#[derive]` macro output, `macro_rules!` expansions,
-and understanding what `serde` generates for your types.
+Инструмент незаменим при отладке вывода `#[derive]`, раскрытия `macro_rules!` и понимания того, что `serde` порождает для ваших типов.
 
-In addition to `cargo-expand`, you can also use rust-analyzer to expand macros:
+Кроме `cargo-expand`, макросы раскрывает rust-analyzer:
 
-1. Move cursor to the macro you want to check.
-2. Open command palette (e.g. `F1` on VSCode).
-3. Search for `rust-analyzer: Expand macro recursively at caret`.
+1. Поставьте курсор на макрос.
+2. Откройте палитру команд, например `F1` в VSCode.
+3. Найдите команду `rust-analyzer: Expand macro recursively at caret`.
 
-**`cargo-geiger`** — count `unsafe` usage across your dependency tree:
+**`cargo-geiger`** считает `unsafe` во всём дереве зависимостей:
 
 ```bash
 cargo install cargo-geiger
 
 cargo geiger
-# Output:
+# Вывод:
 # Metric output format: x/y
 #   x = unsafe code used by the build
 #   y = total unsafe code found in the crate
@@ -167,84 +164,78 @@ cargo geiger
 # 3/3        14/14        0/0    0/0     2/2      ❗ libc
 # 15/15      142/142      4/4    0/0     12/12    ☢️ ring
 
-# The symbols:
-# ✅ = no unsafe used
-# ❗ = some unsafe used
-# ☢️ = heavily unsafe
+# Обозначения:
+# ✅ = unsafe не применяется
+# ❗ = unsafe применяется частично
+# ☢️ = много unsafe
 ```
 
-For the project's zero-unsafe policy, `cargo geiger` verifies that no
-dependency introduces unsafe code into the call graph that your code actually
-exercises.
+Для политики проекта «ноль `unsafe`» команда `cargo geiger` проверяет, что ни одна зависимость не добавляет `unsafe` в граф вызовов, который реально выполняет ваш код.
 
-### Workspace Lints — `[workspace.lints]`
+### Проверки рабочего пространства: `[workspace.lints]`
 
-Since Rust 1.74, you can configure Clippy and compiler lints centrally in
-`Cargo.toml` — no more `#![deny(...)]` at the top of every crate:
+С Rust 1.74 проверки Clippy и компилятора настраивают централизованно в `Cargo.toml`. Атрибуты `#![deny(...)]` в каждом крейте больше не нужны:
 
 ```toml
-# Root Cargo.toml — lint configuration for all crates
+# Корневой Cargo.toml: настройки проверок для всех крейтов
 [workspace.lints.clippy]
-unwrap_used = "warn"         # Prefer ? or expect("reason")
-dbg_macro = "deny"           # No dbg!() in committed code
-todo = "warn"                # Track incomplete implementations
-large_enum_variant = "warn"  # Catch accidental size bloat
+unwrap_used = "warn"         # Предпочитайте ? или expect("причина")
+dbg_macro = "deny"           # В зафиксированном коде нет dbg!()
+todo = "warn"                # Отслеживаем незаконченные реализации
+large_enum_variant = "warn"  # Ловим случайный рост размера
 
 [workspace.lints.rust]
-unsafe_code = "deny"         # Enforce zero-unsafe policy
-missing_docs = "warn"        # Encourage documentation
+unsafe_code = "deny"         # Политика «ноль unsafe»
+missing_docs = "warn"        # Поощряем документацию
 ```
 
 ```toml
-# Each crate's Cargo.toml — opt into workspace lints
+# Cargo.toml каждого крейта: подключаем проверки рабочего пространства
 [lints]
 workspace = true
 ```
 
-This replaces scattered `#![deny(clippy::unwrap_used)]` attributes and ensures
-consistent policy across the entire workspace.
+Это заменяет разбросанные атрибуты `#![deny(clippy::unwrap_used)]` и даёт единую политику во всём рабочем пространстве.
 
-**Auto-fixing Clippy warnings:**
+**Автоматическое исправление предупреждений Clippy:**
 
 ```bash
-# Let Clippy automatically fix machine-applicable suggestions
+# Clippy сам применяет применимые машинно исправления
 cargo clippy --fix --workspace --all-targets --allow-dirty
 
-# Fix and also apply suggestions that may change behavior (review carefully!)
+# То же с предложениями, которые могут изменить поведение.
+# Проверяйте результат внимательно.
 cargo clippy --fix --workspace --all-targets --allow-dirty -- -W clippy::pedantic
 ```
 
-> **Tip**: Run `cargo clippy --fix` before committing. It handles trivial
-> issues (unused imports, redundant clones, type simplifications) that are
-> tedious to fix by hand.
+> **Совет:** запускайте `cargo clippy --fix` перед фиксацией изменений. Он исправляет мелочи: неиспользуемые импорты, лишние клонирования, упрощения типов. Вручную это утомительно.
 
-### MSRV Policy and rust-version
+### Политика MSRV и rust-version
 
-Minimum Supported Rust Version (MSRV) ensures your crate compiles on older
-toolchains. This matters when deploying to systems with frozen Rust versions.
+Минимальная поддерживаемая версия Rust (MSRV) гарантирует сборку крейта на старых наборах инструментов. Это важно при развёртывании на системах с зафиксированной версией Rust.
 
 ```toml
 # Cargo.toml
 [package]
 name = "diag_tool"
 version = "0.1.0"
-rust-version = "1.75"    # Minimum Rust version required
+rust-version = "1.75"    # Минимальная требуемая версия Rust
 ```
 
 ```bash
-# Verify MSRV compliance
+# Проверяем соответствие MSRV
 cargo +1.75.0 check --workspace
 
-# Automated MSRV discovery
+# Автоматический поиск MSRV
 cargo install cargo-msrv
 cargo msrv find
-# Output: Minimum Supported Rust Version is 1.75.0
+# Вывод: Minimum Supported Rust Version is 1.75.0
 
-# Verify in CI
+# Проверка в CI
 cargo msrv verify
 ```
 
-**MSRV in CI:**
+**MSRV в CI:**
 
 ```yaml
 jobs:
@@ -255,177 +246,171 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@master
         with:
-          toolchain: "1.75.0"    # Match rust-version in Cargo.toml
+          toolchain: "1.75.0"    # Совпадает с rust-version в Cargo.toml
       - run: cargo check --workspace
 ```
 
-**MSRV strategy:**
-- **Binary applications** (like a large project): Use latest stable. No MSRV needed.
-- **Library crates** (published to crates.io): Set MSRV to oldest Rust version
-  that supports all features you use. Commonly `N-2` (two versions behind current).
-- **Enterprise deployments**: Set MSRV to match the oldest Rust version installed
-  on your fleet.
+**Стратегия MSRV:**
 
-### Application: Production Binary Profile
+- **Двоичные приложения**: применяйте последнюю стабильную версию. MSRV не нужен.
+- **Крейты-библиотеки** для crates.io: задайте MSRV как самую старую версию Rust, которая поддерживает все применяемые возможности. Обычно это `N-2`, то есть две версии назад от текущей.
+- **Корпоративные системы**: задайте MSRV по самой старой версии Rust, установленной на парке машин.
 
-The project already has an excellent [release profile](ch07-release-profiles-and-binary-size.md):
+### Применение: профиль рабочего файла
+
+В проекте уже хороший [профиль выпуска](ch07-release-profiles-and-binary-size.md):
 
 ```toml
-# Current workspace Cargo.toml
+# Текущий Cargo.toml рабочего пространства
 [profile.release]
-lto = true           # ✅ Full cross-crate optimization
-codegen-units = 1    # ✅ Maximum optimization
-panic = "abort"      # ✅ No unwinding overhead
-strip = true         # ✅ Remove symbols for deployment
+lto = true           # ✅ Полная оптимизация между крейтами
+codegen-units = 1    # ✅ Максимум оптимизации
+panic = "abort"      # ✅ Без разматывания стека
+strip = true         # ✅ Символы удалены для развёртывания
 
 [profile.dev]
-opt-level = 0        # ✅ Fast compilation
-debug = true         # ✅ Full debug info
+opt-level = 0        # ✅ Быстрая компиляция
+debug = true         # ✅ Полная отладочная информация
 ```
 
-**Recommended additions:**
+**Рекомендуемые дополнения:**
 
 ```toml
-# Optimize dependencies in dev mode (faster test execution)
+# Оптимизируем зависимости в режиме разработки: тесты идут быстрее
 [profile.dev.package."*"]
 opt-level = 2
 
-# Test profile: some optimization to prevent timeout in slow tests
+# Профиль тестов: небольшая оптимизация, чтобы медленные тесты
+# не выходили по таймауту
 [profile.test]
 opt-level = 1
 
-# Keep overflow checks in release (safety)
+# Проверки переполнения остаются в выпуске: безопасность
 [profile.release]
 lto = true
 codegen-units = 1
 panic = "abort"
 strip = true
-overflow-checks = true    # ← add this: catch integer overflows
-debug = "line-tables-only" # ← add this: backtraces without full DWARF
+overflow-checks = true    # ← добавьте: ловим переполнение целых чисел
+debug = "line-tables-only" # ← добавьте: трассировки без полного DWARF
 ```
 
-**Recommended developer tooling:**
+**Рекомендуемые инструменты разработчика:**
 
 ```toml
-# .cargo/config.toml (proposed)
+# .cargo/config.toml (предлагаемый файл)
 [build]
-rustc-wrapper = "sccache"  # 80%+ cache hit after first build
+rustc-wrapper = "sccache"  # После первой сборки попаданий в кэш более 80 %
 
 [target.x86_64-unknown-linux-gnu]
-rustflags = ["-C", "link-arg=-fuse-ld=mold"]  # 3-5× faster linking
+rustflags = ["-C", "link-arg=-fuse-ld=mold"]  # Линковка быстрее в 3–5 раз
 ```
 
-**Expected impact on the project:**
+**Ожидаемое влияние на проект:**
 
-| Metric | Current | With Additions |
+| Метрика | Сейчас | С дополнениями |
 |--------|---------|----------------|
-| Release binary | ~10 MB (stripped, LTO) | Same |
-| Dev build time | ~45s | ~25s (sccache + mold) |
-| Rebuild (1 file change) | ~15s | ~5s (sccache + mold) |
-| Test execution | `cargo test` | `cargo nextest` — 2× faster |
-| Dep vulnerability scanning | None | `cargo audit` in CI |
-| License compliance | Manual | `cargo deny` automated |
-| Unused dependency detection | Manual | `cargo udeps` in CI |
+| Файл выпуска | Около 10 МБ: strip и LTO | Тот же |
+| Сборка разработки | Около 45 с | Около 25 с: sccache и mold |
+| Пересборка при изменении одного файла | Около 15 с | Около 5 с: sccache и mold |
+| Запуск тестов | `cargo test` | `cargo nextest`, в 2 раза быстрее |
+| Поиск уязвимостей зависимостей | Нет | `cargo audit` в CI |
+| Проверка лицензий | Вручную | `cargo deny` автоматически |
+| Поиск неиспользуемых зависимостей | Вручную | `cargo udeps` в CI |
 
-### `cargo-watch` — Auto-Rebuild on File Changes
+### `cargo-watch`: пересборка при изменении файлов
 
-[`cargo-watch`](https://github.com/watchexec/cargo-watch) re-runs a command
-every time a source file changes — essential for tight feedback loops:
+[`cargo-watch`](https://github.com/watchexec/cargo-watch) повторяет команду при каждом изменении исходного файла. Это нужно для быстрой обратной связи:
 
 ```bash
-# Install
+# Установка
 cargo install cargo-watch
 
-# Re-check on every save (instant feedback)
+# Проверка при каждом сохранении: мгновенная обратная связь
 cargo watch -x check
 
-# Run clippy + tests on change
+# Clippy и тесты при изменении
 cargo watch -x 'clippy --workspace --all-targets' -x 'test --workspace --lib'
 
-# Watch only specific crates (faster for large workspaces)
+# Наблюдение только за отдельными крейтами: быстрее в больших пространствах
 cargo watch -w accel_diag/src -x 'test -p accel_diag'
 
-# Clear screen between runs
+# Очистка экрана между запусками
 cargo watch -c -x check
 ```
 
-> **Tip**: Combine with `mold` + `sccache` from above for sub-second
-> re-check times on incremental changes.
+> **Совет:** вместе с `mold` и `sccache` из раздела выше повторная проверка при небольших изменениях занимает меньше секунды.
 
-### `cargo doc` and Workspace Documentation
+### `cargo doc` и документация рабочего пространства
 
-For a large workspace, generated documentation is essential for
-discoverability. `cargo doc` uses rustdoc to produce HTML docs from
-doc-comments and type signatures:
+В большом рабочем пространстве документация нужна, чтобы находить нужные элементы. `cargo doc` применяет rustdoc и строит HTML из комментариев документации и сигнатур типов:
 
 ```bash
-# Generate docs for all workspace crates (opens in browser)
+# Документация всех крейтов: открывается в браузере
 cargo doc --workspace --no-deps --open
 
-# Include private items (useful during development)
+# С закрытыми элементами: полезно во время разработки
 cargo doc --workspace --no-deps --document-private-items
 
-# Check doc-links without generating HTML (fast CI check)
+# Проверка ссылок без сборки HTML: быстрая проверка CI
 cargo doc --workspace --no-deps 2>&1 | grep -E 'warning|error'
 ```
 
-**Intra-doc links** — link between types across crates without URLs:
+**Ссылки внутри документации** соединяют типы между крейтами без URL:
 
 ```rust
-/// Runs GPU diagnostics using [`GpuConfig`] settings.
+/// Запускает диагностику видеокарты с настройками [`GpuConfig`].
 ///
-/// See [`crate::accel_diag::run_diagnostics`] for the implementation.
-/// Returns [`DiagResult`] which can be serialized to the
-/// [`DerReport`](crate::core_lib::DerReport) format.
+/// Реализацию см. в [`crate::accel_diag::run_diagnostics`].
+/// Возвращает [`DiagResult`], который можно сериализовать
+/// в формат [`DerReport`](crate::core_lib::DerReport).
 pub fn run_accel_diag(config: &GpuConfig) -> DiagResult {
     // ...
 }
 ```
 
-**Show platform-specific APIs in docs:**
+**Показ API для отдельных платформ в документации:**
 
 ```rust
 // Cargo.toml: [package.metadata.docs.rs]
 // all-features = true
 // rustdoc-args = ["--cfg", "docsrs"]
 
-/// Windows-only: read battery status via Win32 API.
+/// Только Windows: читает состояние батареи через API Win32.
 ///
-/// Only available on `cfg(windows)` builds.
+/// Доступно только в сборках `cfg(windows)`.
 #[cfg(windows)]
-#[doc(cfg(windows))]  // Shows "Available on Windows only" badge in docs
+#[doc(cfg(windows))]  // Показывает в документации пометку «Available on Windows only»
 pub fn get_battery_status() -> Option<u8> {
     // ...
 }
 ```
 
-**CI documentation check:**
+**Проверка документации в CI:**
 
 ```yaml
-# Add to CI workflow
+# Добавить в рабочий процесс CI
 - name: Check documentation
   run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
-  # Treats broken intra-doc links as errors
+  # Сломанные ссылки в документации считаются ошибками
 ```
 
-> **For the project**: With many crates, `cargo doc --workspace` is the best
-> way for new team members to discover the API surface. Add
-> `RUSTDOCFLAGS="-D warnings"` to CI to catch broken doc-links before merge.
+> **Для проекта:** при большом числе крейтов `cargo doc --workspace` помогает новым участникам найти API. Добавьте `RUSTDOCFLAGS="-D warnings"` в CI: сломанные ссылки найдутся до слияния.
 
-### Compile-Time Decision Tree
+### Схема выбора при медленной сборке
 
 ```mermaid
 flowchart TD
-    START["Compile too slow?"] --> WHERE{"Where's the time?"}
+    START["Сборка слишком долгая?"] --> WHERE{"Где время?"}
 
-    WHERE -->|"Recompiling<br/>unchanged crates"| SCCACHE["sccache<br/>Shared compilation cache"]
-    WHERE -->|"Linking phase"| MOLD["mold linker<br/>3-10× faster linking"]
-    WHERE -->|"Running tests"| NEXTEST["cargo-nextest<br/>Parallel test runner"]
-    WHERE -->|"Everything"| COMBO["All of the above +<br/>cargo-udeps to trim deps"]
+    WHERE -->|"Перекомпиляция<br/>неизменённых крейтов"| SCCACHE["sccache<br/>Общий кэш компиляции"]
+    WHERE -->|"Фаза линковки"| MOLD["Линковщик mold<br/>в 3–10 раз быстрее"]
+    WHERE -->|"Запуск тестов"| NEXTEST["cargo-nextest<br/>Параллельный запуск"]
+    WHERE -->|"Всё вместе"| COMBO["Всё перечисленное и<br/>cargo-udeps для зависимостей"]
 
-    SCCACHE --> CI_CACHE{"CI or local?"}
-    CI_CACHE -->|"CI"| S3["S3/GCS shared cache"]
-    CI_CACHE -->|"Local"| LOCAL["Local disk cache<br/>auto-configured"]
+    SCCACHE --> CI_CACHE{"CI или локально?"}
+    CI_CACHE -->|"CI"| S3["Общий кэш S3 или GCS"]
+    CI_CACHE -->|"Локально"| LOCAL["Локальный дисковый кэш<br/>настраивается сам"]
 
     style SCCACHE fill:#91e5a3,color:#000
     style MOLD fill:#e3f2fd,color:#000
@@ -433,21 +418,21 @@ flowchart TD
     style COMBO fill:#b39ddb,color:#000
 ```
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟢 Exercise 1: Set Up sccache + mold
+#### 🟢 Упражнение 1: настройте sccache и mold
 
-Install `sccache` and `mold`, configure them in `.cargo/config.toml`, then measure the compile time improvement on a clean rebuild.
+Установите `sccache` и `mold`, настройте их в `.cargo/config.toml`, затем измерьте улучшение времени чистой пересборки.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
-# Install
+# Установка
 cargo install sccache
-sudo apt install mold  # Ubuntu 22.04+
+sudo apt install mold  # Ubuntu 22.04 и новее
 
-# Configure .cargo/config.toml:
+# Настройка .cargo/config.toml:
 cat > .cargo/config.toml << 'EOF'
 [build]
 rustc-wrapper = "sccache"
@@ -457,49 +442,49 @@ linker = "clang"
 rustflags = ["-C", "link-arg=-fuse-ld=mold"]
 EOF
 
-# First build (populates cache)
-time cargo build --release  # e.g., 180s
+# Первая сборка: заполняет кэш
+time cargo build --release  # например, 180 с
 
-# Clean + rebuild (cache hits)
+# Очистка и повторная сборка: попадания в кэш
 cargo clean
-time cargo build --release  # e.g., 45s
+time cargo build --release  # например, 45 с
 
 sccache --show-stats
-# Cache hits should be 60-80%+
+# Попаданий в кэш должно быть 60–80 % и больше
 ```
 </details>
 
-#### 🟡 Exercise 2: Switch to cargo-nextest
+#### 🟡 Упражнение 2: перейдите на cargo-nextest
 
-Install `cargo-nextest` and run your test suite. Compare wall-clock time with `cargo test`. What's the speedup?
+Установите `cargo-nextest` и запустите набор тестов. Сравните общее время с `cargo test`. Насколько быстрее?
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
 cargo install cargo-nextest
 
-# Standard test runner
+# Стандартный запуск тестов
 time cargo test --workspace 2>&1 | tail -5
 
-# nextest (parallel per-test-binary execution)
+# nextest: параллельный запуск по тестовым файлам
 time cargo nextest run --workspace 2>&1 | tail -5
 
-# Typical speedup: 2-5× for large workspaces
-# nextest also provides:
-# - Per-test timing
-# - Retries for flaky tests
-# - JUnit XML output for CI
+# Обычное ускорение: в 2–5 раз для больших пространств.
+# nextest также даёт:
+# - время каждого теста
+# - повторы нестабильных тестов
+# - вывод JUnit XML для CI
 cargo nextest run --workspace --retries 2
 ```
 </details>
 
-### Key Takeaways
+### Главное
 
-- `sccache` with S3/GCS backend shares compilation cache across team and CI
-- `mold` is the fastest ELF linker — link times drop from seconds to milliseconds
-- `cargo-nextest` runs tests in parallel per-binary with better output and retry support
-- `cargo-geiger` counts `unsafe` usage — run it before accepting new dependencies
-- `[workspace.lints]` centralizes Clippy and rustc lint configuration across a multi-crate workspace
+- `sccache` с хранилищем S3 или GCS делит кэш компиляции между командой и CI
+- `mold` — самый быстрый линковщик для ELF: время линковки падает с секунд до миллисекунд
+- `cargo-nextest` запускает тесты параллельно по файлам и даёт понятный вывод и повторы
+- `cargo-geiger` считает `unsafe`. Запускайте его до приёма новых зависимостей
+- `[workspace.lints]` централизует настройки Clippy и rustc для всех крейтов
 
 ---

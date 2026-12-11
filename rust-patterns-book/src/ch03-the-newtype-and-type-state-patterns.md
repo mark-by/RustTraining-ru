@@ -1,22 +1,23 @@
-# 3. The Newtype and Type-State Patterns 🟡
+# 3. Приёмы newtype и типового состояния 🟡
 
-> **What you'll learn:**
-> - The newtype pattern for zero-cost compile-time type safety
-> - Type-state pattern: making illegal state transitions unrepresentable
-> - Builder pattern with type states for compile-time–enforced construction
-> - Config trait pattern for taming generic parameter explosion
+> **Что вы изучите:**
+> - Приём newtype для типобезопасности без затрат при компиляции
+> - Приём типового состояния: недопустимые переходы становятся непредставимыми
+> - Построитель с типовыми состояниями для проверяемого построения при компиляции
+> - Приём конфигурационного трейта против роста числа обобщённых параметров
 
-## Newtype: Zero-Cost Type Safety
+## newtype: типобезопасность без затрат
 
-The newtype pattern wraps an existing type in a single-field tuple struct to create a distinct type with zero runtime overhead:
+Приём newtype оборачивает существующий тип в кортежную структуру с одним полем.
+Получается отдельный тип без накладных расходов при работе:
 
 ```rust
-// Without newtypes — easy to mix up:
+// Без newtype легко перепутать:
 fn create_user(name: String, email: String, age: u32, employee_id: u32) { }
-// create_user(name, email, age, id);  — but what if we swap age and id?
-// create_user(name, email, id, age);  — COMPILES FINE, BUG
+// create_user(name, email, age, id);  — а если перепутать age и id?
+// create_user(name, email, id, age);  — КОМПИЛИРУЕТСЯ, НО ЭТО ОШИБКА
 
-// With newtypes — the compiler catches mistakes:
+// С newtype компилятор ловит ошибку:
 struct UserName(String);
 struct Email(String);
 struct Age(u32);
@@ -24,13 +25,13 @@ struct EmployeeId(u32);
 
 fn create_user(name: UserName, email: Email, age: Age, id: EmployeeId) { }
 // create_user(name, email, EmployeeId(42), Age(30));
-// ❌ Compile error: expected Age, got EmployeeId
+// ❌ Ошибка компиляции: нужен Age, получен EmployeeId
 ```
 
-### `impl Deref` for Newtypes — Power and Pitfalls
+### `impl Deref` для newtype: сила и ловушки
 
-Implementing `Deref` on a newtype lets it auto-coerce to the inner type's
-reference, giving you all of the inner type's methods "for free":
+Реализация `Deref` на newtype даёт автоматическое приведение к ссылке на внутренний тип.
+Так все методы внутреннего типа становятся доступны «бесплатно»:
 
 ```rust
 use std::ops::Deref;
@@ -52,40 +53,38 @@ impl Deref for Email {
     fn deref(&self) -> &str { &self.0 }
 }
 
-// Now Email auto-derefs to &str:
+// Теперь Email автоматически приводится к &str:
 let email = Email::new("user@example.com").unwrap();
-println!("Length: {}", email.len()); // Uses str::len via Deref
+println!("Length: {}", email.len()); // Применяет str::len через Deref
 ```
 
-This is convenient — but it effectively **punches a hole** through your
-newtype's abstraction boundary because *every* method on the target type
-becomes callable on your wrapper.
+Это удобно, но **пробивает дыру** в границе абстракции newtype: *каждый* метод целевого
+типа становится вызываемым на обёртке.
 
-#### When `Deref` IS appropriate
+#### Когда `Deref` уместен
 
-| Scenario | Example | Why it's fine |
+| Случай | Пример | Почему это нормально |
 |----------|---------|---------------|
-| Smart-pointer wrappers | `Box<T>`, `Arc<T>`, `MutexGuard<T>` | The wrapper's whole purpose is to behave like `T` |
-| Transparent "thin" wrappers | `String` → `str`, `PathBuf` → `Path`, `Vec<T>` → `[T]` | The wrapper IS-A superset of the target |
-| Your newtype genuinely IS the inner type | `struct Hostname(String)` where you always want full string ops | Restricting the API would add no value |
+| Обёртки умных указателей | `Box<T>`, `Arc<T>`, `MutexGuard<T>` | Вся цель обёртки — вести себя как `T` |
+| Прозрачные «тонкие» обёртки | `String` и `str`, `PathBuf` и `Path`, `Vec<T>` и `[T]` | Обёртка есть надмножество целевого типа |
+| newtype действительно И ЕСТЬ внутренний тип | `struct Hostname(String)`, где всегда нужны все строковые операции | Ограничение API ничего не даёт |
 
-#### When `Deref` is an anti-pattern
+#### Когда `Deref` — антипаттерн
 
-| Scenario | Problem |
+| Случай | Проблема |
 |----------|---------|
-| **Domain types with invariants** | `Email` derefs to `&str`, so callers can call `.split_at()`, `.trim()`, etc. — none of which preserve the "must contain @" invariant. If someone stores the trimmed `&str` and reconstructs, the invariant is lost. |
-| **Types where you want a restricted API** | `struct Password(String)` with `Deref<Target = str>` leaks `.as_bytes()`, `.chars()`, `Debug` output — exactly what you're trying to hide. |
-| **Fake inheritance** | Using `Deref` to make `ManagerWidget` auto-deref to `Widget` simulates OOP inheritance. This is explicitly discouraged — see the Rust API Guidelines (C-DEREF). |
+| **Доменные типы с инвариантами** | `Email` приводится к `&str`, поэтому вызывающий может вызвать `.split_at()`, `.trim()` и другое, а они не сохраняют инвариант «должен быть @». Если кто-то сохранит обрезанный `&str` и восстановит тип, инвариант потеряется |
+| **Типы с намеренно узким API** | `struct Password(String)` с `Deref<Target = str>` открывает `.as_bytes()`, `.chars()` и вывод `Debug`: ровно то, что вы хотели скрыть |
+| **Имитация наследования** | `Deref` для автоматического приведения `ManagerWidget` к `Widget` имитирует наследование ООП. Это прямо не рекомендуется: см. Rust API Guidelines, C-DEREF |
 
-> **Rule of thumb**: If your newtype exists to *add type safety* or *restrict
-> the API*, don't implement `Deref`. If it exists to *add capabilities* while
-> keeping the inner type's full surface (like a smart pointer), `Deref` is
-> the right choice.
+> **Правило**: если newtype нужен для *типобезопасности* или *сужения API*, не реализуйте
+> `Deref`. Если он нужен для *добавления возможностей* с сохранением всей поверхности
+> внутреннего типа, как умный указатель, `Deref` подходит.
 
-#### `DerefMut` — doubles the risk
+#### `DerefMut` удваивает риск
 
-If you also implement `DerefMut`, callers can *mutate* the inner value
-directly, bypassing any validation in your constructors:
+Если реализовать ещё и `DerefMut`, вызывающий сможет *менять* внутреннее значение напрямую,
+обходя проверки в конструкторах:
 
 ```rust
 use std::ops::{Deref, DerefMut};
@@ -102,14 +101,14 @@ impl DerefMut for PortNumber {
 }
 
 let mut port = PortNumber(443);
-*port = 0; // Bypasses any validation — now an invalid port
+*port = 0; // Обходит проверки: теперь порт некорректен
 ```
 
-Only implement `DerefMut` when the inner type has no invariants to protect.
+Реализуйте `DerefMut`, только если у внутреннего типа нет инвариантов, которые нужно хранить.
 
-#### Prefer explicit delegation instead
+#### Предпочитайте явное делегирование
 
-When you want only *some* of the inner type's methods, delegate explicitly:
+Когда нужна лишь *часть* методов внутреннего типа, делегируйте явно:
 
 ```rust
 struct Email(String);
@@ -120,41 +119,36 @@ impl Email {
         else { Err("missing @") }
     }
 
-    // Expose only what makes sense:
+    // Открываем только то, что имеет смысл:
     pub fn as_str(&self) -> &str { &self.0 }
     pub fn len(&self) -> usize { self.0.len() }
     pub fn domain(&self) -> &str {
         self.0.split('@').nth(1).unwrap_or("")
     }
-    // .split_at(), .trim(), .replace() — NOT exposed
+    // .split_at(), .trim(), .replace() НЕ открыты
 }
 ```
 
-#### Clippy and the ecosystem
+#### Clippy и экосистема
 
-- **`clippy::wrong_self_convention`** can fire when `Deref` coercion
-  makes method resolution surprising (e.g., `is_empty()` resolving to the
-  inner type's version instead of one you intended to shadow).
-- The **Rust API Guidelines** (C-DEREF) state: *"only smart pointers
-  should implement `Deref`."* Treat this as a strong default; deviate
-  only with clear justification.
-- If you need trait compatibility (e.g., passing `Email` to functions
-  expecting `&str`), consider implementing `AsRef<str>` and `Borrow<str>`
-  instead — they're explicit conversions without auto-coercion surprises.
+- **`clippy::wrong_self_convention`** может сработать, когда приведение `Deref` делает разрешение методов неожиданным: например, `is_empty()` выбирает версию внутреннего типа вместо вашей.
+- **Rust API Guidelines** (C-DEREF) говорят: *«`Deref` должны реализовывать только умные указатели»*. Считайте это сильным правилом по умолчанию. Отступайте только с ясным обоснованием.
+- Если нужна совместимость с трейтами, например передача `Email` туда, где ждут `&str`, реализуйте `AsRef<str>` и `Borrow<str>`. Это явные преобразования без неожиданного приведения.
 
-#### Decision matrix
+#### Матрица решения
 
 ```text
-Do you want ALL methods of the inner type to be callable?
-  ├─ YES → Does your type enforce invariants or restrict the API?
-  │    ├─ NO  → impl Deref ✅  (smart-pointer / transparent wrapper)
-  │    └─ YES → Don't impl Deref ❌ (invariant leaks)
-  └─ NO  → Don't impl Deref ❌  (use AsRef / explicit delegation)
+Нужны ВСЕ методы внутреннего типа?
+  ├─ ДА → Тип хранит инварианты или сужает API?
+  │    ├─ НЕТ  → impl Deref ✅  умный указатель или прозрачная обёртка
+  │    └─ ДА   → НЕ impl Deref ❌  инвариант утекает
+  └─ НЕТ  → НЕ impl Deref ❌  применяйте AsRef или явное делегирование
 ```
 
-### Type-State: Compile-Time Protocol Enforcement
+### Типовое состояние: проверка протокола при компиляции
 
-The type-state pattern uses the type system to enforce that operations happen in the correct order. Invalid states become **unrepresentable**.
+Приём типового состояния применяет систему типов, чтобы операции шли в верном порядке.
+Недопустимые состояния становятся **непредставимыми**.
 
 ```mermaid
 stateDiagram-v2
@@ -164,32 +158,32 @@ stateDiagram-v2
     Authenticated --> Authenticated: request()
     Authenticated --> [*]: drop
 
-    Disconnected --> Disconnected: ❌ request() won't compile
-    Connected --> Connected: ❌ request() won't compile
+    Disconnected --> Disconnected: ❌ request() не компилируется
+    Connected --> Connected: ❌ request() не компилируется
 ```
 
-> Each transition *consumes* `self` and returns a new type — the compiler enforces valid ordering.
+> Каждый переход *расходует* `self` и возвращает новый тип: порядок проверяет компилятор.
 
 ```rust
-// Problem: A network connection that must be:
-// 1. Created
-// 2. Connected
-// 3. Authenticated
-// 4. Then used for requests
-// Calling request() before authenticate() should be a COMPILE error.
+// Задача: сетевое соединение должно быть:
+// 1. Создано
+// 2. Подключено
+// 3. Аутентифицировано
+// 4. Затем использовано для запросов
+// Вызов request() до authenticate() должен быть ОШИБКОЙ КОМПИЛЯЦИИ.
 
-// --- Type-state markers (zero-sized types) ---
+// --- Маркеры типового состояния: типы нулевого размера ---
 struct Disconnected;
 struct Connected;
 struct Authenticated;
 
-// --- Connection parameterized by state ---
+// --- Соединение, параметризованное состоянием ---
 struct Connection<State> {
     address: String,
     _state: std::marker::PhantomData<State>,
 }
 
-// Only Disconnected connections can connect:
+// Подключаться могут только неподключённые соединения:
 impl Connection<Disconnected> {
     fn new(address: &str) -> Self {
         Connection {
@@ -207,7 +201,7 @@ impl Connection<Disconnected> {
     }
 }
 
-// Only Connected connections can authenticate:
+// Аутентифицироваться могут только подключённые:
 impl Connection<Connected> {
     fn authenticate(self, _token: &str) -> Connection<Authenticated> {
         println!("Authenticating...");
@@ -218,7 +212,7 @@ impl Connection<Connected> {
     }
 }
 
-// Only Authenticated connections can make requests:
+// Запросы может делать только аутентифицированное соединение:
 impl Connection<Authenticated> {
     fn request(&self, path: &str) -> String {
         format!("GET {} from {}", path, self.address)
@@ -227,31 +221,33 @@ impl Connection<Authenticated> {
 
 fn main() {
     let conn = Connection::new("api.example.com");
-    // conn.request("/data"); // ❌ Compile error: no method `request` on Connection<Disconnected>
+    // conn.request("/data"); // ❌ Ошибка компиляции: у Connection<Disconnected> нет метода request
 
     let conn = conn.connect();
-    // conn.request("/data"); // ❌ Compile error: no method `request` on Connection<Connected>
+    // conn.request("/data"); // ❌ Ошибка компиляции: у Connection<Connected> нет метода request
 
     let conn = conn.authenticate("secret-token");
-    let response = conn.request("/data"); // ✅ Only works after authentication
+    let response = conn.request("/data"); // ✅ Работает только после аутентификации
     println!("{response}");
 }
 ```
 
-> **Key insight**: Each state transition *consumes* `self` and returns a new type.
-> You can't use the old state after transitioning — the compiler enforces it.
-> Zero runtime cost — `PhantomData` is zero-sized, states are erased at compile time.
+> **Главное**: каждый переход *расходует* `self` и возвращает новый тип. После перехода
+> старое состояние применить нельзя: это проверяет компилятор. Затрат при работе нет:
+> `PhantomData` имеет нулевой размер, состояния стираются при компиляции.
 
-**Comparison with C++/C#**: In C++ or C#, you'd enforce this with runtime checks (`if (!authenticated) throw ...`). The Rust type-state pattern moves these checks to compile time — invalid states are literally unrepresentable in the type system.
+**Сравнение с C++ и C#**: в C++ или C# такой порядок проверяют при работе: `if (!authenticated) throw ...`.
+Приём типового состояния в Rust переносит проверку на компиляцию. Недопустимые состояния
+в системе типов просто непредставимы.
 
-### Builder Pattern with Type States
+### Построитель с типовыми состояниями
 
-A practical application — a builder that enforces required fields:
+Практическое применение: построитель, который требует обязательные поля:
 
 ```rust
 use std::marker::PhantomData;
 
-// Marker types for required fields
+// Маркеры обязательных полей
 struct NeedsName;
 struct NeedsPort;
 struct Ready;
@@ -259,7 +255,7 @@ struct Ready;
 struct ServerConfig<State> {
     name: Option<String>,
     port: Option<u16>,
-    max_connections: usize, // Optional, has default
+    max_connections: usize, // Необязательно, есть значение по умолчанию
     _state: PhantomData<State>,
 }
 
@@ -316,39 +312,40 @@ struct Server {
 }
 
 fn main() {
-    // Must provide name, then port, then can build:
+    // Сначала имя, затем порт, затем сборка:
     let server = ServerConfig::new()
         .name("my-server")
         .port(8080)
         .max_connections(500)
         .build();
 
-    // ServerConfig::new().port(8080); // ❌ Compile error: no method `port` on NeedsName
-    // ServerConfig::new().name("x").build(); // ❌ Compile error: no method `build` on NeedsPort
+    // ServerConfig::new().port(8080); // ❌ Ошибка компиляции: у NeedsName нет метода port
+    // ServerConfig::new().name("x").build(); // ❌ Ошибка компиляции: у NeedsPort нет метода build
 }
 ```
 
 ***
 
-## Case Study: Type-Safe Connection Pool
+## Разбор: типобезопасный пул соединений
 
-Real-world systems need connection pools where connections move through well-defined states. Here's how the typestate pattern enforces correctness in a production pool:
+Реальным системам нужны пулы соединений, где соединения проходят через определённые
+состояния. Вот как приём типового состояния обеспечивает корректность в рабочем пуле:
 
 ```mermaid
 stateDiagram-v2
     [*] --> Idle: pool.acquire()
     Idle --> Active: conn.begin_transaction()
     Active --> Active: conn.execute(query)
-    Active --> Idle: conn.commit() / conn.rollback()
+    Active --> Idle: conn.commit() или conn.rollback()
     Idle --> [*]: pool.release(conn)
 
-    Active --> [*]: ❌ cannot release mid-transaction
+    Active --> [*]: ❌ нельзя вернуть в пул посреди транзакции
 ```
 
 ```rust
 use std::marker::PhantomData;
 
-// States
+// Состояния
 struct Idle;
 struct InTransaction;
 
@@ -370,7 +367,8 @@ impl Pool {
         PooledConnection { id: self.next_id, _state: PhantomData }
     }
 
-    // Only idle connections can be released — prevents mid-transaction leaks
+    // Вернуть в пул можно только свободное соединение:
+    // так транзакция не потеряется посреди работы
     fn release(&self, conn: PooledConnection<Idle>) {
         println!("[pool] Released connection #{}", conn.id);
     }
@@ -406,25 +404,25 @@ fn main() {
     let conn = conn.begin_transaction();
     conn.execute("INSERT INTO users VALUES ('Alice')");
     conn.execute("INSERT INTO orders VALUES (1, 42)");
-    let conn = conn.commit(); // Back to Idle
-    pool.release(conn);       // ✅ Only works on Idle connections
+    let conn = conn.commit(); // Снова Idle
+    pool.release(conn);       // ✅ Работает только для Idle
 
-    // pool.release(conn_active); // ❌ Compile error: can't release InTransaction
+    // pool.release(conn_active); // ❌ Ошибка компиляции: InTransaction вернуть нельзя
 }
 ```
 
-**Why this matters in production**: A connection leaked mid-transaction holds database
-locks indefinitely. The typestate pattern makes this impossible — you literally cannot
-return a connection to the pool until the transaction is committed or rolled back.
+**Почему это важно в рабочем коде**: соединение, потерянное посреди транзакции, держит
+блокировки базы данных неограниченно долго. Приём типового состояния делает это
+невозможным: вернуть соединение в пул до фиксации или отката нельзя.
 
 ***
 
-## Config Trait Pattern — Taming Generic Parameter Explosion
+## Приём конфигурационного трейта: против роста числа параметров
 
-### The Problem
+### Проблема
 
-As a struct takes on more responsibilities, each backed by a trait-constrained generic,
-the type signature grows unwieldy:
+Когда у структуры появляется всё больше обязанностей, каждая опирается на обобщение
+с ограничением трейта, и сигнатура типа разрастается:
 
 ```rust
 trait SpiBus   { fn spi_transfer(&self, tx: &[u8], rx: &mut [u8]) -> Result<(), BusError>; }
@@ -433,7 +431,7 @@ trait I3cBus   { fn i3c_read(&self, addr: u8, buf: &mut [u8]) -> Result<(), BusE
 trait SmBus    { fn smbus_read_byte(&self, addr: u8, cmd: u8) -> Result<u8, BusError>; }
 trait GpioBus  { fn gpio_set(&self, pin: u32, high: bool); }
 
-// ❌ Every new bus trait adds another generic parameter
+// ❌ Каждый новый трейт шины добавляет ещё один обобщённый параметр
 struct DiagController<S: SpiBus, C: ComPort, I: I3cBus, M: SmBus, G: GpioBus> {
     spi: S,
     com: C,
@@ -441,18 +439,17 @@ struct DiagController<S: SpiBus, C: ComPort, I: I3cBus, M: SmBus, G: GpioBus> {
     smbus: M,
     gpio: G,
 }
-// impl blocks, function signatures, and callers all repeat the full list.
-// Adding a 6th bus means editing every mention of DiagController<S, C, I, M, G>.
+// Блоки impl, сигнатуры функций и вызывающий код повторяют весь список.
+// Шестая шина означает правку каждого упоминания DiagController<S, C, I, M, G>.
 ```
 
-This is often called **"generic parameter explosion."** It compounds across `impl` blocks,
-function parameters, and downstream consumers — each of which must repeat the full
-parameter list.
+Это называют **ростом числа обобщённых параметров**. Он размножается по блокам `impl`,
+параметрам функций и зависимому коду: каждый обязан повторить полный список.
 
-### The Solution: A Config Trait
+### Решение: конфигурационный трейт
 
-Bundle all associated types into a single trait. The struct then has **one** generic
-parameter regardless of how many component types it contains:
+Соберите все связанные типы в один трейт. Тогда у структуры **один** обобщённый параметр,
+сколько бы компонентов она ни содержала:
 
 ```rust
 #[derive(Debug)]
@@ -462,7 +459,7 @@ enum BusError {
     HardwareFault(String),
 }
 
-// --- Bus traits (unchanged) ---
+// --- Трейты шин, без изменений ---
 trait SpiBus {
     fn spi_transfer(&self, tx: &[u8], rx: &mut [u8]) -> Result<(), BusError>;
     fn spi_write(&self, data: &[u8]) -> Result<(), BusError>;
@@ -478,14 +475,14 @@ trait I3cBus {
     fn i3c_write(&self, addr: u8, data: &[u8]) -> Result<(), BusError>;
 }
 
-// --- The Config trait: one associated type per component ---
+// --- Конфигурационный трейт: по одному связанному типу на компонент ---
 trait BoardConfig {
     type Spi: SpiBus;
     type Com: ComPort;
     type I3c: I3cBus;
 }
 
-// --- DiagController has exactly ONE generic parameter ---
+// --- У DiagController РОВНО ОДИН обобщённый параметр ---
 struct DiagController<Cfg: BoardConfig> {
     spi: Cfg::Spi,
     com: Cfg::Com,
@@ -493,11 +490,11 @@ struct DiagController<Cfg: BoardConfig> {
 }
 ```
 
-`DiagController<Cfg>` will never gain another generic parameter.
-Adding a 4th bus means adding one associated type to `BoardConfig` and one field
-to `DiagController` — no downstream signature changes.
+`DiagController<Cfg>` больше никогда не получит новый обобщённый параметр. Четвёртая шина
+означает один связанный тип в `BoardConfig` и одно поле в `DiagController`. Сигнатуры
+зависимого кода не меняются.
 
-### Implementing the Controller
+### Реализация контроллера
 
 ```rust
 impl<Cfg: BoardConfig> DiagController<Cfg> {
@@ -550,9 +547,9 @@ struct DiagReport {
 }
 ```
 
-### Production Wiring
+### Сборка для рабочей системы
 
-One `impl BoardConfig` selects the concrete hardware drivers:
+Одна реализация `BoardConfig` выбирает конкретные драйверы оборудования:
 
 ```rust
 struct PlatformSpi  { dev: String, speed_hz: u32 }
@@ -561,7 +558,7 @@ struct LinuxI3c     { dev: String }
 
 impl SpiBus for PlatformSpi {
     fn spi_transfer(&self, tx: &[u8], rx: &mut [u8]) -> Result<(), BusError> {
-        // ioctl(SPI_IOC_MESSAGE) in production
+        // В рабочем коде здесь ioctl(SPI_IOC_MESSAGE)
         rx[0..4].copy_from_slice(&[0xEF, 0x40, 0x18, 0x00]);
         Ok(())
     }
@@ -579,13 +576,13 @@ impl ComPort for UartCom {
 
 impl I3cBus for LinuxI3c {
     fn i3c_read(&self, _addr: u8, buf: &mut [u8]) -> Result<(), BusError> {
-        buf[0] = 0x00; buf[1] = 0x2D; // 45°C
+        buf[0] = 0x00; buf[1] = 0x2D; // 45 °C
         Ok(())
     }
     fn i3c_write(&self, _addr: u8, _data: &[u8]) -> Result<(), BusError> { Ok(()) }
 }
 
-// ✅ One struct, one impl — all concrete types resolved here
+// ✅ Одна структура, одна реализация: все конкретные типы разрешаются здесь
 struct ProductionBoard;
 impl BoardConfig for ProductionBoard {
     type Spi = PlatformSpi;
@@ -604,9 +601,9 @@ fn main() {
 }
 ```
 
-### Test Wiring with Mocks
+### Сборка для тестов с подменой
 
-Swap the entire hardware layer by defining a different `BoardConfig`:
+Весь слой оборудования меняется другой реализацией `BoardConfig`:
 
 ```rust
 struct MockSpi  { flash_id: [u8; 4] }
@@ -687,93 +684,92 @@ mod tests {
 }
 ```
 
-### Adding a New Bus Later
+### Добавление новой шины позже
 
-When you need a 4th bus, only two things change — `BoardConfig` and `DiagController`.
-**No downstream signature changes.** The generic parameter count stays at one:
+Когда нужна четвёртая шина, меняются только два места. Это `BoardConfig` и `DiagController`.
+**Сигнатуры зависимого кода не меняются.** Число обобщённых параметров остаётся равным одному:
 
 ```rust
 trait SmBus {
     fn smbus_read_byte(&self, addr: u8, cmd: u8) -> Result<u8, BusError>;
 }
 
-// 1. Add one associated type:
+// 1. Добавляем один связанный тип:
 trait BoardConfig {
     type Spi: SpiBus;
     type Com: ComPort;
     type I3c: I3cBus;
-    type Smb: SmBus;     // ← new
+    type Smb: SmBus;     // ← новое
 }
 
-// 2. Add one field:
+// 2. Добавляем одно поле:
 struct DiagController<Cfg: BoardConfig> {
     spi: Cfg::Spi,
     com: Cfg::Com,
     i3c: Cfg::I3c,
-    smb: Cfg::Smb,       // ← new
+    smb: Cfg::Smb,       // ← новое
 }
 
-// 3. Provide the concrete type in each config impl:
+// 3. Указываем конкретный тип в каждой реализации конфигурации:
 impl BoardConfig for ProductionBoard {
     type Spi = PlatformSpi;
     type Com = UartCom;
     type I3c = LinuxI3c;
-    type Smb = LinuxSmbus; // ← new
+    type Smb = LinuxSmbus; // ← новое
 }
 ```
 
-### When to Use This Pattern
+### Когда применять этот приём
 
-| Situation | Use Config Trait? | Alternative |
+| Ситуация | Конфигурационный трейт? | Альтернатива |
 |-----------|:-:|---|
-| 3+ trait-constrained generics on a struct | ✅ Yes | — |
-| Need to swap entire hardware/platform layer | ✅ Yes | — |
-| Only 1-2 generics | ❌ Overkill | Direct generics |
-| Need runtime polymorphism | ❌ | `dyn Trait` objects |
-| Open-ended plugin system | ❌ | Type-map / `Any` |
-| Component traits form a natural group (board, platform) | ✅ Yes | — |
+| Три и больше обобщений с ограничениями трейтов | ✅ Да | — |
+| Нужно менять весь слой оборудования или платформы | ✅ Да | — |
+| Всего одно-два обобщения | ❌ Избыточно | Прямые обобщения |
+| Нужен полиморфизм при работе | ❌ | Трейт-объекты `dyn Trait` |
+| Открытая система расширений | ❌ | Карта типов или `Any` |
+| Трейты компонентов образуют естественную группу: плата, платформа | ✅ Да | — |
 
-### Key Properties
+### Главные свойства
 
-- **One generic parameter forever** — `DiagController<Cfg>` never gains more `<A, B, C, ...>`
-- **Fully static dispatch** — no vtables, no `dyn`, no heap allocation for trait objects
-- **Clean test swapping** — define `TestBoard` with mock impls, zero conditional compilation
-- **Compile-time safety** — forget an associated type → compile error, not runtime crash
-- **Battle-tested** — this is the pattern used by Substrate/Polkadot's frame system
-  to manage 20+ associated types through a single `Config` trait
+- **Один обобщённый параметр навсегда**: у `DiagController<Cfg>` не появятся новые `<A, B, C, ...>`
+- **Полностью статическая диспетчеризация**: без vtable, `dyn` и выделения памяти под трейт-объекты
+- **Простая подмена в тестах**: `TestBoard` с подменёнными реализациями, без условной компиляции
+- **Проверка при компиляции**: забытый связанный тип даёт ошибку компиляции, а не падение при работе
+- **Проверено в бою**: этот приём применяет система `frame` в Substrate и Polkadot: более 20 связанных типов через один трейт `Config`
 
-> **Key Takeaways — Newtype & Type-State**
-> - Newtypes give compile-time type safety at zero runtime cost
-> - Type-state makes illegal state transitions a compile error, not a runtime bug
-> - Config traits tame generic parameter explosion in large systems
+> **Главное — newtype и типовое состояние**
+> - Newtype даёт типобезопасность при компиляции без затрат при работе
+> - Типовое состояние превращает недопустимый переход в ошибку компиляции, а не в ошибку при работе
+> - Конфигурационные трейты сдерживают рост числа обобщённых параметров в больших системах
 
-> **See also:** [Ch 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) for the zero-sized markers that power type-state. [Ch 2 — Traits In Depth](ch02-traits-in-depth.md) for associated types used in the config trait pattern.
+> **См. также:** [глава 4 — PhantomData](ch04-phantomdata-types-that-carry-no-data.md) разбирает маркеры нулевого размера, на которых держится типовое состояние. [Глава 2 — трейты подробно](ch02-traits-in-depth.md) объясняет связанные типы в конфигурационном трейте.
 
 ---
 
-## Case Study: Dual-Axis Typestate — Vendor × Protocol State
+## Разбор: две оси типового состояния — производитель и состояние протокола
 
-The patterns above handle one axis at a time: typestate enforces *protocol order*,
-and trait abstraction handles *multiple vendors*. Real systems often need **both
-simultaneously**: a wrapper `Handle<Vendor, State>` where available methods depend
-on *which vendor* is plugged in **and** *which state* the handle is in.
+Приёмы выше работают с одной осью за раз: типовое состояние проверяет *порядок протокола*,
+абстракция трейтов поддерживает *разных производителей*. Реальным системам часто нужны
+**обе оси сразу**: обёртка `Handle<Vendor, State>`, где доступные методы зависят и от
+*производителя*, и от *текущего состояния*.
 
-This section shows the **dual-axis conditional `impl`** pattern — where `impl`
-blocks are gated on both a vendor trait bound and a state marker trait.
+Раздел показывает приём **условных `impl` по двум осям**: блоки `impl` ограничены и
+границей трейта производителя, и маркером состояния.
 
-### The Two-Dimensional Problem
+### Двумерная задача
 
-Consider a debug probe interface (JTAG/SWD). Multiple vendors make probes, and
-every probe must be unlocked before registers become accessible. Some vendors
-additionally support direct memory reads — but only after an *extended unlock*
-that configures the memory access port:
+Рассмотрим интерфейс отладочного пробника (JTAG и SWD). Пробники делают разные
+производители. Каждый пробник нужно разблокировать, прежде чем регистры станут доступны.
+Некоторые производители дополнительно поддерживают прямой доступ к памяти, но только
+после *расширенной разблокировки*, которая настраивает порт доступа к памяти:
 
 ```mermaid
 graph LR
-    subgraph "All vendors"
+    subgraph "Все производители"
         L["🔒 Locked"] -- "unlock()" --> U["🔓 Unlocked"]
     end
-    subgraph "Memory-capable vendors only"
+    subgraph "Только производители с памятью"
         U -- "extended_unlock()" --> E["🔓🧠 ExtendedUnlocked"]
     end
 
@@ -786,15 +782,15 @@ graph LR
     style E fill:#eef,stroke:#33c
 ```
 
-The **capability matrix** — which methods exist for which (vendor, state)
-combination — is two-dimensional:
+**Матрица возможностей**, то есть какие методы есть для пары «производитель и состояние»,
+двумерна:
 
 ```mermaid
 block-beta
     columns 4
     space header1["Locked"] header2["Unlocked"] header3["ExtendedUnlocked"]
-    basic["Basic Vendor"]:1 b1["unlock()"] b2["read_reg()<br/>write_reg()"] b3["— unreachable —"]
-    memory["Memory Vendor"]:1 m1["unlock()"] m2["read_reg()<br/>write_reg()<br/>extended_unlock()"] m3["read_reg()<br/>write_reg()<br/>read_memory()<br/>write_memory()"]
+    basic["Базовый производитель"]:1 b1["unlock()"] b2["read_reg()<br/>write_reg()"] b3["— недостижимо —"]
+    memory["Производитель с памятью"]:1 m1["unlock()"] m2["read_reg()<br/>write_reg()<br/>extended_unlock()"] m3["read_reg()<br/>write_reg()<br/>read_memory()<br/>write_memory()"]
 
     style b1 fill:#ffd,stroke:#aa0
     style b2 fill:#efe,stroke:#3a3
@@ -804,23 +800,23 @@ block-beta
     style m3 fill:#eef,stroke:#33c
 ```
 
-The challenge: express this matrix **entirely at compile time**, with static
-dispatch, so that calling `extended_unlock()` on a basic probe or
-`read_memory()` on an unlocked-but-not-extended handle is a compile error.
+Задача: выразить эту матрицу **полностью при компиляции** со статической диспетчеризацией.
+Тогда вызов `extended_unlock()` на базовом пробнике или `read_memory()` на соединении
+без расширенной разблокировки будет ошибкой компиляции.
 
-### The Solution: `Jtag<V, S>` with Marker Traits
+### Решение: `Jtag<V, S>` с маркерными трейтами
 
-**Step 1 — State tokens and capability markers:**
+**Шаг 1. Маркеры состояний и возможностей:**
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// Zero-sized state tokens — no runtime cost
+// Маркеры состояний нулевого размера: затрат при работе нет
 struct Locked;
 struct Unlocked;
 struct ExtendedUnlocked;
 
-// Marker traits express which capabilities each state has
+// Маркерные трейты говорят, какие возможности есть у состояния
 trait HasRegAccess {}
 impl HasRegAccess for Unlocked {}
 impl HasRegAccess for ExtendedUnlocked {}
@@ -829,24 +825,23 @@ trait HasMemAccess {}
 impl HasMemAccess for ExtendedUnlocked {}
 ```
 
-> **Why marker traits, not just concrete states?**
-> Writing `impl<V, S: HasRegAccess> Jtag<V, S>` means `read_reg()` works in
-> *any* state with register access — today that's `Unlocked` and `ExtendedUnlocked`,
-> but if you add `DebugHalted` tomorrow, you just add one line:
-> `impl HasRegAccess for DebugHalted {}`. Every register function works with
-> it automatically — zero code changes.
+> **Зачем маркерные трейты, а не только конкретные состояния?**
+> Запись `impl<V, S: HasRegAccess> Jtag<V, S>` означает, что `read_reg()` работает в *любом*
+> состоянии с доступом к регистрам. Сегодня это `Unlocked` и `ExtendedUnlocked`. Если завтра
+> появится `DebugHalted`, достаточно одной строки: `impl HasRegAccess for DebugHalted {}`.
+> Все функции регистров заработают с ним автоматически, без правок.
 
-**Step 2 — Vendor traits (raw operations):**
+**Шаг 2. Трейты производителей с низкоуровневыми операциями:**
 
 ```rust,ignore
-// Every probe vendor implements these
+// Каждый производитель пробников реализует это
 trait JtagVendor {
     fn raw_unlock(&mut self);
     fn raw_read_reg(&self, addr: u32) -> u32;
     fn raw_write_reg(&mut self, addr: u32, val: u32);
 }
 
-// Vendors with memory access also implement this super-trait
+// Производители с доступом к памяти реализуют ещё и этот надтрейт
 trait JtagMemoryVendor: JtagVendor {
     fn raw_extended_unlock(&mut self);
     fn raw_read_memory(&self, addr: u64, buf: &mut [u8]);
@@ -854,7 +849,7 @@ trait JtagMemoryVendor: JtagVendor {
 }
 ```
 
-**Step 3 — The wrapper with conditional `impl` blocks:**
+**Шаг 3. Обёртка с условными блоками `impl`:**
 
 ```rust,ignore
 struct Jtag<V, S = Locked> {
@@ -862,7 +857,7 @@ struct Jtag<V, S = Locked> {
     _state: PhantomData<S>,
 }
 
-// Construction — always starts Locked
+// Создание: всегда в состоянии Locked
 impl<V: JtagVendor> Jtag<V, Locked> {
     fn new(vendor: V) -> Self {
         Jtag { vendor, _state: PhantomData }
@@ -874,7 +869,7 @@ impl<V: JtagVendor> Jtag<V, Locked> {
     }
 }
 
-// Register I/O — any vendor, any state with HasRegAccess
+// Работа с регистрами: любой производитель, любое состояние с HasRegAccess
 impl<V: JtagVendor, S: HasRegAccess> Jtag<V, S> {
     fn read_reg(&self, addr: u32) -> u32 {
         self.vendor.raw_read_reg(addr)
@@ -884,7 +879,7 @@ impl<V: JtagVendor, S: HasRegAccess> Jtag<V, S> {
     }
 }
 
-// Extended unlock — only memory-capable vendors, only from Unlocked
+// Расширенная разблокировка: только производители с памятью, только из Unlocked
 impl<V: JtagMemoryVendor> Jtag<V, Unlocked> {
     fn extended_unlock(mut self) -> Jtag<V, ExtendedUnlocked> {
         self.vendor.raw_extended_unlock();
@@ -892,7 +887,7 @@ impl<V: JtagMemoryVendor> Jtag<V, Unlocked> {
     }
 }
 
-// Memory I/O — only memory-capable vendors, only ExtendedUnlocked
+// Работа с памятью: только производители с памятью, только ExtendedUnlocked
 impl<V: JtagMemoryVendor, S: HasMemAccess> Jtag<V, S> {
     fn read_memory(&self, addr: u64, buf: &mut [u8]) {
         self.vendor.raw_read_memory(addr, buf);
@@ -903,81 +898,81 @@ impl<V: JtagMemoryVendor, S: HasMemAccess> Jtag<V, S> {
 }
 ```
 
-Each `impl` block encodes one cell (or row) of the capability matrix.
-The compiler enforces the matrix — no runtime checks anywhere.
+Каждый блок `impl` кодирует одну ячейку или строку матрицы возможностей. Матрицу проверяет
+компилятор, проверок при работе нет.
 
-### Vendor Implementations
+### Реализации производителей
 
-Adding a vendor means implementing raw methods on **one struct** — no
-per-state struct duplication, no delegation boilerplate:
+Новый производитель означает реализацию низкоуровневых методов на **одной структуре**.
+Копирования структуры для каждого состояния и шаблонного делегирования нет:
 
 ```rust,ignore
-// Vendor A: basic probe — register access only
+// Производитель A: базовый пробник, только доступ к регистрам
 struct BasicProbe { port: u16 }
 
 impl JtagVendor for BasicProbe {
-    fn raw_unlock(&mut self)                    { /* TAP reset sequence */ }
-    fn raw_read_reg(&self, addr: u32) -> u32    { /* DR scan */  0 }
-    fn raw_write_reg(&mut self, addr: u32, val: u32) { /* DR scan */ }
+    fn raw_unlock(&mut self)                    { /* последовательность сброса TAP */ }
+    fn raw_read_reg(&self, addr: u32) -> u32    { /* сканирование DR */  0 }
+    fn raw_write_reg(&mut self, addr: u32, val: u32) { /* сканирование DR */ }
 }
-// BasicProbe does NOT impl JtagMemoryVendor.
-// extended_unlock() will not compile on Jtag<BasicProbe, _>.
+// BasicProbe НЕ реализует JtagMemoryVendor.
+// extended_unlock() не скомпилируется для Jtag<BasicProbe, _>.
 
-// Vendor B: full-featured probe — registers + memory
+// Производитель B: полный пробник, регистры и память
 struct DapProbe { serial: String }
 
 impl JtagVendor for DapProbe {
-    fn raw_unlock(&mut self)                    { /* SWD switch, read DPIDR */ }
-    fn raw_read_reg(&self, addr: u32) -> u32    { /* AP register read */ 0 }
-    fn raw_write_reg(&mut self, addr: u32, val: u32) { /* AP register write */ }
+    fn raw_unlock(&mut self)                    { /* переключение SWD, чтение DPIDR */ }
+    fn raw_read_reg(&self, addr: u32) -> u32    { /* чтение регистра AP */ 0 }
+    fn raw_write_reg(&mut self, addr: u32, val: u32) { /* запись регистра AP */ }
 }
 
 impl JtagMemoryVendor for DapProbe {
-    fn raw_extended_unlock(&mut self)           { /* select MEM-AP, power up */ }
-    fn raw_read_memory(&self, addr: u64, buf: &mut [u8])  { /* MEM-AP read */ }
-    fn raw_write_memory(&mut self, addr: u64, data: &[u8]) { /* MEM-AP write */ }
+    fn raw_extended_unlock(&mut self)           { /* выбор MEM-AP, включение питания */ }
+    fn raw_read_memory(&self, addr: u64, buf: &mut [u8])  { /* чтение MEM-AP */ }
+    fn raw_write_memory(&mut self, addr: u64, data: &[u8]) { /* запись MEM-AP */ }
 }
 ```
 
-### What the Compiler Prevents
+### Что запрещает компилятор
 
-| Attempt | Error | Why |
+| Попытка | Ошибка | Причина |
 |---------|-------|-----|
-| `Jtag<_, Locked>::read_reg()` | no method `read_reg` | `Locked` doesn't impl `HasRegAccess` |
-| `Jtag<BasicProbe, _>::extended_unlock()` | no method `extended_unlock` | `BasicProbe` doesn't impl `JtagMemoryVendor` |
-| `Jtag<_, Unlocked>::read_memory()` | no method `read_memory` | `Unlocked` doesn't impl `HasMemAccess` |
-| Calling `unlock()` twice | value used after move | `unlock()` consumes `self` |
+| `Jtag<_, Locked>::read_reg()` | нет метода `read_reg` | `Locked` не реализует `HasRegAccess` |
+| `Jtag<BasicProbe, _>::extended_unlock()` | нет метода `extended_unlock` | `BasicProbe` не реализует `JtagMemoryVendor` |
+| `Jtag<_, Unlocked>::read_memory()` | нет метода `read_memory` | `Unlocked` не реализует `HasMemAccess` |
+| Повторный вызов `unlock()` | значение использовано после перемещения | `unlock()` расходует `self` |
 
-All four errors are caught **at compile time**. No panics, no `Option`, no runtime state enum.
+Все четыре ошибки находятся **при компиляции**. Паник, `Option` и перечисления состояния
+при работе нет.
 
-### Writing Generic Functions
+### Обобщённые функции
 
-Functions bind only the axes they care about:
+Функции ограничивают только те оси, которые им нужны:
 
 ```rust,ignore
-/// Works with ANY vendor, ANY state that grants register access.
+/// Работает с ЛЮБЫМ производителем и ЛЮБЫМ состоянием с доступом к регистрам.
 fn read_idcode<V: JtagVendor, S: HasRegAccess>(jtag: &Jtag<V, S>) -> u32 {
     jtag.read_reg(0x00)
 }
 
-/// Only compiles for memory-capable vendors in ExtendedUnlocked state.
+/// Компилируется только для производителей с памятью в состоянии ExtendedUnlocked.
 fn dump_firmware<V: JtagMemoryVendor, S: HasMemAccess>(jtag: &Jtag<V, S>) {
     let mut buf = [0u8; 256];
     jtag.read_memory(0x0800_0000, &mut buf);
 }
 ```
 
-`read_idcode` doesn't care whether you're in `Unlocked` or `ExtendedUnlocked` —
-it only requires `HasRegAccess`. This is where marker traits pay off over
-hardcoding specific states in signatures.
+`read_idcode` не важно, `Unlocked` это или `ExtendedUnlocked`: требуется только
+`HasRegAccess`. Здесь маркерные трейты выигрывают у жёстко заданных состояний в сигнатурах.
 
-### Same Pattern, Different Domain: Storage Backends
+### Тот же приём в другой области: хранилища
 
-The dual-axis technique isn't hardware-specific. Here's the same structure
-for a storage layer where some backends support transactions:
+Приём двух осей не привязан к оборудованию. Вот та же структура для слоя хранения,
+где часть хранилищ поддерживает транзакции:
 
 ```rust,ignore
-// States
+// Состояния
 struct Closed;
 struct Open;
 struct InTransaction;
@@ -986,7 +981,7 @@ trait HasReadWrite {}
 impl HasReadWrite for Open {}
 impl HasReadWrite for InTransaction {}
 
-// Vendor traits
+// Трейты хранилищ
 trait StorageBackend {
     fn raw_open(&mut self);
     fn raw_read(&self, key: &[u8]) -> Option<Vec<u8>>;
@@ -999,7 +994,7 @@ trait TransactionalBackend: StorageBackend {
     fn raw_rollback(&mut self);
 }
 
-// Wrapper
+// Обёртка
 struct Store<B, S = Closed> { backend: B, _s: PhantomData<S> }
 
 impl<B: StorageBackend> Store<B, Closed> {
@@ -1018,49 +1013,49 @@ impl<B: TransactionalBackend> Store<B, InTransaction> {
 }
 ```
 
-A flat-file backend implements `StorageBackend` only — `begin()` won't
-compile. A database backend adds `TransactionalBackend` — the full
-`Open → InTransaction → Open` cycle becomes available.
+Хранилище плоских файлов реализует только `StorageBackend`: `begin()` не скомпилируется.
+Хранилище на базе данных добавляет `TransactionalBackend`, и становится доступен полный
+цикл `Open → InTransaction → Open`.
 
-### When to Reach for This Pattern
+### Когда брать этот приём
 
-| Signal | Why dual-axis fits |
+| Признак | Почему подходят две оси |
 |--------|--------------------|
-| Two independent axes: "who provides it" and "what state is it in" | The `impl` block matrix directly encodes both |
-| Some providers have strictly more capabilities than others | Super-trait (`MemoryVendor: Vendor`) + conditional `impl` |
-| Misusing state or capability is a safety/correctness bug | Compile-time prevention > runtime checks |
-| You want static dispatch (no vtables) | `PhantomData` + generics = zero-cost |
+| Две независимые оси: «кто предоставляет» и «в каком состоянии» | Матрица блоков `impl` кодирует обе |
+| У части поставщиков строго больше возможностей | Надтрейт `MemoryVendor: Vendor` и условный `impl` |
+| Ошибка состояния или возможности — дефект безопасности или корректности | Запрет при компиляции лучше проверок при работе |
+| Нужна статическая диспетчеризация без vtable | `PhantomData` и обобщения дают отсутствие затрат |
 
-| Signal | Consider something simpler |
+| Признак | Что проще |
 |--------|---------------------------|
-| Only one axis varies (state OR vendor, not both) | Single-axis typestate or plain trait objects |
-| Three or more independent axes | Config Trait Pattern (above) bundles axes into associated types |
-| Runtime polymorphism is acceptable | `enum` state + `dyn` dispatch is simpler |
+| Меняется только одна ось: состояние ИЛИ производитель | Одна ось типового состояния или обычные трейт-объекты |
+| Три и больше независимых осей | Приём конфигурационного трейта выше: он собирает оси в связанные типы |
+| Полиморфизм при работе допустим | Перечисление состояний и `dyn` проще |
 
-> **When two axes become three or more:**
-> If you find yourself writing `Handle<V, S, D, T>` — vendor, state, debug
-> level, transport — the generic parameter list is telling you something.
-> Consider collapsing the *vendor* axis into an associated-type config trait
-> (the [Config Trait Pattern](#config-trait-pattern--taming-generic-parameter-explosion)
-> from earlier in this chapter), keeping only the *state* axis as a generic
-> parameter: `Handle<Cfg, S>`. The config trait bundles `type Vendor`, `type Transport`, etc.
-> into one parameter, and the state axis retains its compile-time transition guarantees.
-> This is a natural evolution, not a rewrite — you lift vendor-related types
-> into `Cfg` and leave the typestate machinery untouched.
+> **Когда осей становится три и больше:**
+> Если вы пишете `Handle<V, S, D, T>` (производитель, состояние, уровень отладки, транспорт),
+> список обобщённых параметров вас предупреждает. Соберите *ось производителя* в
+> конфигурационный трейт со связанными типами ([приём конфигурационного трейта](#приём-конфигурационного-трейта-против-роста-числа-параметров)
+> из начала главы), оставив обобщённым
+> только *состояние*: `Handle<Cfg, S>`. Конфигурационный трейт соберёт `type Vendor`,
+> `type Transport` и другое в один параметр, а ось состояния сохранит проверку переходов
+> при компиляции. Это естественное развитие, а не переписывание: типы производителя
+> переезжают в `Cfg`, механизм типового состояния не меняется.
 
-> **Key Takeaway:** The dual-axis pattern is the intersection of typestate and
-> trait-based abstraction. Each `impl` block maps to one cell of the
-> (vendor × state) matrix. The compiler enforces the entire matrix — no
-> runtime state checks, no impossible-state panics, no cost.
+> **Главное**: приём двух осей — пересечение типового состояния и абстракции трейтов.
+> Каждый блок `impl` соответствует одной ячейке матрицы «производитель × состояние».
+> Компилятор проверяет всю матрицу: без проверок при работе, без паник на невозможных
+> состояниях и без затрат.
 
 ---
 
-### Exercise: Type-Safe State Machine ★★ (~30 min)
+### Упражнение: типобезопасный автомат состояний ★★ (около 30 минут)
 
-Build a traffic light state machine using the type-state pattern. The light must transition `Red → Green → Yellow → Red` and no other order should be possible.
+Постройте автомат светофора на приёме типового состояния. Светофор должен переходить
+`Red → Green → Yellow → Red`, другие порядки невозможны.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::marker::PhantomData;
@@ -1105,14 +1100,13 @@ fn main() {
     let light = light.caution();     // Yellow
     let _light = light.stop();       // Red
 
-    // light.caution(); // ❌ Compile error: no method `caution` on Red
-    // TrafficLight::new().stop(); // ❌ Compile error: no method `stop` on Red
+    // light.caution(); // ❌ Ошибка компиляции: у Red нет метода caution
+    // TrafficLight::new().stop(); // ❌ Ошибка компиляции: у Red нет метода stop
 }
 ```
 
-**Key takeaway**: Invalid transitions are compile errors, not runtime panics.
+**Главное**: недопустимые переходы дают ошибку компиляции, а не панику при работе.
 
 </details>
 
 ***
-

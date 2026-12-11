@@ -1,48 +1,52 @@
-# Why C/C++ Developers Need Rust
+# Зачем разработчику на C и C++ нужен Rust
 
-> **What you'll learn:**
-> - The full list of problems Rust eliminates — memory safety, undefined behavior, data races, and more
-> - Why `shared_ptr`, `unique_ptr`, and other C++ mitigations are bandaids, not solutions
-> - Concrete C and C++ vulnerability examples that are structurally impossible in safe Rust
+> **Что вы изучите:**
+> - полный перечень проблем, которые устраняет Rust: безопасность памяти, неопределённое поведение, гонки данных и не только
+> - почему `shared_ptr`, `unique_ptr` и прочие средства C++ это временные заплатки, а не решения
+> - конкретные примеры уязвимостей C и C++, которые структурно невозможны в безопасном Rust
 
-> **Want to skip straight to code?** Jump to [Show me some code](ch02-getting-started.md#enough-talk-already-show-me-some-code)
+> **Хотите сразу перейти к коду?** Смотрите раздел [Покажите код](ch02-getting-started.md#хватит-слов-покажите-код)
 
-## What Rust Eliminates — The Complete List
+## Что Rust устраняет: полный перечень
 
-Before diving into examples, here's the executive summary. Safe Rust **structurally prevents** every issue in this list — not through discipline, tooling, or code review, but through the type system and compiler:
+До примеров дадим краткую сводку. Безопасный Rust **структурно предотвращает** каждую
+проблему из списка не через дисциплину, инструменты или рецензии, а через систему типов
+и компилятор:
 
-| **Eliminated Issue** | **C** | **C++** | **How Rust Prevents It** |
+| **Устранённая проблема** | **C** | **C++** | **Как Rust её предотвращает** |
 |----------------------|:-----:|:-------:|--------------------------|
-| Buffer overflows / underflows | ✅ | ✅ | All arrays, slices, and strings carry bounds; indexing is checked at runtime |
-| Memory leaks (no GC needed) | ✅ | ✅ | `Drop` trait = RAII done right; automatic cleanup, no Rule of Five |
-| Dangling pointers | ✅ | ✅ | Lifetime system proves references outlive their referent at compile time |
-| Use-after-free | ✅ | ✅ | Ownership system makes this a compile error |
-| Use-after-move | — | ✅ | Moves are **destructive** — the original binding ceases to exist |
-| Uninitialized variables | ✅ | ✅ | All variables must be initialized before use; compiler enforces it |
-| Integer overflow / underflow UB | ✅ | ✅ | Debug builds panic on overflow; release builds wrap (defined behavior either way) |
-| NULL pointer dereferences / SEGVs | ✅ | ✅ | No null pointers; `Option<T>` forces explicit handling |
-| Data races | ✅ | ✅ | `Send`/`Sync` traits + borrow checker make data races a compile error |
-| Uncontrolled side-effects | ✅ | ✅ | Immutability by default; mutation requires explicit `mut` |
-| No inheritance (better maintainability) | — | ✅ | Traits + composition replace class hierarchies; promotes reuse without coupling |
-| No exceptions; predictable control flow | — | ✅ | Errors are values (`Result<T, E>`); impossible to ignore, no hidden `throw` paths |
-| Iterator invalidation | — | ✅ | Borrow checker forbids mutating a collection while iterating |
-| Reference cycles / leaked finalizers | — | ✅ | Ownership is tree-shaped; `Rc` cycles are opt-in and catchable with `Weak` |
-| No forgotten mutex unlocks | ✅ | ✅ | `Mutex<T>` wraps the data; lock guard is the only way to access it |
-| Undefined behavior (general) | ✅ | ✅ | Safe Rust has **zero** undefined behavior; `unsafe` blocks are explicit and auditable |
+| Переполнение и недобор буфера | ✅ | ✅ | У массивов, срезов и строк есть границы; индексация проверяется при работе |
+| Утечки памяти, сборщик мусора не нужен | ✅ | ✅ | Трейт `Drop` это правильная RAII: автоматическая очистка без правила пяти |
+| Висячие указатели | ✅ | ✅ | Система времён жизни доказывает при компиляции, что ссылка переживает данные |
+| Использование после освобождения | ✅ | ✅ | Система владения делает это ошибкой компиляции |
+| Использование после перемещения | — | ✅ | Перемещение **разрушающе**: исходное имя перестаёт существовать |
+| Неинициализированные переменные | ✅ | ✅ | Каждую переменную нужно инициализировать до применения, компилятор это требует |
+| Неопределённое поведение при переполнении целых | ✅ | ✅ | В отладочной сборке переполнение даёт панику, в выпускной происходит заворачивание; и то, и другое определено стандартом |
+| Разыменование NULL и падения SEGV | ✅ | ✅ | Указателей null нет; `Option<T>` требует явной обработки |
+| Гонки данных | ✅ | ✅ | Трейты `Send` и `Sync` вместе с проверкой заимствований делают их ошибкой компиляции |
+| Неконтролируемые побочные эффекты | ✅ | ✅ | Неизменяемость по умолчанию; изменение требует явного `mut` |
+| Наследования нет, сопровождение проще | — | ✅ | Трейты и композиция заменяют иерархии классов, дают повторное применение без связанности |
+| Исключений нет, переходы управления предсказуемы | — | ✅ | Ошибки это значения `Result<T, E>`: их нельзя проигнорировать, скрытых путей `throw` нет |
+| Инвалидация итераторов | — | ✅ | Проверка заимствований не даёт изменять коллекцию во время перебора |
+| Циклические ссылки и потерянные финализаторы | — | ✅ | Владение имеет форму дерева; циклы `Rc` задаются явно и разрываются через `Weak` |
+| Забытые снятия блокировки мьютекса | ✅ | ✅ | `Mutex<T>` обёртывает данные; страж блокировки это единственный путь к ним |
+| Неопределённое поведение в целом | ✅ | ✅ | В безопасном Rust неопределённого поведения **нет**; блоки `unsafe` задаются явно и поддаются проверке |
 
-> **Bottom line:** These aren't aspirational goals enforced by coding standards. They are **compile-time guarantees**. If your code compiles, these bugs cannot exist.
+> **Итог:** это не пожелания, которые обеспечивают соглашения о коде. Это **гарантии
+> компиляции**. Если код компилируется, перечисленных ошибок в нём быть не может.
 
 ---
 
-## The Problems Shared by C and C++
+## Проблемы, общие для C и C++
 
-> **Want to skip the examples?** Jump to [How Rust Addresses All of This](#how-rust-addresses-all-of-this) or straight to [Show me some code](ch02-getting-started.md#enough-talk-already-show-me-some-code)
+> **Хотите пропустить примеры?** Переходите к разделу [Как Rust справляется со всем этим](#как-rust-справляется-со-всем-этим) или сразу к [Покажите код](ch02-getting-started.md#хватит-слов-покажите-код)
 
-Both languages share a core set of memory safety problems that are the root cause of over 70% of CVEs (Common Vulnerabilities and Exposures):
+У обоих языков есть общий набор проблем безопасности памяти. Эти проблемы служат причиной
+более 70% уязвимостей CVE, то есть общих уязвимостей и раскрытий.
 
-### Buffer overflows
+### Переполнение буфера
 
-C arrays, pointers, and strings have no intrinsic bounds. It is trivially easy to exceed them:
+У массивов, указателей и строк в C нет собственных границ. Превысить их очень легко:
 
 ```c
 #include <stdlib.h>
@@ -50,70 +54,76 @@ C arrays, pointers, and strings have no intrinsic bounds. It is trivially easy t
 
 void buffer_dangers() {
     char buffer[10];
-    strcpy(buffer, "This string is way too long!");  // Buffer overflow
+    strcpy(buffer, "This string is way too long!");  // Переполнение буфера
 
     int arr[5] = {1, 2, 3, 4, 5};
-    int *ptr = arr;           // Loses size information
-    ptr[10] = 42;             // No bounds check — undefined behavior
+    int *ptr = arr;           // Теряется сведения о размере
+    ptr[10] = 42;             // Проверки границ нет: неопределённое поведение
 }
 ```
 
-In C++, `std::vector::operator[]` still performs no bounds checking. Only `.at()` does — and who catches the exception?
+В C++ `std::vector::operator[]` тоже не проверяет границы. Проверяет только `.at()`, и кто
+поймает исключение?
 
-### Dangling pointers and use-after-free
+### Висячие указатели и использование после освобождения
 
 ```c
 int *bar() {
     int i = 42;
-    return &i;    // Returns address of stack variable — dangling!
+    return &i;    // Возвращает адрес локальной переменной: висячий указатель!
 }
 
 void use_after_free() {
     char *p = (char *)malloc(20);
     free(p);
-    *p = '\0';   // Use after free — undefined behavior
+    *p = '\0';   // Использование после освобождения: неопределённое поведение
 }
 ```
 
-### Uninitialized variables and undefined behavior
+### Неинициализированные переменные и неопределённое поведение
 
-C and C++ both allow uninitialized variables. The resulting values are indeterminate, and reading them is undefined behavior:
+C и C++ разрешают неинициализированные переменные. Значения получаются неопределёнными,
+а чтение их даёт неопределённое поведение:
 
 ```c
-int x;               // Uninitialized
-if (x > 0) { ... }  // UB — x could be anything
+int x;               // Не инициализирована
+if (x > 0) { ... }  // Неопределённое поведение: в x может быть что угодно
 ```
 
-Integer overflow is **defined** in C for unsigned types but **undefined** for signed types. In C++, signed overflow is also undefined behavior. Both compilers can and do exploit this for "optimizations" that break programs in surprising ways.
+Для беззнаковых типов переполнение целых **определено** стандартом C, а для знаковых
+**не определено**. В C++ переполнение знаковых тоже даёт неопределённое поведение. Оба
+компилятора могут и действительно используют это для «оптимизаций», которые ломают программы
+неожиданным образом.
 
-### NULL pointer dereferences
+### Разыменование NULL
 
 ```c
 int *ptr = NULL;
-*ptr = 42;           // SEGV — but the compiler won't stop you
+*ptr = 42;           // Падение SEGV, но компилятор не остановит
 ```
 
-In C++, `std::optional<T>` helps but is verbose and often bypassed with `.value()` which throws.
+В C++ помогает `std::optional<T>`, но он многословен, и его часто обходят через `.value()`,
+который даёт исключение.
 
-### The visualization: shared problems
+### Схема общих проблем
 
 ```mermaid
 graph TD
-    ROOT["C/C++ Memory Safety Issues"] --> BUF["Buffer Overflows"]
-    ROOT --> DANGLE["Dangling Pointers"]
-    ROOT --> UAF["Use-After-Free"]
-    ROOT --> UNINIT["Uninitialized Variables"]
-    ROOT --> NULL["NULL Dereferences"]
-    ROOT --> UB["Undefined Behavior"]
-    ROOT --> RACE["Data Races"]
+    ROOT["Проблемы безопасности памяти C и C++"] --> BUF["Переполнение буфера"]
+    ROOT --> DANGLE["Висячие указатели"]
+    ROOT --> UAF["Использование после освобождения"]
+    ROOT --> UNINIT["Неинициализированные переменные"]
+    ROOT --> NULL["Разыменование NULL"]
+    ROOT --> UB["Неопределённое поведение"]
+    ROOT --> RACE["Гонки данных"]
 
-    BUF --> BUF1["No bounds on arrays/pointers"]
-    DANGLE --> DANGLE1["Returning stack addresses"]
-    UAF --> UAF1["Reusing freed memory"]
-    UNINIT --> UNINIT1["Indeterminate values"]
-    NULL --> NULL1["No forced null checks"]
-    UB --> UB1["Signed overflow, aliasing"]
-    RACE --> RACE1["No compile-time safety"]
+    BUF --> BUF1["Границ у массивов и указателей нет"]
+    DANGLE --> DANGLE1["Возврат адресов со стека"]
+    UAF --> UAF1["Повторное использование освобождённой памяти"]
+    UNINIT --> UNINIT1["Неопределённые значения"]
+    NULL --> NULL1["Проверки на null не обязательны"]
+    UB --> UB1["Переполнение со знаком, наложение ссылок"]
+    RACE --> RACE1["Гарантий при компиляции нет"]
 
     style ROOT fill:#ff6b6b,color:#000
     style BUF fill:#ffa07a,color:#000
@@ -127,151 +137,159 @@ graph TD
 
 ---
 
-## C++ Adds More Problems on Top
+## C++ добавляет ещё проблемы
 
-> **C audience**: You can [skip ahead to How Rust Addresses These Issues](#how-rust-addresses-all-of-this) if you don't use C++.
+> **Читателю, работающему только с C**: если вы не пишете на C++, переходите к разделу [Как Rust решает эти задачи](#как-rust-справляется-со-всем-этим).
 >
-> **Want to skip straight to code?** Jump to [Show me some code](ch02-getting-started.md#enough-talk-already-show-me-some-code)
+> **Хотите сразу перейти к коду?** Смотрите раздел [Покажите код](ch02-getting-started.md#хватит-слов-покажите-код)
 
-C++ introduced smart pointers, RAII, move semantics, and exceptions to address C's problems. These are **bandaids, not cures** — they shift the failure mode from "crash at runtime" to "subtler bug at runtime":
+C++ ввёл умные указатели, RAII, семантику перемещения и исключения, чтобы решить проблемы C.
+Это **временные заплатки, а не решения**: они переносят отказ из «падения при работе»
+в «более тонкую ошибку при работе».
 
-### `unique_ptr` and `shared_ptr` — bandaids, not solutions
+### `unique_ptr` и `shared_ptr`: заплатки, а не решения
 
-C++ smart pointers are a significant improvement over raw `malloc`/`free`, but they don't solve the underlying problems:
+Умные указатели C++ это заметный шаг вперёд по сравнению с `malloc` и `free`, но
+основные проблемы они не решают:
 
-| C++ Mitigation | What It Fixes | What It **Doesn't** Fix |
+| Средство C++ | Что исправляет | Что **не** исправляет |
 |----------------|---------------|------------------------|
-| `std::unique_ptr` | Prevents leaks via RAII | **Use-after-move** still compiles; leaves a zombie nullptr |
-| `std::shared_ptr` | Shared ownership | **Reference cycles** leak silently; `weak_ptr` discipline is manual |
-| `std::optional` | Replaces some null use | `.value()` **throws** if empty — hidden control flow |
-| `std::string_view` | Avoids copies | **Dangling** if the source string is freed — no lifetime checking |
-| Move semantics | Efficient transfers | Moved-from objects are in a **"valid but unspecified state"** — UB waiting to happen |
-| RAII | Automatic cleanup | Requires the **Rule of Five** to get right; one mistake breaks everything |
+| `std::unique_ptr` | Не даёт утечек через RAII | **Использование после перемещения** компилируется; остаётся нулевой указатель-зомби |
+| `std::shared_ptr` | Общее владение | **Циклические ссылки** утекают молча; дисциплину `weak_ptr` обеспечивает программист |
+| `std::optional` | Заменяет часть применений null | `.value()` **даёт исключение**, если значения нет: скрытый переход управления |
+| `std::string_view` | Избавляет от копий | **Висячий вид**, если исходную строку освободили: проверки времён жизни нет |
+| Семантика перемещения | Эффективная передача | Перемещённый объект остаётся в **«годном, но неопределённом состоянии»**: заготовка для неопределённого поведения |
+| RAII | Автоматическая очистка | Требует **правила пяти**; одна ошибка ломает всё |
 
 ```cpp
-// unique_ptr: use-after-move compiles cleanly
+// unique_ptr: использование после перемещения компилируется без замечаний
 std::unique_ptr<int> ptr = std::make_unique<int>(42);
 std::unique_ptr<int> ptr2 = std::move(ptr);
-std::cout << *ptr;  // Compiles! Undefined behavior at runtime.
-                     // In Rust, this is a compile error: "value used after move"
+std::cout << *ptr;  // Компилируется! Неопределённое поведение при работе.
+                     // В Rust это ошибка компиляции: значение применено после перемещения
 ```
 
 ```cpp
-// shared_ptr: reference cycles leak silently
+// shared_ptr: циклические ссылки утекают молча
 struct Node {
     std::shared_ptr<Node> next;
-    std::shared_ptr<Node> parent;  // Cycle! Destructor never called.
+    std::shared_ptr<Node> parent;  // Цикл! Деструктор не вызовется никогда.
 };
 auto a = std::make_shared<Node>();
 auto b = std::make_shared<Node>();
 a->next = b;
-b->parent = a;  // Memory leak — ref count never reaches 0
-                 // In Rust, Rc<T> + Weak<T> makes cycles explicit and breakable
+b->parent = a;  // Утечка памяти: счётчик ссылок не дойдёт до нуля.
+                 // В Rust Rc<T> и Weak<T> делают циклы явными и разрываемыми
 ```
 
-### Use-after-move — the silent killer
+### Использование после перемещения: тихий убийца
 
-C++ `std::move` is not a move — it's a cast. The original object remains in a "valid but unspecified state". The compiler lets you keep using it:
+`std::move` в C++ это не перемещение, а приведение типа. Исходный объект остаётся в «годном,
+но неопределённом состоянии». Компилятор позволяет продолжать им пользоваться:
 
 ```cpp
 auto vec = std::make_unique<std::vector<int>>({1, 2, 3});
 auto vec2 = std::move(vec);
-vec->size();  // Compiles! But dereferencing nullptr — crash at runtime
+vec->size();  // Компилируется! Но это разыменование nullptr: падение при работе
 ```
 
-In Rust, moves are **destructive**. The original binding is gone:
+В Rust перемещение **разрушающе**. Исходного имени больше нет:
 
 ```rust
 let vec = vec![1, 2, 3];
-let vec2 = vec;           // Move — vec is consumed
-// vec.len();             // Compile error: value used after move
+let vec2 = vec;           // Перемещение: vec израсходован
+// vec.len();             // Ошибка компиляции: значение применено после перемещения
 ```
 
-### Iterator invalidation — real bugs from production C++
+### Инвалидация итераторов: настоящие ошибки из рабочего C++
 
-These aren't contrived examples — they represent **real bug patterns** found in large C++ codebases:
+Это не искусственные примеры, а **настоящие образцы ошибок** из больших баз кода C++:
 
 ```cpp
-// BUG 1: erase without reassigning iterator (undefined behavior)
+// ОШИБКА 1. erase без присваивания итератора: неопределённое поведение
 while (it != pending_faults.end()) {
     if (*it != nullptr && (*it)->GetId() == fault->GetId()) {
-        pending_faults.erase(it);   // ← iterator invalidated!
-        removed_count++;            //   next loop uses dangling iterator
+        pending_faults.erase(it);   // ← итератор стал негодным!
+        removed_count++;            //   следующий проход использует висячий итератор
     } else {
         ++it;
     }
 }
-// Fix: it = pending_faults.erase(it);
+// Исправление: it = pending_faults.erase(it);
 ```
 
 ```cpp
-// BUG 2: index-based erase skips elements
+// ОШИБКА 2. Удаление по индексу пропускает элементы
 for (auto i = 0; i < entries.size(); i++) {
     if (config_status == ConfigDisable::Status::Disabled) {
-        entries.erase(entries.begin() + i);  // ← shifts elements
-    }                                         //   i++ skips the shifted one
+        entries.erase(entries.begin() + i);  // ← элементы сдвигаются
+    }                                         //   i++ пропускает сдвинутый элемент
 }
 ```
 
 ```cpp
-// BUG 3: one erase path correct, the other isn't
+// ОШИБКА 3. Один путь удаления верный, второй нет
 while (it != incomplete_ids.end()) {
     if (current_action == nullptr) {
-        incomplete_ids.erase(it);  // ← BUG: iterator not reassigned
+        incomplete_ids.erase(it);  // ← ОШИБКА: итератор не присвоен заново
         continue;
     }
-    it = incomplete_ids.erase(it); // ← Correct path
+    it = incomplete_ids.erase(it); // ← Верный путь
 }
 ```
 
-**These compile without any warning.** In Rust, the borrow checker makes all three a compile error — you cannot mutate a collection while iterating over it, period.
+**Всё это компилируется без единого предупреждения.** В Rust проверка заимствований делает
+все три случая ошибкой компиляции: изменять коллекцию во время перебора нельзя, и точка.
 
-### Exception safety and the `dynamic_cast`/`new` pattern
+### Безопасность исключений и шаблон с `dynamic_cast` и `new`
 
-Modern C++ codebases still lean heavily on patterns that have no compile-time safety:
+Современные базы кода на C++ всё ещё сильно опираются на приёмы без гарантий при компиляции:
 
 ```cpp
-// Typical C++ factory pattern — every branch is a potential bug
+// Типичный шаблон фабрики на C++: каждая ветвь это возможная ошибка
 DriverBase* driver = nullptr;
 if (dynamic_cast<ModelA*>(device)) {
     driver = new DriverForModelA(framework);
 } else if (dynamic_cast<ModelB*>(device)) {
     driver = new DriverForModelB(framework);
 }
-// What if driver is still nullptr? What if new throws? Who owns driver?
+// А если driver всё ещё nullptr? А если new даст исключение? Кому принадлежит driver?
 ```
 
-In a typical 100K-line C++ codebase you might find hundreds of `dynamic_cast` calls (each a potential runtime failure), hundreds of raw `new` calls (each a potential leak), and hundreds of `virtual`/`override` methods (vtable overhead everywhere).
+В типичной базе кода на C++ в 100 тысяч строк можно найти сотни вызовов `dynamic_cast`,
+каждый из которых может отказать при работе, сотни вызовов `new` без умного указателя,
+каждый из которых может дать утечку, и сотни методов `virtual` и `override` с накладными
+расходами на таблицы виртуальных методов повсюду.
 
-### Dangling references and lambda captures
+### Висячие ссылки и захват в лямбдах
 
 ```cpp
 int& get_reference() {
     int x = 42;
-    return x;  // Dangling reference — compiles, UB at runtime
+    return x;  // Висячая ссылка: компилируется, при работе неопределённое поведение
 }
 
 auto make_closure() {
     int local = 42;
-    return [&local]() { return local; };  // Dangling capture!
+    return [&local]() { return local; };  // Захват висячей ссылки!
 }
 ```
 
-### The visualization: C++ additional problems
+### Схема дополнительных проблем C++
 
 ```mermaid
 graph TD
-    ROOT["C++ Additional Problems<br/>(on top of C issues)"] --> UAM["Use-After-Move"]
-    ROOT --> CYCLE["Reference Cycles"]
-    ROOT --> ITER["Iterator Invalidation"]
-    ROOT --> EXC["Exception Safety"]
-    ROOT --> TMPL["Template Error Messages"]
+    ROOT["Дополнительные проблемы C++<br/>поверх проблем C"] --> UAM["Использование после перемещения"]
+    ROOT --> CYCLE["Циклические ссылки"]
+    ROOT --> ITER["Инвалидация итераторов"]
+    ROOT --> EXC["Безопасность исключений"]
+    ROOT --> TMPL["Сообщения об ошибках шаблонов"]
 
-    UAM --> UAM1["std::move leaves zombie<br/>Compiles without warning"]
-    CYCLE --> CYCLE1["shared_ptr cycles leak<br/>Destructor never called"]
-    ITER --> ITER1["erase() invalidates iterators<br/>Real production bugs"]
-    EXC --> EXC1["Partial construction<br/>new without try/catch"]
-    TMPL --> TMPL1["30+ lines of nested<br/>template instantiation errors"]
+    UAM --> UAM1["std::move оставляет зомби<br/>Компилируется без предупреждений"]
+    CYCLE --> CYCLE1["Циклы shared_ptr утекают<br/>Деструктор не вызывается"]
+    ITER --> ITER1["erase() делает итераторы негодными<br/>Настоящие ошибки в работе"]
+    EXC --> EXC1["Частичное создание объекта<br/>new без try и catch"]
+    TMPL --> TMPL1["Более 30 строк вложенных<br/>ошибок создания шаблонов"]
 
     style ROOT fill:#ff6b6b,color:#000
     style UAM fill:#ffa07a,color:#000
@@ -283,65 +301,65 @@ graph TD
 
 ---
 
-## How Rust Addresses All of This
+## Как Rust справляется со всем этим
 
-Every problem listed above — from both C and C++ — is prevented by Rust's compile-time guarantees:
+Каждую проблему из списка выше, из C и из C++, предотвращают гарантии компиляции Rust:
 
-| Problem | Rust's Solution |
+| Проблема | Решение в Rust |
 |---------|-----------------|
-| Buffer overflows | Slices carry length; indexing is bounds-checked |
-| Dangling pointers / use-after-free | Lifetime system proves references are valid at compile time |
-| Use-after-move | Moves are destructive — compiler refuses to let you touch the original |
-| Memory leaks | `Drop` trait = RAII without the Rule of Five; automatic, correct cleanup |
-| Reference cycles | Ownership is tree-shaped; `Rc` + `Weak` makes cycles explicit |
-| Iterator invalidation | Borrow checker forbids mutating a collection while borrowing it |
-| NULL pointers | No null. `Option<T>` forces explicit handling via pattern matching |
-| Data races | `Send`/`Sync` traits make data races a compile error |
-| Uninitialized variables | All variables must be initialized; compiler enforces it |
-| Integer UB | Debug panics on overflow; release wraps (both defined behavior) |
-| Exceptions | No exceptions; `Result<T, E>` is visible in type signatures, propagated with `?` |
-| Inheritance complexity | Traits + composition; no Diamond Problem, no vtable fragility |
-| Forgotten mutex unlocks | `Mutex<T>` wraps the data; lock guard is the only access path |
+| Переполнение буфера | Срез несёт длину; индексация проверяет границы |
+| Висячие указатели и использование после освобождения | Система времён жизни доказывает годность ссылок при компиляции |
+| Использование после перемещения | Перемещение разрушающе: компилятор не даёт обратиться к исходному значению |
+| Утечки памяти | Трейт `Drop` это RAII без правила пяти: очистка автоматическая и правильная |
+| Циклические ссылки | Владение имеет форму дерева; `Rc` и `Weak` делают циклы явными |
+| Инвалидация итераторов | Проверка заимствований не даёт изменять коллекцию, пока она заимствована |
+| Указатели NULL | Null нет. `Option<T>` требует явной обработки через сопоставление с образцом |
+| Гонки данных | Трейты `Send` и `Sync` делают гонки данных ошибкой компиляции |
+| Неинициализированные переменные | Все переменные нужно инициализировать, компилятор это требует |
+| Неопределённое поведение при переполнении | В отладочной сборке паника, в выпускной заворачивание; и то, и другое определено |
+| Исключения | Исключений нет; `Result<T, E>` виден в сигнатуре типа и передаётся через `?` |
+| Сложность наследования | Трейты и композиция: нет ромбовидной проблемы, нет хрупкости таблиц методов |
+| Забытые снятия блокировки мьютекса | `Mutex<T>` обёртывает данные; страж блокировки это единственный путь к ним |
 
 ```rust
 fn rust_prevents_everything() {
-    // ✅ No buffer overflow — bounds checked
+    // ✅ Переполнения буфера нет: границы проверяются
     let arr = [1, 2, 3, 4, 5];
-    // arr[10];  // panic at runtime, never UB
+    // arr[10];  // паника при работе, неопределённого поведения нет
 
-    // ✅ No use-after-move — compile error
+    // ✅ Использования после перемещения нет: ошибка компиляции
     let data = vec![1, 2, 3];
     let moved = data;
-    // data.len();  // error: value used after move
+    // data.len();  // ошибка: значение применено после перемещения
 
-    // ✅ No dangling pointer — lifetime error
+    // ✅ Висячего указателя нет: ошибка времён жизни
     // let r;
-    // { let x = 5; r = &x; }  // error: x does not live long enough
+    // { let x = 5; r = &x; }  // ошибка: x живёт недостаточно долго
 
-    // ✅ No null — Option forces handling
+    // ✅ Null нет: Option требует обработки
     let maybe: Option<i32> = None;
-    // maybe.unwrap();  // panic, but you'd use match or if let instead
+    // maybe.unwrap();  // паника, но вместо этого применяют match или if let
 
-    // ✅ No data race — compile error
+    // ✅ Гонки данных нет: ошибка компиляции
     // let mut shared = vec![1, 2, 3];
-    // std::thread::spawn(|| shared.push(4));  // error: closure may outlive
-    // shared.push(5);                         //   borrowed value
+    // std::thread::spawn(|| shared.push(4));  // ошибка: замыкание может пережить
+    // shared.push(5);                         //   заимствованное значение
 }
 ```
 
-### Rust's safety model — the full picture
+### Модель безопасности Rust целиком
 
 ```mermaid
 graph TD
-    RUST["Rust Safety Guarantees"] --> OWN["Ownership System"]
-    RUST --> BORROW["Borrow Checker"]
-    RUST --> TYPES["Type System"]
-    RUST --> TRAITS["Send/Sync Traits"]
+    RUST["Гарантии безопасности Rust"] --> OWN["Система владения"]
+    RUST --> BORROW["Проверка заимствований"]
+    RUST --> TYPES["Система типов"]
+    RUST --> TRAITS["Трейты Send и Sync"]
 
-    OWN --> OWN1["No use-after-free<br/>No use-after-move<br/>No double-free"]
-    BORROW --> BORROW1["No dangling references<br/>No iterator invalidation<br/>No data races through refs"]
-    TYPES --> TYPES1["No NULL (Option&lt;T&gt;)<br/>No exceptions (Result&lt;T,E&gt;)<br/>No uninitialized values"]
-    TRAITS --> TRAITS1["No data races<br/>Send = safe to transfer<br/>Sync = safe to share"]
+    OWN --> OWN1["Нет использования после освобождения<br/>Нет применения после перемещения<br/>Нет двойного освобождения"]
+    BORROW --> BORROW1["Нет висячих ссылок<br/>Нет инвалидации итераторов<br/>Нет гонок данных через ссылки"]
+    TYPES --> TYPES1["Нет NULL: Option&lt;T&gt;<br/>Нет исключений: Result&lt;T,E&gt;<br/>Нет неинициализированных значений"]
+    TRAITS --> TRAITS1["Нет гонок данных<br/>Send: можно передать<br/>Sync: можно разделить"]
 
     style RUST fill:#51cf66,color:#000
     style OWN fill:#91e5a3,color:#000
@@ -350,20 +368,20 @@ graph TD
     style TRAITS fill:#91e5a3,color:#000
 ```
 
-## Quick Reference: C vs C++ vs Rust
+## Краткий справочник: C, C++ и Rust
 
-| **Concept** | **C** | **C++** | **Rust** | **Key Difference** |
+| **Понятие** | **C** | **C++** | **Rust** | **Главное отличие** |
 |-------------|-------|---------|----------|-------------------|
-| Memory management | `malloc()/free()` | `unique_ptr`, `shared_ptr` | `Box<T>`, `Rc<T>`, `Arc<T>` | Automatic, no cycles, no zombies |
-| Arrays | `int arr[10]` | `std::vector<T>`, `std::array<T>` | `Vec<T>`, `[T; N]` | Bounds checking by default |
-| Strings | `char*` with `\0` | `std::string`, `string_view` | `String`, `&str` | UTF-8 guaranteed, lifetime-checked |
-| References | `int*` (raw) | `T&`, `T&&` (move) | `&T`, `&mut T` | Lifetime + borrow checking |
-| Polymorphism | Function pointers | Virtual functions, inheritance | Traits, trait objects | Composition over inheritance |
-| Generics | Macros / `void*` | Templates | Generics + trait bounds | Clear error messages |
-| Error handling | Return codes, `errno` | Exceptions, `std::optional` | `Result<T, E>`, `Option<T>` | No hidden control flow |
-| NULL safety | `ptr == NULL` | `nullptr`, `std::optional<T>` | `Option<T>` | Forced null checking |
-| Thread safety | Manual (pthreads) | Manual (`std::mutex`, etc.) | Compile-time `Send`/`Sync` | Data races impossible |
-| Build system | Make, CMake | CMake, Make, etc. | Cargo | Integrated toolchain |
-| Undefined behavior | Rampant | Subtle (signed overflow, aliasing) | Zero in safe code | Safety guaranteed |
+| Управление памятью | `malloc()/free()` | `unique_ptr`, `shared_ptr` | `Box<T>`, `Rc<T>`, `Arc<T>` | Автоматически, без циклов и зомби |
+| Массивы | `int arr[10]` | `std::vector<T>`, `std::array<T>` | `Vec<T>`, `[T; N]` | Проверка границ по умолчанию |
+| Строки | `char*` с `\0` | `std::string`, `string_view` | `String`, `&str` | Гарантия UTF-8, проверка времён жизни |
+| Ссылки | `int*`, сырой указатель | `T&`, `T&&` для перемещения | `&T`, `&mut T` | Времена жизни и проверка заимствований |
+| Полиморфизм | Указатели на функции | Виртуальные функции, наследование | Трейты, объекты трейтов | Композиция вместо наследования |
+| Обобщённые типы | Макросы и `void*` | Шаблоны | Обобщённые типы и границы трейтов | Понятные сообщения об ошибках |
+| Обработка ошибок | Коды возврата, `errno` | Исключения, `std::optional` | `Result<T, E>`, `Option<T>` | Скрытых переходов управления нет |
+| Безопасность при NULL | `ptr == NULL` | `nullptr`, `std::optional<T>` | `Option<T>` | Проверка на null обязательна |
+| Потокобезопасность | Вручную на pthreads | Вручную через `std::mutex` и прочее | `Send` и `Sync` при компиляции | Гонки данных невозможны |
+| Система сборки | Make, CMake | CMake, Make и прочие | Cargo | Единый набор инструментов |
+| Неопределённое поведение | Повсеместно | Скрытое: переполнение со знаком, наложение ссылок | Отсутствует в безопасном коде | Безопасность гарантирована |
 
 ***

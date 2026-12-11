@@ -1,12 +1,12 @@
-# Rust concurrency
+# Параллелизм в Rust
 
-> **What you'll learn:** Rust's concurrency model — threads, `Send`/`Sync` marker traits, `Mutex<T>`, `Arc<T>`, channels, and how the compiler prevents data races at compile time. No runtime overhead for thread safety you don't use.
+> **Что вы изучите:** модель параллелизма Rust: потоки, маркерные трейты `Send` и `Sync`, `Mutex<T>`, `Arc<T>`, каналы и то, как компилятор не даёт появиться гонкам данных при компиляции. За безопасность, которую вы не применяете, платить при работе не нужно.
 
-- Rust has built-in support for concurrency, similar to `std::thread` in C++
-    - Key difference: Rust **prevents data races at compile time** through `Send` and `Sync` marker traits
-    - In C++, sharing a `std::vector` across threads without a mutex is UB but compiles fine. In Rust, it won't compile.
-    - `Mutex<T>` in Rust wraps the **data**, not just the access — you literally cannot read the data without locking
-- The `thread::spawn()` can be used to create a separate thread that executes the closure `||` in parallel
+- В Rust есть встроенная поддержка параллелизма, подобная `std::thread` в C++
+    - Главное отличие: Rust **не даёт появиться гонкам данных при компиляции** благодаря маркерным трейтам `Send` и `Sync`
+    - В C++ совместное применение `std::vector` из нескольких потоков без мьютекса даёт неопределённое поведение, но компилируется. В Rust такой код не скомпилируется.
+    - `Mutex<T>` в Rust обёртывает **данные**, а не только доступ: прочитать данные без блокировки буквально нельзя
+- ```thread::spawn()``` создаёт отдельный поток, который параллельно выполняет замыкание ```||```
 ```rust
 use std::thread;
 use std::time::Duration;
@@ -23,13 +23,13 @@ fn main() {
         thread::sleep(Duration::from_millis(5));
     }
 
-    handle.join().unwrap(); // The handle.join() ensures that the spawned thread exits
+    handle.join().unwrap(); // handle.join() дожидается завершения запущенного потока
 }
 ```
 
-# Rust concurrency
-- ```thread::scope()``` can be used in cases where it is necessary to borrow from the environment. This works because ```thread::scope``` waits until the internal thread returns
-- Try executing this exercise without ```thread::scope``` to see the issue
+# Параллелизм в Rust
+- ```thread::scope()``` нужен там, где требуется заимствовать данные из окружения. Это работает, потому что ```thread::scope``` ждёт возврата внутреннего потока
+- Попробуйте выполнить это упражнение без ```thread::scope``` и посмотрите, в чём проблема
 ```rust
 use std::thread;
 fn main() {
@@ -44,8 +44,8 @@ fn main() {
 }
 ```
 ----
-# Rust concurrency
-- We can also use ```move``` to transfer ownership to the thread. For `Copy` types like `[i32; 3]`, the `move` keyword copies the data into the closure, and the original remains usable
+# Параллелизм в Rust
+- Ключевое слово ```move``` передаёт владение потоку. Для типов `Copy`, например `[i32; 3]`, слово `move` копирует данные в замыкание, и исходное значение остаётся годным
 ```rust
 use std::thread;
 fn main() {
@@ -55,15 +55,15 @@ fn main() {
         println!("{x}");
       }
   });
-  a[0] = 42;    // Doesn't affect the copy sent to the thread
+  a[0] = 42;    // На копию, отправленную в поток, не влияет
   handle.join().unwrap();
 }
 ```
 
-# Rust concurrency
-- ```Arc<T>``` can be used to share *read-only* references between multiple threads
-    - ```Arc``` stands for Atomic Reference Counted. The reference isn't released until the reference count reaches 0
-    - ```Arc::clone()``` simply increases the reference count without cloning the data
+# Параллелизм в Rust
+- ```Arc<T>``` даёт общий доступ *только на чтение* из нескольких потоков
+    - ```Arc``` означает атомарный счётчик ссылок. Ссылка не освобождается, пока счётчик не дойдёт до нуля
+    - ```Arc::clone()``` только увеличивает счётчик, данные не копируются
 ```rust
 use std::sync::Arc;
 use std::thread;
@@ -80,10 +80,10 @@ fn main() {
 }
 ```
 
-# Rust concurrency
-- ```Arc<T>``` can be combined with ```Mutex<T>``` to provide mutable references.
-    - ```Mutex``` guards the protected data and ensures that only the thread holding the lock has access.
-    - The `MutexGuard` is automatically released when it goes out of scope (RAII). Note: `std::mem::forget` can still leak a guard — so "impossible to forget to unlock" is more accurate than "impossible to leak."
+# Параллелизм в Rust
+- ```Arc<T>``` складывают с ```Mutex<T>```, чтобы получить изменяемый доступ.
+    - ```Mutex``` охраняет защищённые данные и даёт доступ только потоку, который держит блокировку.
+    - ```MutexGuard``` снимается автоматически при выходе из области видимости, это RAII. Замечание: `std::mem::forget` всё же может удержать страж, поэтому точнее говорить «забыть снять блокировку почти невозможно», а не «утечка невозможна».
 ```rust
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -97,7 +97,7 @@ fn main() {
         handles.push(thread::spawn(move || {
             let mut num = counter.lock().unwrap();
             *num += 1;
-            // MutexGuard dropped here — lock released automatically
+            // Здесь MutexGuard уничтожается: блокировка снимается сама
         }));
     }
 
@@ -106,14 +106,14 @@ fn main() {
     }
 
     println!("Final count: {}", *counter.lock().unwrap());
-    // Output: Final count: 5
+    // Вывод: Final count: 5
 }
 ```
 
-# Rust concurrency: RwLock
-- `RwLock<T>` allows **multiple concurrent readers** or **one exclusive writer** — the read/write lock pattern from C++ (`std::shared_mutex`)
-    - Use `RwLock` when reads far outnumber writes (e.g., configuration, caches)
-    - Use `Mutex` when read/write frequency is similar or critical sections are short
+# Параллелизм в Rust: RwLock
+- `RwLock<T>` допускает **несколько читателей одновременно** или **одного эксклюзивного писателя**: это приём блокировки чтения и записи из C++, то есть `std::shared_mutex`
+    - Берите `RwLock`, когда чтений заметно больше, чем записей: конфигурация, кэши
+    - Берите `Mutex`, когда частота чтений и записей близка или критические участки короткие
 ```rust
 use std::sync::{Arc, RwLock};
 use std::thread;
@@ -122,20 +122,20 @@ fn main() {
     let config = Arc::new(RwLock::new(String::from("v1.0")));
     let mut handles = Vec::new();
 
-    // Spawn 5 readers — all can run concurrently
+    // Запускаем пять читателей: все работают одновременно
     for i in 0..5 {
         let config = Arc::clone(&config);
         handles.push(thread::spawn(move || {
-            let val = config.read().unwrap();  // Multiple readers OK
+            let val = config.read().unwrap();  // Несколько читателей допустимы
             println!("Reader {i}: {val}");
         }));
     }
 
-    // One writer — blocks until all readers finish
+    // Один писатель: ждёт, пока все читатели закончат
     {
         let config = Arc::clone(&config);
         handles.push(thread::spawn(move || {
-            let mut val = config.write().unwrap();  // Exclusive access
+            let mut val = config.write().unwrap();  // Исключительный доступ
             *val = String::from("v2.0");
             println!("Writer: updated to {val}");
         }));
@@ -147,11 +147,11 @@ fn main() {
 }
 ```
 
-# Rust concurrency: Mutex poisoning
-- If a thread **panics** while holding a `Mutex` or `RwLock`, the lock becomes **poisoned**
-    - Subsequent calls to `.lock()` return `Err(PoisonError)` — the data may be in an inconsistent state
-    - You can recover with `.into_inner()` if you're confident the data is still valid
-    - This has no C++ equivalent — `std::mutex` has no poisoning concept; a panicking thread just leaves the lock held
+# Параллелизм в Rust: отравление мьютекса
+- Если поток даёт **панику**, держа `Mutex` или `RwLock`, блокировка становится **отравленной**
+    - Последующие вызовы `.lock()` возвращают `Err(PoisonError)`: данные могут быть в несогласованном состоянии
+    - Данные можно достать через `.into_inner()`, если вы уверены, что они ещё годны
+    - В C++ аналога нет: у `std::mutex` нет понятия отравления, поток с паникой просто оставляет блокировку занятой
 ```rust
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -163,27 +163,27 @@ fn main() {
     let handle = thread::spawn(move || {
         let mut guard = data2.lock().unwrap();
         guard.push(4);
-        panic!("oops!");  // Lock is now poisoned
+        panic!("oops!");  // Блокировка теперь отравлена
     });
 
-    let _ = handle.join();  // Thread panicked
+    let _ = handle.join();  // Поток дал панику
 
-    // Subsequent lock attempts return Err(PoisonError)
+    // Последующие попытки блокировки возвращают Err(PoisonError)
     match data.lock() {
         Ok(guard) => println!("Data: {guard:?}"),
         Err(poisoned) => {
             println!("Lock was poisoned! Recovering...");
-            let guard = poisoned.into_inner();  // Access data anyway
-            println!("Recovered data: {guard:?}");  // [1, 2, 3, 4] — push succeeded before panic
+            let guard = poisoned.into_inner();  // Всё равно получаем данные
+            println!("Recovered data: {guard:?}");  // [1, 2, 3, 4]: push успел выполниться до паники
         }
     }
 }
 ```
 
-# Rust concurrency: Atomics
-- For simple counters and flags, `std::sync::atomic` types avoid the overhead of a `Mutex`
-    - `AtomicBool`, `AtomicI32`, `AtomicU64`, `AtomicUsize`, etc.
-    - Equivalent to C++ `std::atomic<T>` — same memory ordering model (`Relaxed`, `Acquire`, `Release`, `SeqCst`)
+# Параллелизм в Rust: атомарные операции
+- Для простых счётчиков и флагов типы `std::sync::atomic` избавляют от накладных расходов `Mutex`
+    - `AtomicBool`, `AtomicI32`, `AtomicU64`, `AtomicUsize` и другие
+    - Аналог `std::atomic<T>` в C++ с той же моделью упорядочения памяти: `Relaxed`, `Acquire`, `Release`, `SeqCst`
 ```rust
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
@@ -207,22 +207,22 @@ fn main() {
     }
 
     println!("Counter: {}", counter.load(Ordering::SeqCst));
-    // Output: Counter: 10000
+    // Вывод: Counter: 10000
 }
 ```
 
-| Primitive | When to use | C++ equivalent |
+| Средство | Когда применять | Аналог в C++ |
 |-----------|-------------|----------------|
-| `Mutex<T>` | General mutable shared state | `std::mutex` + manual data association |
-| `RwLock<T>` | Read-heavy workloads | `std::shared_mutex` |
-| `Atomic*` | Simple counters, flags, lock-free patterns | `std::atomic<T>` |
-| `Condvar` | Wait for a condition to become true | `std::condition_variable` |
+| `Mutex<T>` | Общее изменяемое состояние | `std::mutex` и ручная связь с данными |
+| `RwLock<T>` | Нагрузка с преобладанием чтений | `std::shared_mutex` |
+| `Atomic*` | Простые счётчики, флаги, приёмы без блокировок | `std::atomic<T>` |
+| `Condvar` | Ожидание выполнения условия | `std::condition_variable` |
 
-# Rust concurrency: Condvar
-- `Condvar` (condition variable) lets a thread **sleep until another thread signals** that a condition has changed
-    - Always paired with a `Mutex` — the pattern is: lock, check condition, wait if not ready, act when ready
-    - Equivalent to C++ `std::condition_variable` / `std::condition_variable::wait`
-    - Handles **spurious wakeups** — always re-check the condition in a loop (or use `wait_while`/`wait_until`)
+# Параллелизм в Rust: Condvar
+- `Condvar`, то есть переменная условия, позволяет потоку **спать, пока другой поток не сообщит**, что условие изменилось
+    - Всегда применяется вместе с `Mutex`: порядок такой: заблокировать, проверить условие, подождать, если не готово, действовать, когда готово
+    - Аналог `std::condition_variable` и `std::condition_variable::wait` в C++
+    - Учитывает **ложные пробуждения**: проверяйте условие в цикле или применяйте `wait_while` и `wait_until`
 ```rust
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -230,37 +230,37 @@ use std::thread;
 fn main() {
     let pair = Arc::new((Mutex::new(false), Condvar::new()));
 
-    // Spawn a worker that waits for a signal
+    // Запускаем работника, который ждёт сигнала
     let pair2 = Arc::clone(&pair);
     let worker = thread::spawn(move || {
         let (lock, cvar) = &*pair2;
         let mut ready = lock.lock().unwrap();
-        // wait: sleeps until signaled (always re-check in a loop for spurious wakeups)
+        // wait: спит до сигнала; условие всегда перепроверяем из-за ложных пробуждений
         while !*ready {
             ready = cvar.wait(ready).unwrap();
         }
         println!("Worker: condition met, proceeding!");
     });
 
-    // Main thread does some work, then signals the worker
+    // Основной поток работает, затем сообщает работнику
     thread::sleep(std::time::Duration::from_millis(100));
     {
         let (lock, cvar) = &*pair;
         let mut ready = lock.lock().unwrap();
         *ready = true;
-        cvar.notify_one();  // Wake one waiting thread (notify_all() wakes all)
+        cvar.notify_one();  // Будим один ждущий поток; notify_all() будит все
     }
 
     worker.join().unwrap();
 }
 ```
 
-> **When to use Condvar vs channels:** Use `Condvar` when threads share mutable state and need to wait for a condition on that state (e.g., "buffer not empty"). Use channels (`mpsc`) when threads need to pass *messages*. Channels are generally easier to reason about.
+> **Condvar или каналы:** берите `Condvar`, когда потоки делят изменяемое состояние и ждут выполнения условия на нём, например «буфер не пуст». Берите каналы `mpsc`, когда потоки должны передавать *сообщения*. С каналами обычно проще рассуждать.
 
-# Rust concurrency
-- Rust channels can be used to exchange messages between ```Sender``` and ```Receiver```
-    - This uses a paradigm called ```mpsc``` or ```Multi-producer, Single-Consumer```
-    - Both ```send()``` and ```recv()``` can block the thread
+# Параллелизм в Rust
+- Каналы Rust позволяют обмениваться сообщениями между ```Sender``` и ```Receiver```
+    - Здесь работает модель ```mpsc```, то есть много производителей и один потребитель
+    - И ```send()```, и ```recv()``` могут блокировать поток
 ```rust
 use std::sync::mpsc;
 
@@ -279,8 +279,8 @@ fn main() {
 }
 ```
 
-# Rust concurrency
-- Channels can be combined with threads
+# Параллелизм в Rust
+- Каналы складывают с потоками
 ```rust
 use std::sync::mpsc;
 use std::thread;
@@ -300,7 +300,7 @@ fn main() {
         });
     }
 
-        // Drop the original sender so rx.iter() terminates when all cloned senders are dropped
+        // Уничтожаем исходный отправитель, чтобы rx.iter() завершился, когда уничтожат все копии
     drop(tx);
 
     thread::sleep(Duration::from_millis(100));
@@ -313,34 +313,34 @@ fn main() {
 
 
 
-## Why Rust prevents data races: Send and Sync
+## Почему Rust не допускает гонок данных: Send и Sync
 
-- Rust uses two marker traits to enforce thread safety at compile time:
-    - `Send`: A type is `Send` if it can be safely **transferred** to another thread
-    - `Sync`: A type is `Sync` if it can be safely **shared** (via `&T`) between threads
-- Most types are automatically `Send + Sync`. Notable exceptions:
-    - `Rc<T>` is **neither** Send nor Sync (use `Arc<T>` for threads)
-    - `Cell<T>` and `RefCell<T>` are **not** Sync (use `Mutex<T>` or `RwLock<T>`)
-    - Raw pointers (`*const T`, `*mut T`) are **neither** Send nor Sync
-- This is why the compiler stops you from using `Rc<T>` across threads -- it literally doesn't implement `Send`
-- `Arc<Mutex<T>>` is the thread-safe equivalent of `Rc<RefCell<T>>`
+- Rust применяет два маркерных трейта, чтобы обеспечить потокобезопасность при компиляции:
+    - `Send`: тип является `Send`, если его можно безопасно **передать** в другой поток
+    - `Sync`: тип является `Sync`, если его можно безопасно **разделить** между потоками через `&T`
+- Большинство типов автоматически `Send + Sync`. Заметные исключения:
+    - `Rc<T>` не является ни `Send`, ни `Sync`; для потоков берите `Arc<T>`
+    - `Cell<T>` и `RefCell<T>` не являются `Sync`; берите `Mutex<T>` или `RwLock<T>`
+    - Сырые указатели `*const T` и `*mut T` не являются ни `Send`, ни `Sync`
+- Поэтому компилятор не даёт применить `Rc<T>` в нескольких потоках: этот тип просто не реализует `Send`
+- `Arc<Mutex<T>>` это потокобезопасный аналог `Rc<RefCell<T>>`
 
-> **Intuition** *(Jon Gjengset)*: Think of values as toys.
-> **`Send`** = you can **give your toy away** to another child (thread) — transferring ownership is safe.
-> **`Sync`** = you can **let others play with your toy at the same time** — sharing a reference is safe.
-> An `Rc<T>` has a fragile (non-atomic) reference counter; handing it off or sharing it would corrupt the count, so it is neither `Send` nor `Sync`.
+> **Как это представить** *(Jon Gjengset)*: считайте значения игрушками.
+> **`Send`** означает, что **игрушку можно отдать** другому ребёнку, то есть потоку: передача владения безопасна.
+> **`Sync`** означает, что **другим можно играть с игрушкой одновременно**: делить ссылку безопасно.
+> У `Rc<T>` хрупкий, неатомарный счётчик ссылок: при передаче или разделении счётчик испортится, поэтому тип не является ни `Send`, ни `Sync`.
 
 
-# Exercise: Multi-threaded word count
+# Упражнение: подсчёт слов в нескольких потоках
 
-🔴 **Challenge** — combines threads, Arc, Mutex, and HashMap
+🔴 **Сложный уровень**: сочетает потоки, Arc, Mutex и HashMap
 
-- Given a `Vec<String>` of text lines, spawn one thread per line to count the words in that line
-- Use `Arc<Mutex<HashMap<String, usize>>>` to collect results
-- Print the total word count across all lines
-- **Bonus**: Try implementing this with channels (`mpsc`) instead of shared state
+- Дан `Vec<String>` строк текста. Запустите по одному потоку на строку, чтобы посчитать слова в ней
+- Для сбора результатов примените `Arc<Mutex<HashMap<String, usize>>>`
+- Напечатайте общее число слов по всем строкам
+- **Дополнительно**: попробуйте реализовать то же через каналы `mpsc`, а не через общее состояние
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 use std::collections::HashMap;
@@ -378,7 +378,7 @@ fn main() {
     println!("Word frequencies: {counts:#?}");
     println!("Total words: {total}");
 }
-// Output (order may vary):
+// Вывод, порядок может меняться:
 // Word frequencies: {
 //     "the": 3,
 //     "quick": 2,
@@ -394,5 +394,3 @@ fn main() {
 ```
 
 </details>
-
-

@@ -1,32 +1,32 @@
-## Capstone Project: Build a CLI Task Manager
+## Итоговый проект: менеджер задач для командной строки
 
-> **What you'll learn:** Tie together everything from the course by building a complete Rust CLI application
-> that a Python developer would typically write with `argparse` + `json` + `pathlib`.
+> **Что вы изучите:** как связать всё из курса, построив полное приложение Rust для командной строки,
+> которое разработчик на Python обычно пишет на `argparse`, `json` и `pathlib`.
 >
-> **Difficulty:** 🔴 Advanced
+> **Сложность:** 🔴 продвинутый уровень
 
-This capstone project exercises concepts from every major chapter:
-- **Ch. 3**: Types and variables (structs, enums)
-- **Ch. 5**: Collections (`Vec`, `HashMap`)
-- **Ch. 6**: Enums and pattern matching (task status, commands)
-- **Ch. 7**: Ownership and borrowing (passing references)
-- **Ch. 9**: Error handling (`Result`, `?`, custom errors)
-- **Ch. 10**: Traits (`Display`, `FromStr`)
-- **Ch. 11**: Type conversions (`From`, `TryFrom`)
-- **Ch. 12**: Iterators and closures (filtering, mapping)
-- **Ch. 8**: Modules (organized project structure)
+Проект закрепляет понятия из каждой основной главы:
+- **Глава 3**: типы и переменные, структуры и перечисления
+- **Глава 5**: коллекции (`Vec`, `HashMap`)
+- **Глава 6**: перечисления и сопоставление с образцом, статус задачи и команды
+- **Глава 7**: владение и заимствование, передача ссылок
+- **Глава 9**: обработка ошибок (`Result`, `?`, свои ошибки)
+- **Глава 10**: трейты (`Display`, `FromStr`)
+- **Глава 11**: преобразования типов (`From`, `TryFrom`)
+- **Глава 12**: итераторы и замыкания, фильтрация и преобразование
+- **Глава 8**: модули, организация проекта
 
 ***
 
-## The Project: `rustdo`
+## Проект: `rustdo`
 
-A command-line task manager (like Python's `todo.txt` tools) that stores tasks in a JSON file.
+Менеджер задач командной строки, как утилиты `todo.txt` в Python, который хранит задачи в файле JSON.
 
-### Python Equivalent (what you'd write in Python)
+### Аналог на Python
 
 ```python
 #!/usr/bin/env python3
-"""A simple CLI task manager — the Python version."""
+"""Простой менеджер задач командной строки: версия на Python."""
 import json
 import sys
 from pathlib import Path
@@ -57,17 +57,17 @@ def load_tasks() -> list[Task]:
 def save_tasks(tasks: list[Task]):
     TASK_FILE.write_text(json.dumps([t.__dict__ for t in tasks], indent=2))
 
-# Commands: add, list, done, remove, stats
-# ... (you know how this goes in Python)
+# Команды: add, list, done, remove, stats
+# ... (дальше код на Python понятен)
 ```
 
-### Your Rust Implementation
+### Ваша реализация на Rust
 
-Build this step-by-step. Each step maps to concepts from specific chapters.
+Стройте проект по шагам. Каждый шаг опирается на понятия из указанных глав.
 
 ***
 
-## Step 1: Define the Data Model (Ch. 3, 6, 10, 11)
+## Шаг 1: модель данных (главы 3, 6, 10, 11)
 
 ```rust
 // src/task.rs
@@ -76,7 +76,7 @@ use std::str::FromStr;
 use serde::{Deserialize, Serialize};
 use chrono::Local;
 
-/// Task priority — maps to Python's Priority(Enum)
+/// Приоритет задачи: соответствует Priority(Enum) в Python
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Priority {
@@ -85,7 +85,7 @@ pub enum Priority {
     High,
 }
 
-// Display trait (Python's __str__)
+// Трейт Display, аналог __str__ в Python
 impl fmt::Display for Priority {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -96,7 +96,7 @@ impl fmt::Display for Priority {
     }
 }
 
-// FromStr trait (parsing "high" → Priority::High)
+// Трейт FromStr: разбор "high" в Priority::High
 impl FromStr for Priority {
     type Err = String;
 
@@ -110,7 +110,7 @@ impl FromStr for Priority {
     }
 }
 
-/// A single task — maps to Python's Task class
+/// Одна задача: соответствует классу Task в Python
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
     pub id: u32,
@@ -145,11 +145,11 @@ impl fmt::Display for Task {
 }
 ```
 
-> **Python comparison**: In Python you'd use `@dataclass` + `Enum`. In Rust, `struct` + `enum` + `derive` macros give you serialization, display, and parsing for free.
+> **Сравнение с Python**: в Python вы бы применили `@dataclass` и `Enum`. В Rust `struct`, `enum` и макросы `derive` бесплатно дают сериализацию, вывод и разбор.
 
 ***
 
-## Step 2: Storage Layer (Ch. 9, 7)
+## Шаг 2: слой хранения (главы 9, 7)
 
 ```rust
 // src/storage.rs
@@ -157,24 +157,24 @@ use std::fs;
 use std::path::PathBuf;
 use crate::task::Task;
 
-/// Get the path to the task file (~/.rustdo.json)
+/// Путь к файлу задач (~/.rustdo.json)
 fn task_file_path() -> PathBuf {
     let home = dirs::home_dir().expect("Could not determine home directory");
     home.join(".rustdo.json")
 }
 
-/// Load tasks from disk — returns empty Vec if file doesn't exist
+/// Загружает задачи с диска. Возвращает пустой Vec, если файла нет.
 pub fn load_tasks() -> Result<Vec<Task>, Box<dyn std::error::Error>> {
     let path = task_file_path();
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let content = fs::read_to_string(&path)?;  // ? propagates io::Error
-    let tasks: Vec<Task> = serde_json::from_str(&content)?;  // ? propagates serde error
+    let content = fs::read_to_string(&path)?;  // ? передаёт io::Error
+    let tasks: Vec<Task> = serde_json::from_str(&content)?;  // ? передаёт ошибку serde
     Ok(tasks)
 }
 
-/// Save tasks to disk
+/// Сохраняет задачи на диск
 pub fn save_tasks(tasks: &[Task]) -> Result<(), Box<dyn std::error::Error>> {
     let path = task_file_path();
     let json = serde_json::to_string_pretty(tasks)?;
@@ -183,17 +183,17 @@ pub fn save_tasks(tasks: &[Task]) -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-> **Python comparison**: Python uses `Path.read_text()` + `json.loads()`. Rust uses `fs::read_to_string()` + `serde_json::from_str()`. Note the `?` — every error is explicit and propagated.
+> **Сравнение с Python**: Python применяет `Path.read_text()` и `json.loads()`. Rust применяет `fs::read_to_string()` и `serde_json::from_str()`. Обратите внимание на `?`: каждая ошибка явна и передаётся вверх.
 
 ***
 
-## Step 3: Command Enum (Ch. 6)
+## Шаг 3: перечисление команд (глава 6)
 
 ```rust
 // src/command.rs
 use crate::task::Priority;
 
-/// All possible commands — one enum variant per action
+/// Все команды: один вариант перечисления на действие
 pub enum Command {
     Add { title: String, priority: Priority },
     List { show_done: bool },
@@ -204,8 +204,8 @@ pub enum Command {
 }
 
 impl Command {
-    /// Parse command-line arguments into a Command
-    /// (In production, you'd use `clap` — this is educational)
+    /// Разбирает аргументы командной строки в Command.
+    /// В рабочем коде применяйте clap: разбор здесь учебный.
     pub fn parse(args: &[String]) -> Result<Self, String> {
         match args.first().map(|s| s.as_str()) {
             Some("add") => {
@@ -244,11 +244,11 @@ impl Command {
 }
 ```
 
-> **Python comparison**: Python uses `argparse` or `click`. This hand-rolled parser shows how `match` on enum-like patterns replaces Python's if/elif chains. For real projects, use the `clap` crate.
+> **Сравнение с Python**: Python применяет `argparse` или `click`. Написанный вручную разбор показывает, как `match` по образцам заменяет цепочки `if` и `elif` в Python. В рабочих проектах применяйте крейт `clap`.
 
 ***
 
-## Step 4: Business Logic (Ch. 5, 12, 7)
+## Шаг 4: бизнес-логика (главы 5, 12, 7)
 
 ```rust
 // src/actions.rs
@@ -268,7 +268,7 @@ pub fn add_task(title: String, priority: Priority) -> Result<(), Box<dyn std::er
 pub fn list_tasks(show_done: bool) -> Result<(), Box<dyn std::error::Error>> {
     let tasks = storage::load_tasks()?;
     let filtered: Vec<&Task> = tasks.iter()
-        .filter(|t| show_done || !t.done)   // Iterator + closure (Ch. 12)
+        .filter(|t| show_done || !t.done)   // Итератор и замыкание, глава 12
         .collect();
 
     if filtered.is_empty() {
@@ -277,7 +277,7 @@ pub fn list_tasks(show_done: bool) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     for task in &filtered {
-        println!("  {task}");   // Uses Display trait (Ch. 10)
+        println!("  {task}");   // Применяет трейт Display, глава 10
     }
     println!("\n{} task(s) shown", filtered.len());
     Ok(())
@@ -286,7 +286,7 @@ pub fn list_tasks(show_done: bool) -> Result<(), Box<dyn std::error::Error>> {
 pub fn complete_task(id: u32) -> Result<(), Box<dyn std::error::Error>> {
     let mut tasks = storage::load_tasks()?;
     let task = tasks.iter_mut()
-        .find(|t| t.id == id)                // Iterator::find (Ch. 12)
+        .find(|t| t.id == id)                // Iterator::find, глава 12
         .ok_or(format!("No task with id {id}"))?;
     task.done = true;
     println!("Completed: {task}");
@@ -297,7 +297,7 @@ pub fn complete_task(id: u32) -> Result<(), Box<dyn std::error::Error>> {
 pub fn remove_task(id: u32) -> Result<(), Box<dyn std::error::Error>> {
     let mut tasks = storage::load_tasks()?;
     let len_before = tasks.len();
-    tasks.retain(|t| t.id != id);            // Vec::retain (Ch. 5)
+    tasks.retain(|t| t.id != id);            // Vec::retain, глава 5
     if tasks.len() == len_before {
         return Err(format!("No task with id {id}").into());
     }
@@ -312,7 +312,7 @@ pub fn show_stats() -> Result<(), Box<dyn std::error::Error>> {
     let done = tasks.iter().filter(|t| t.done).count();
     let pending = total - done;
 
-    // Group by priority using iterators (Ch. 12)
+    // Группировка по приоритету итераторами, глава 12
     let high = tasks.iter().filter(|t| !t.done && t.priority == Priority::High).count();
     let medium = tasks.iter().filter(|t| !t.done && t.priority == Priority::Medium).count();
     let low = tasks.iter().filter(|t| !t.done && t.priority == Priority::Low).count();
@@ -328,11 +328,11 @@ pub fn show_stats() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
-> **Key Rust patterns used**: `iter().map().max()`, `iter().filter().collect()`, `iter_mut().find()`, `retain()`, `iter().filter().count()`. These replace Python's list comprehensions, `next(x for x in ...)`, and `Counter`.
+> **Использованные приёмы Rust**: `iter().map().max()`, `iter().filter().collect()`, `iter_mut().find()`, `retain()`, `iter().filter().count()`. Они заменяют генераторы списков Python, `next(x for x in ...)` и `Counter`.
 
 ***
 
-## Step 5: Wire It Together (Ch. 8)
+## Шаг 5: сборка приложения (глава 8)
 
 ```rust
 // src/main.rs
@@ -384,10 +384,10 @@ fn print_help() {
 
 ```mermaid
 graph TD
-    CLI["main.rs<br/>(CLI entry)"] --> CMD["command.rs<br/>(parse args)"]
-    CMD --> ACT["actions.rs<br/>(business logic)"]
-    ACT --> STORE["storage.rs<br/>(JSON persistence)"]
-    ACT --> TASK["task.rs<br/>(data model)"]
+    CLI["main.rs<br/>точка входа"] --> CMD["command.rs<br/>разбор аргументов"]
+    CMD --> ACT["actions.rs<br/>бизнес-логика"]
+    ACT --> STORE["storage.rs<br/>хранение в JSON"]
+    ACT --> TASK["task.rs<br/>модель данных"]
     STORE --> TASK
     style CLI fill:#d4edda
     style CMD fill:#fff3cd
@@ -398,7 +398,7 @@ graph TD
 
 ***
 
-## Step 6: Cargo.toml Dependencies
+## Шаг 6: зависимости в Cargo.toml
 
 ```toml
 [package]
@@ -413,14 +413,14 @@ chrono = "0.4"
 dirs = "5"
 ```
 
-> **Python equivalent**: This is your `pyproject.toml` `[project.dependencies]`. `cargo add serde serde_json chrono dirs` is like `pip install`.
+> **Аналог в Python**: это раздел `[project.dependencies]` в `pyproject.toml`. Команда `cargo add serde serde_json chrono dirs` заменяет `pip install`.
 
 ***
 
-## Step 7: Tests (Ch. 14)
+## Шаг 7: тесты (глава 14)
 
 ```rust
-// src/task.rs — add at the bottom
+// src/task.rs: добавьте в конец файла
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -439,7 +439,7 @@ mod tests {
         let display = format!("{task}");
         assert!(display.contains("Write Rust"));
         assert!(display.contains("🔴"));
-        assert!(display.contains("⬜")); // Not done yet
+        assert!(display.contains("⬜")); // Ещё не выполнена
     }
 
     #[test]
@@ -453,16 +453,16 @@ mod tests {
 }
 ```
 
-> **Python equivalent**: `pytest` tests. Run with `cargo test` instead of `pytest`. No test discovery magic needed — `#[test]` marks test functions explicitly.
+> **Аналог в Python**: тесты `pytest`. Запуск через `cargo test` вместо `pytest`. Автоматического поиска тестов не нужно: `#[test]` явно помечает функции.
 
 ***
 
-## Stretch Goals
+## Дополнительные цели
 
-Once you have the basic version working, try these enhancements:
+Когда базовая версия заработает, попробуйте улучшения.
 
-1. **Add `clap` for argument parsing** — Replace the hand-rolled parser with `clap`'s derive macros:
-   ```rust
+1. **Разбор аргументов через `clap`.** Замените написанный вручную разбор макросами derive из `clap`:
+   ````rust
    #[derive(Parser)]
    enum Command {
        Add { title: String, #[arg(default_value = "medium")] priority: Priority },
@@ -471,33 +471,33 @@ Once you have the basic version working, try these enhancements:
        Remove { id: u32 },
        Stats,
    }
-   ```
+   ````
 
-2. **Add colored output** — Use the `colored` crate for terminal colors (like Python's `colorama`).
+2. **Цветной вывод.** Примените крейт `colored` для цветов терминала, как `colorama` в Python.
 
-3. **Add due dates** — Add an `Option<NaiveDate>` field and filter overdue tasks.
+3. **Сроки выполнения.** Добавьте поле `Option<NaiveDate>` и фильтр просроченных задач.
 
-4. **Add tags/categories** — Use `Vec<String>` for tags and filter with `.iter().any()`.
+4. **Теги и категории.** Примените `Vec<String>` для тегов и фильтр через `.iter().any()`.
 
-5. **Make it a library + binary** — Split into `lib.rs` + `main.rs` so the logic is reusable (Ch. 8 module pattern).
+5. **Библиотека и двоичный файл.** Разделите код на `lib.rs` и `main.rs`, чтобы применять логику повторно. Это приём модулей из главы 8.
 
 ***
 
-## What You Practiced
+## Что вы отработали
 
-| Chapter | Concept | Where It Appeared |
+| Глава | Понятие | Где встречается |
 |---------|---------|-------------------|
-| Ch. 3 | Types and variables | `Task` struct fields, `u32`, `String`, `bool` |
-| Ch. 5 | Collections | `Vec<Task>`, `retain()`, `push()` |
-| Ch. 6 | Enums + match | `Priority`, `Command`, exhaustive matching |
-| Ch. 7 | Ownership + borrowing | `&[Task]` vs `Vec<Task>`, `&mut` for completion |
-| Ch. 8 | Modules | `mod task; mod storage; mod command; mod actions;` |
-| Ch. 9 | Error handling | `Result<T, E>`, `?` operator, `.ok_or()` |
-| Ch. 10 | Traits | `Display`, `FromStr`, `Serialize`, `Deserialize` |
-| Ch. 11 | From/Into | `FromStr` for Priority, `.into()` for error conversion |
-| Ch. 12 | Iterators | `filter`, `map`, `find`, `count`, `collect` |
-| Ch. 14 | Testing | `#[test]`, `#[cfg(test)]`, assertion macros |
+| Глава 3 | Типы и переменные | Поля `Task`, `u32`, `String`, `bool` |
+| Глава 5 | Коллекции | `Vec<Task>`, `retain()`, `push()` |
+| Глава 6 | Перечисления и `match` | `Priority`, `Command`, сопоставление без пропусков |
+| Глава 7 | Владение и заимствование | `&[Task]` и `Vec<Task>`, `&mut` для выполнения |
+| Глава 8 | Модули | `mod task; mod storage; mod command; mod actions;` |
+| Глава 9 | Обработка ошибок | `Result<T, E>`, оператор `?`, `.ok_or()` |
+| Глава 10 | Трейты | `Display`, `FromStr`, `Serialize`, `Deserialize` |
+| Глава 11 | From и Into | `FromStr` для `Priority`, `.into()` для ошибок |
+| Глава 12 | Итераторы | `filter`, `map`, `find`, `count`, `collect` |
+| Глава 14 | Тесты | `#[test]`, `#[cfg(test)]`, макросы утверждений |
 
-> 🎓 **Congratulations!** If you've built this project, you've used every major Rust concept covered in this book. You're no longer a Python developer learning Rust — you're a Rust developer who also knows Python.
+> 🎓 **Поздравляем!** Если вы построили этот проект, вы применили все основные понятия Rust из книги. Теперь вы не разработчик на Python, изучающий Rust, а разработчик на Rust, который знает Python.
 
 ***

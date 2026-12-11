@@ -1,41 +1,40 @@
-## C++ → Rust Semantic Deep Dives
+## Глубокое сравнение семантики C++ и Rust
 
-> **What you'll learn:** Detailed mappings for C++ concepts that don't have obvious Rust equivalents — the four named casts, SFINAE vs trait bounds, CRTP vs associated types, and other common friction points during translation.
+> **Что вы изучите:** подробные соответствия для понятий C++, у которых нет очевидного аналога в Rust: четыре именованных приведения типов, SFINAE и ограничения трейтов, CRTP и связанные типы, а также другие частые места трения при переводе.
 
-The sections below map C++ concepts that don't have an obvious 1:1 Rust
-equivalent. These differences frequently trip up C++ programmers during
-translation work.
+Разделы ниже сопоставляют понятия C++, у которых нет очевидного соответствия один к одному
+в Rust. Именно на этих различиях программисты C++ часто спотыкаются при переводе.
 
-### Casting Hierarchy: Four C++ Casts → Rust Equivalents
+### Иерархия приведения типов: четыре приведения C++ и их аналоги в Rust
 
-C++ has four named casts. Rust replaces them with different, more explicit mechanisms:
+В C++ четыре именованных приведения типов. Rust заменяет их другими, более явными механизмами:
 
 ```cpp
-// C++ casting hierarchy
-int i = static_cast<int>(3.14);            // 1. Numeric / up-cast
-Derived* d = dynamic_cast<Derived*>(base); // 2. Runtime downcasting
-int* p = const_cast<int*>(cp);              // 3. Cast away const
-auto* raw = reinterpret_cast<char*>(&obj); // 4. Bit-level reinterpretation
+// Иерархия приведений в C++
+int i = static_cast<int>(3.14);            // 1. Числовое приведение, вверх по иерархии
+Derived* d = dynamic_cast<Derived*>(base); // 2. Приведение вниз при работе
+int* p = const_cast<int*>(cp);              // 3. Снятие const
+auto* raw = reinterpret_cast<char*>(&obj); // 4. Переинтерпретация битов
 ```
 
-| C++ Cast | Rust Equivalent | Safety | Notes |
+| Приведение в C++ | Аналог в Rust | Безопасность | Замечания |
 |----------|----------------|--------|-------|
-| `static_cast` (numeric) | `as` keyword | Safe but can truncate/wrap | `let i = 3.14_f64 as i32;` — truncates to 3 |
-| `static_cast` (numeric, checked) | `From`/`Into` | Safe, compile-time verified | `let i: i32 = 42_u8.into();` — only widens |
-| `static_cast` (numeric, fallible) | `TryFrom`/`TryInto` | Safe, returns `Result` | `let i: u8 = 300_u16.try_into()?;` — returns Err |
-| `dynamic_cast` (downcast) | `match` on enum / `Any::downcast_ref` | Safe | Pattern matching for enums; `Any` for trait objects |
-| `const_cast` | No equivalent | | Rust has no way to cast away `&` → `&mut` in safe code. Use `Cell`/`RefCell` for interior mutability |
-| `reinterpret_cast` | `std::mem::transmute` | **`unsafe`** | Reinterprets bit pattern. Almost always wrong — prefer `from_le_bytes()` etc. |
+| `static_cast`, числовое | Ключевое слово `as` | Безопасно, но может усечь или обернуть | `let i = 3.14_f64 as i32;` даёт 3, дробная часть отброшена |
+| `static_cast`, числовое с проверкой | `From` и `Into` | Безопасно, проверяется при компиляции | `let i: i32 = 42_u8.into();` только расширяет |
+| `static_cast`, числовое с возможной ошибкой | `TryFrom` и `TryInto` | Безопасно, возвращает `Result` | `let i: u8 = 300_u16.try_into()?;` вернёт Err |
+| `dynamic_cast`, приведение вниз | `match` по перечислению или `Any::downcast_ref` | Безопасно | Сопоставление с образцом для перечислений, `Any` для трейт-объектов |
+| `const_cast` | Аналога нет | | В безопасном коде Rust нельзя превратить `&` в `&mut`. Для внутренней изменяемости применяйте `Cell` и `RefCell` |
+| `reinterpret_cast` | `std::mem::transmute` | **Требует `unsafe`** | Переинтерпретирует биты. Почти всегда это ошибка: берите `from_le_bytes()` и подобное |
 
 ```rust
-// Rust equivalents:
+// Аналоги в Rust:
 
-// 1. Numeric casts — prefer From/Into over `as`
-let widened: u32 = 42_u8.into();             // Infallible widening — always prefer
-let truncated = 300_u16 as u8;                // ⚠ Wraps to 44! Silent data loss
-let checked: Result<u8, _> = 300_u16.try_into(); // Err — safe fallible conversion
+// 1. Числовые приведения: предпочитайте From и Into вместо `as`
+let widened: u32 = 42_u8.into();             // Расширение без ошибок, всегда предпочтительно
+let truncated = 300_u16 as u8;                // ⚠ Даёт 44! Потеря данных без предупреждения
+let checked: Result<u8, _> = 300_u16.try_into(); // Err: безопасное преобразование с проверкой
 
-// 2. Downcast: enum (preferred) or Any (when needed for type erasure)
+// 2. Приведение вниз: перечисление, предпочтительно, или Any при стирании типа
 use std::any::Any;
 
 fn handle_any(val: &dyn Any) {
@@ -46,58 +45,57 @@ fn handle_any(val: &dyn Any) {
     }
 }
 
-// 3. "const_cast" → interior mutability (no unsafe needed)
+// 3. Вместо const_cast: внутренняя изменяемость, без unsafe
 use std::cell::Cell;
 struct Sensor {
-    read_count: Cell<u32>,  // Mutate through &self
+    read_count: Cell<u32>,  // Изменяем через &self
 }
 impl Sensor {
     fn read(&self) -> f64 {
-        self.read_count.set(self.read_count.get() + 1); // &self, not &mut self
+        self.read_count.set(self.read_count.get() + 1); // &self, а не &mut self
         42.0
     }
 }
 
-// 4. reinterpret_cast → transmute (almost never needed)
-// Prefer safe alternatives:
-let bytes: [u8; 4] = 0x12345678_u32.to_ne_bytes();  // ✅ Safe
-let val = u32::from_ne_bytes(bytes);                   // ✅ Safe
-// unsafe { std::mem::transmute::<u32, [u8; 4]>(val) } // ❌ Avoid
+// 4. Вместо reinterpret_cast: transmute, нужен почти никогда
+// Берите безопасные варианты:
+let bytes: [u8; 4] = 0x12345678_u32.to_ne_bytes();  // ✅ Безопасно
+let val = u32::from_ne_bytes(bytes);                   // ✅ Безопасно
+// unsafe { std::mem::transmute::<u32, [u8; 4]>(val) } // ❌ Не делайте так
 ```
 
-> **Guideline**: In idiomatic Rust, `as` should be rare (use `From`/`Into`
-> for widening, `TryFrom`/`TryInto` for narrowing), `transmute` should be
-> exceptional, and `const_cast` has no equivalent because interior mutability
-> types make it unnecessary.
+> **Правило**: в идиоматичном Rust `as` встречается редко: для расширения берите `From` и `Into`,
+> для сужения `TryFrom` и `TryInto`. `transmute` применяйте в исключительных случаях.
+> У `const_cast` аналога нет, потому что типы внутренней изменяемости делают его ненужным.
 
 ---
 
-### Preprocessor → `cfg`, Feature Flags, and `macro_rules!`
+### Препроцессор: `cfg`, возможности и `macro_rules!`
 
-C++ relies heavily on the preprocessor for conditional compilation, constants, and
-code generation. Rust replaces all of these with first-class language features.
+C++ сильно опирается на препроцессор для условной компиляции, констант и генерации кода.
+Rust заменяет всё это полноценными средствами языка.
 
-#### `#define` constants → `const` or `const fn`
+#### Константы `#define` вместо `const` и `const fn`
 
 ```cpp
 // C++
 #define MAX_RETRIES 5
 #define BUFFER_SIZE (1024 * 64)
-#define SQUARE(x) ((x) * (x))  // Macro — textual substitution, no type safety
+#define SQUARE(x) ((x) * (x))  // Макрос: текстовая подстановка без проверки типов
 ```
 
 ```rust
-// Rust — type-safe, scoped, no textual substitution
+// Rust: типы проверяются, область видимости есть, текстовой подстановки нет
 const MAX_RETRIES: u32 = 5;
 const BUFFER_SIZE: usize = 1024 * 64;
-const fn square(x: u32) -> u32 { x * x }  // Evaluated at compile time
+const fn square(x: u32) -> u32 { x * x }  // Вычисляется при компиляции
 
-// Can be used in const contexts:
-const AREA: u32 = square(12);  // Computed at compile time
+// Применимо в контекстах констант:
+const AREA: u32 = square(12);  // Вычислено при компиляции
 static BUFFER: [u8; BUFFER_SIZE] = [0; BUFFER_SIZE];
 ```
 
-#### `#ifdef` / `#if` → `#[cfg()]` and `cfg!()`
+#### `#ifdef` и `#if` вместо `#[cfg()]` и `cfg!()`
 
 ```cpp
 // C++
@@ -113,39 +111,39 @@ static BUFFER: [u8; BUFFER_SIZE] = [0; BUFFER_SIZE];
 ```
 
 ```rust
-// Rust — attribute-based conditional compilation
+// Rust: условная компиляция через атрибуты
 #[cfg(debug_assertions)]
 fn log_verbose(msg: &str) { eprintln!("[VERBOSE] {msg}"); }
 
 #[cfg(not(debug_assertions))]
-fn log_verbose(_msg: &str) { /* compiled away in release */ }
+fn log_verbose(_msg: &str) { /* в готовой сборке этот код отбрасывается */ }
 
-// Combine conditions:
+// Сочетание условий:
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 fn use_x86_path() { /* ... */ }
 
 #[cfg(not(all(target_os = "linux", target_arch = "x86_64")))]
 fn use_generic_path() { /* ... */ }
 
-// Runtime check (condition is still compile-time, but usable in expressions):
+// Проверка при работе: условие всё равно известно при компиляции, но применимо в выражениях
 if cfg!(target_os = "windows") {
     println!("Running on Windows");
 }
 ```
 
-#### Feature flags in `Cargo.toml`
+#### Возможности в `Cargo.toml`
 
 ```toml
-# Cargo.toml — replace #ifdef FEATURE_FOO
+# Cargo.toml: заменяет #ifdef FEATURE_FOO
 [features]
 default = ["json"]
-json = ["dep:serde_json"]       # Optional dependency
-verbose-logging = []            # Flag with no extra dependency
-gpu-support = ["dep:cuda-sys"]  # Optional GPU support
+json = ["dep:serde_json"]       # Необязательная зависимость
+verbose-logging = []            # Флаг без дополнительной зависимости
+gpu-support = ["dep:cuda-sys"]  # Необязательная поддержка GPU
 ```
 
 ```rust
-// Conditional code based on feature flags:
+// Условный код по возможностям:
 #[cfg(feature = "json")]
 pub fn parse_config(data: &str) -> Result<Config, Error> {
     serde_json::from_str(data).map_err(Error::from)
@@ -157,20 +155,20 @@ macro_rules! verbose {
 }
 #[cfg(not(feature = "verbose-logging"))]
 macro_rules! verbose {
-    ($($arg:tt)*) => { }; // Compiles to nothing
+    ($($arg:tt)*) => { }; // Не даёт ничего
 }
 ```
 
-#### `#define MACRO(x)` → `macro_rules!`
+#### `#define MACRO(x)` вместо `macro_rules!`
 
 ```cpp
-// C++ — textual substitution, notoriously error-prone
+// C++: текстовая подстановка, в ней легко ошибиться
 #define DIAG_CHECK(cond, msg) \
     do { if (!(cond)) { log_error(msg); return false; } } while(0)
 ```
 
 ```rust
-// Rust — hygienic, type-checked, operates on syntax tree
+// Rust: гигиенично, типы проверяются, работа идёт с деревом синтаксиса
 macro_rules! diag_check {
     ($cond:expr, $msg:expr) => {
         if !($cond) {
@@ -187,23 +185,23 @@ fn run_test() -> Result<(), DiagError> {
 }
 ```
 
-| C++ Preprocessor | Rust Equivalent | Advantage |
+| Препроцессор C++ | Аналог в Rust | Преимущество |
 |-----------------|----------------|-----------|
-| `#define PI 3.14` | `const PI: f64 = 3.14;` | Typed, scoped, visible to debugger |
-| `#define MAX(a,b) ((a)>(b)?(a):(b))` | `macro_rules!` or generic `fn max<T: Ord>` | No double-evaluation bugs |
-| `#ifdef DEBUG` | `#[cfg(debug_assertions)]` | Checked by compiler, no typo risk |
-| `#ifdef FEATURE_X` | `#[cfg(feature = "x")]` | Cargo manages features; dependency-aware |
-| `#include "header.h"` | `mod module;` + `use module::Item;` | No include guards, no circular includes |
-| `#pragma once` | Not needed | Each `.rs` file is a module — included exactly once |
+| `#define PI 3.14` | `const PI: f64 = 3.14;` | Тип известен, область видимости есть, видно в отладчике |
+| `#define MAX(a,b) ((a)>(b)?(a):(b))` | `macro_rules!` или обобщённая `fn max<T: Ord>` | Нет ошибок двойного вычисления |
+| `#ifdef DEBUG` | `#[cfg(debug_assertions)]` | Проверяет компилятор, опечатка не пройдёт |
+| `#ifdef FEATURE_X` | `#[cfg(feature = "x")]` | Возможностями управляет Cargo, он учитывает зависимости |
+| `#include "header.h"` | `mod module;` и `use module::Item;` | Нет защиты от повторного включения и циклических включений |
+| `#pragma once` | Не нужен | Каждый файл `.rs` это модуль, он включается ровно один раз |
 
 ---
 
-### Header Files and `#include` → Modules and `use`
+### Заголовочные файлы и `#include` вместо модулей и `use`
 
-In C++, the compilation model revolves around textual inclusion:
+В C++ модель компиляции строится на текстовом включении:
 
 ```cpp
-// widget.h — every translation unit that uses Widget includes this
+// widget.h: каждая единица трансляции, которая применяет Widget, включает этот файл
 #pragma once
 #include <string>
 #include <vector>
@@ -219,18 +217,18 @@ private:
 ```
 
 ```cpp
-// widget.cpp — separate definition
+// widget.cpp: отдельное определение
 #include "widget.h"
 Widget::Widget(std::string name) : name_(std::move(name)) {}
 void Widget::activate() { /* ... */ }
 ```
 
-In Rust, there are **no header files, no forward declarations, no include guards**:
+В Rust **нет заголовочных файлов, предварительных объявлений и защиты от повторного включения**:
 
 ```rust
-// src/widget.rs — declaration AND definition in one file
+// src/widget.rs: объявление и определение в одном файле
 pub struct Widget {
-    name: String,         // Private by default
+    name: String,         // По умолчанию закрыто
     data: Vec<i32>,
 }
 
@@ -243,8 +241,8 @@ impl Widget {
 ```
 
 ```rust
-// src/main.rs — import by module path
-mod widget;  // Tells compiler to include src/widget.rs
+// src/main.rs: подключаем по пути модуля
+mod widget;  // Указываем компилятору включить src/widget.rs
 use widget::Widget;
 
 fn main() {
@@ -253,27 +251,27 @@ fn main() {
 }
 ```
 
-| C++ | Rust | Why it's better |
+| C++ | Rust | Чем лучше |
 |-----|------|-----------------|
-| `#include "foo.h"` | `mod foo;` in parent + `use foo::Item;` | No textual inclusion, no ODR violations |
-| `#pragma once` / include guards | Not needed | Each `.rs` file is a module — compiled once |
-| Forward declarations | Not needed | Compiler sees entire crate; order doesn't matter |
-| `class Foo;` (incomplete type) | Not needed | No separate declaration/definition split |
-| `.h` + `.cpp` for each class | Single `.rs` file | No declaration/definition mismatch bugs |
-| `using namespace std;` | `use std::collections::HashMap;` | Always explicit — no global namespace pollution |
-| Nested `namespace a::b` | Nested `mod a { mod b { } }` or `a/b.rs` | File system mirrors module tree |
+| `#include "foo.h"` | `mod foo;` в родителе и `use foo::Item;` | Нет текстового включения, нет нарушений правила одного определения |
+| `#pragma once` и защита от повторного включения | Не нужны | Каждый файл `.rs` это модуль, он компилируется один раз |
+| Предварительные объявления | Не нужны | Компилятор видит весь крейт, порядок не важен |
+| `class Foo;`, неполный тип | Не нужен | Нет разделения на объявление и определение |
+| Файлы `.h` и `.cpp` для каждого класса | Один файл `.rs` | Нет расхождений между объявлением и определением |
+| `using namespace std;` | `use std::collections::HashMap;` | Всегда явно, глобальное пространство имён не засоряется |
+| Вложенное `namespace a::b` | Вложенные `mod a { mod b { } }` или файл `a/b.rs` | Дерево модулей повторяет дерево файлов |
 
 ---
 
-### `friend` and Access Control → Module Visibility
+### `friend` и управление доступом вместо видимости модулей
 
-C++ uses `friend` to grant specific classes or functions access to private members.
-Rust has no `friend` keyword — instead, **privacy is module-scoped**:
+В C++ ключевое слово `friend` открывает конкретным классам или функциям доступ к закрытым
+членам. В Rust слова `friend` нет: **видимость задаётся на уровне модуля**:
 
 ```cpp
 // C++
 class Engine {
-    friend class Car;   // Car can access private members
+    friend class Car;   // Car видит закрытые члены
     int rpm_;
     void set_rpm(int r) { rpm_ = r; }
 public:
@@ -282,10 +280,10 @@ public:
 ```
 
 ```rust
-// Rust — items in the same module can access all fields, no `friend` needed
+// Rust: элементы одного модуля видят все поля, friend не нужен
 mod vehicle {
     pub struct Engine {
-        rpm: u32,  // Private to the module (not to the struct!)
+        rpm: u32,  // Закрыто для модуля, а не для структуры
     }
 
     impl Engine {
@@ -300,10 +298,10 @@ mod vehicle {
     impl Car {
         pub fn new() -> Self { Car { engine: Engine::new() } }
         pub fn accelerate(&mut self) {
-            self.engine.rpm = 3000; // ✅ Same module — direct field access
+            self.engine.rpm = 3000; // ✅ Тот же модуль: прямой доступ к полю
         }
         pub fn rpm(&self) -> u32 {
-            self.engine.rpm  // ✅ Same module — can read private field
+            self.engine.rpm  // ✅ Тот же модуль: закрытое поле читается
         }
     }
 }
@@ -311,127 +309,128 @@ mod vehicle {
 fn main() {
     let mut car = vehicle::Car::new();
     car.accelerate();
-    // car.engine.rpm = 9000;  // ❌ Compile error: `engine` is private
-    println!("RPM: {}", car.rpm()); // ✅ Public method on Car
+    // car.engine.rpm = 9000;  // ❌ Ошибка компиляции: поле `engine` закрыто
+    println!("RPM: {}", car.rpm()); // ✅ Открытый метод Car
 }
 ```
 
-| C++ Access | Rust Equivalent | Scope |
+| Доступ в C++ | Аналог в Rust | Область |
 |-----------|----------------|-------|
-| `private` | (default, no keyword) | Accessible within the same module only |
-| `protected` | No direct equivalent | Use `pub(super)` for parent module access |
-| `public` | `pub` | Accessible everywhere |
-| `friend class Foo` | Put `Foo` in the same module | Module-level privacy replaces friend |
-| — | `pub(crate)` | Visible within the crate but not to external dependents |
-| — | `pub(super)` | Visible to the parent module only |
-| — | `pub(in crate::path)` | Visible within a specific module subtree |
+| `private` | По умолчанию, без слова | Только внутри того же модуля |
+| `protected` | Прямого аналога нет | Берите `pub(super)` для доступа из родительского модуля |
+| `public` | `pub` | Доступно везде |
+| `friend class Foo` | Поместить `Foo` в тот же модуль | Видимость на уровне модуля заменяет friend |
+| — | `pub(crate)` | Видно внутри крейта, но не внешним зависимостям |
+| — | `pub(super)` | Видно только родительскому модулю |
+| — | `pub(in crate::path)` | Видно внутри указанного поддерева модулей |
 
-> **Key insight**: C++ privacy is per-class. Rust privacy is per-module.
-> This means you control access by choosing which types live in the same module —
-> colocated types have full access to each other's private fields.
+> **Главное**: в C++ закрытость задаётся для класса, в Rust для модуля. Значит доступом
+> управляет выбор модуля: типы в одном модуле свободно видят закрытые поля друг друга.
 
 ---
 
-### `volatile` → Atomics and `read_volatile`/`write_volatile`
+### `volatile` вместо атомарных операций и `read_volatile`/`write_volatile`
 
-In C++, `volatile` tells the compiler not to optimize away reads/writes — typically
-used for memory-mapped hardware registers. **Rust has no `volatile` keyword.**
+В C++ `volatile` запрещает компилятору убирать чтения и записи. Обычно его применяют для
+регистров оборудования в отображённой памяти. **В Rust ключевого слова `volatile` нет.**
 
 ```cpp
-// C++: volatile for hardware registers
+// C++: volatile для регистров оборудования
 volatile uint32_t* const GPIO_REG = reinterpret_cast<volatile uint32_t*>(0x4002'0000);
-*GPIO_REG = 0x01;              // Write not optimized away
-uint32_t val = *GPIO_REG;     // Read not optimized away
+*GPIO_REG = 0x01;              // Запись не убирается оптимизатором
+uint32_t val = *GPIO_REG;     // Чтение не убирается оптимизатором
 ```
 
 ```rust
-// Rust: explicit volatile operations — only in unsafe code
+// Rust: явные операции volatile, только в небезопасном коде
 use std::ptr;
 
 const GPIO_REG: *mut u32 = 0x4002_0000 as *mut u32;
 
-// SAFETY: GPIO_REG is a valid memory-mapped I/O address.
+// Безопасность: GPIO_REG это годный адрес ввода-вывода в отображённой памяти
 unsafe {
-    ptr::write_volatile(GPIO_REG, 0x01);   // Write not optimized away
-    let val = ptr::read_volatile(GPIO_REG); // Read not optimized away
+    ptr::write_volatile(GPIO_REG, 0x01);   // Запись не убирается оптимизатором
+    let val = ptr::read_volatile(GPIO_REG); // Чтение не убирается оптимизатором
 }
 ```
 
-For **concurrent shared state** (the other common C++ `volatile` use), Rust uses atomics:
+Для **общего изменяемого состояния**, второго частого применения `volatile` в C++, Rust
+использует атомарные операции:
 
 ```cpp
-// C++: volatile is NOT sufficient for thread safety (common mistake!)
-volatile bool stop_flag = false;  // ❌ Data race — UB in C++11+
+// C++: volatile НЕ даёт потокобезопасности, хотя так делают часто и напрасно
+volatile bool stop_flag = false;  // ❌ Гонка данных: неопределённое поведение с C++11
 
-// Correct C++:
+// Правильно на C++:
 std::atomic<bool> stop_flag{false};
 ```
 
 ```rust
-// Rust: atomics are the only way to share mutable state across threads
+// Rust: атомарные операции это единственный способ делить изменяемое состояние между потоками
 use std::sync::atomic::{AtomicBool, Ordering};
 
 static STOP_FLAG: AtomicBool = AtomicBool::new(false);
 
-// From another thread:
+// Из другого потока:
 STOP_FLAG.store(true, Ordering::Release);
 
-// Check:
+// Проверка:
 if STOP_FLAG.load(Ordering::Acquire) {
     println!("Stopping");
 }
 ```
 
-| C++ Usage | Rust Equivalent | Notes |
+| Применение в C++ | Аналог в Rust | Замечания |
 |-----------|----------------|-------|
-| `volatile` for hardware registers | `ptr::read_volatile` / `ptr::write_volatile` | Requires `unsafe` — correct for MMIO |
-| `volatile` for thread signaling | `AtomicBool` / `AtomicU32` etc. | C++ `volatile` is wrong for this too! |
-| `std::atomic<T>` | `std::sync::atomic::AtomicT` | Same semantics, same orderings |
-| `std::atomic<T>::load(memory_order_acquire)` | `AtomicT::load(Ordering::Acquire)` | 1:1 mapping |
+| `volatile` для регистров оборудования | `ptr::read_volatile` и `ptr::write_volatile` | Требует `unsafe`, это верный приём для MMIO |
+| `volatile` для сигнала между потоками | `AtomicBool`, `AtomicU32` и подобное | В C++ `volatile` для этого тоже неверен |
+| `std::atomic<T>` | `std::sync::atomic::AtomicT` | Семантика и порядки те же |
+| `std::atomic<T>::load(memory_order_acquire)` | `AtomicT::load(Ordering::Acquire)` | Соответствие один к одному |
 
 ---
 
-### `static` Variables → `static`, `const`, `LazyLock`, `OnceLock`
+### Статические переменные: `static`, `const`, `LazyLock`, `OnceLock`
 
-#### Basic `static` and `const`
+#### Основы `static` и `const`
 
 ```cpp
 // C++
-const int MAX_RETRIES = 5;                    // Compile-time constant
-static std::string CONFIG_PATH = "/etc/app";  // Static init — order undefined!
+const int MAX_RETRIES = 5;                    // Константа, известная при компиляции
+static std::string CONFIG_PATH = "/etc/app";  // Статическая инициализация, порядок не определён!
 ```
 
 ```rust
 // Rust
-const MAX_RETRIES: u32 = 5;                   // Compile-time constant, inlined
-static CONFIG_PATH: &str = "/etc/app";         // 'static lifetime, fixed address
+const MAX_RETRIES: u32 = 5;                   // Константа компиляции, подставляется на месте
+static CONFIG_PATH: &str = "/etc/app";         // Время жизни 'static, адрес фиксирован
 ```
 
-#### The static initialization order fiasco
+#### Проблема порядка статической инициализации
 
-C++ has a well-known problem: global constructors in different translation units
-execute in **unspecified order**. Rust avoids this entirely — `static` values must
-be compile-time constants (no constructors).
+В C++ есть известная проблема: глобальные конструкторы в разных единицах трансляции
+выполняются в **неопределённом порядке**. Rust обходит её полностью: значения `static`
+обязаны быть константами компиляции, конструкторов нет.
 
-For runtime-initialized globals, use `LazyLock` (Rust 1.80+) or `OnceLock`:
+Для глобальных значений, которые инициализируются при работе, применяйте `LazyLock`, начиная
+с Rust 1.80, или `OnceLock`:
 
 ```rust
 use std::sync::LazyLock;
 
-// Equivalent to C++ `static std::regex` — initialized on first access, thread-safe
+// Аналог `static std::regex` в C++: инициализация при первом обращении, потокобезопасно
 static CONFIG_REGEX: LazyLock<regex::Regex> = LazyLock::new(|| {
     regex::Regex::new(r"^[a-z]+_diag$").expect("invalid regex")
 });
 
 fn is_valid_diag(name: &str) -> bool {
-    CONFIG_REGEX.is_match(name)  // First call initializes; subsequent calls are fast
+    CONFIG_REGEX.is_match(name)  // Первый вызов инициализирует, дальше работает быстро
 }
 ```
 
 ```rust
 use std::sync::OnceLock;
 
-// OnceLock: initialized once, can be set from runtime data
+// OnceLock: инициализируется один раз, значение можно задать при работе
 static DB_CONN: OnceLock<String> = OnceLock::new();
 
 fn init_db(connection_string: &str) {
@@ -444,28 +443,28 @@ fn get_db() -> &'static str {
 }
 ```
 
-| C++ | Rust | Notes |
+| C++ | Rust | Замечания |
 |-----|------|-------|
-| `const int X = 5;` | `const X: i32 = 5;` | Both compile-time. Rust requires type annotation |
-| `constexpr int X = 5;` | `const X: i32 = 5;` | Rust `const` is always constexpr |
-| `static int count = 0;` (file scope) | `static COUNT: AtomicI32 = AtomicI32::new(0);` | Mutable statics require `unsafe` or atomics |
-| `static std::string s = "hi";` | `static S: &str = "hi";` or `LazyLock<String>` | No runtime constructor for simple cases |
-| `static MyObj obj;` (complex init) | `static OBJ: LazyLock<MyObj> = LazyLock::new(\|\| { ... });` | Thread-safe, lazy, no init order issues |
-| `thread_local` | `thread_local! { static X: Cell<u32> = Cell::new(0); }` | Same semantics |
+| `const int X = 5;` | `const X: i32 = 5;` | Оба известны при компиляции. В Rust тип указывают обязательно |
+| `constexpr int X = 5;` | `const X: i32 = 5;` | `const` в Rust всегда вычисляется при компиляции |
+| `static int count = 0;` в области файла | `static COUNT: AtomicI32 = AtomicI32::new(0);` | Изменяемые статические значения требуют `unsafe` или атомарных операций |
+| `static std::string s = "hi";` | `static S: &str = "hi";` или `LazyLock<String>` | В простых случаях конструктора при работе нет |
+| `static MyObj obj;` со сложной инициализацией | `static OBJ: LazyLock<MyObj> = LazyLock::new(\|\| { ... });` | Потокобезопасно, лениво, без проблемы порядка |
+| `thread_local` | `thread_local! { static X: Cell<u32> = Cell::new(0); }` | Семантика та же |
 
 ---
 
-### `constexpr` → `const fn`
+### `constexpr` вместо `const fn`
 
-C++ `constexpr` marks functions and variables for compile-time evaluation. Rust
-uses `const fn` and `const` for the same purpose:
+В C++ `constexpr` помечает функции и переменные для вычисления при компиляции. В Rust для
+этого служат `const fn` и `const`:
 
 ```cpp
 // C++
 constexpr int factorial(int n) {
     return n <= 1 ? 1 : n * factorial(n - 1);
 }
-constexpr int val = factorial(5);  // Computed at compile time → 120
+constexpr int val = factorial(5);  // Вычислено при компиляции, получаем 120
 ```
 
 ```rust
@@ -473,37 +472,37 @@ constexpr int val = factorial(5);  // Computed at compile time → 120
 const fn factorial(n: u32) -> u32 {
     if n <= 1 { 1 } else { n * factorial(n - 1) }
 }
-const VAL: u32 = factorial(5);  // Computed at compile time → 120
+const VAL: u32 = factorial(5);  // Вычислено при компиляции, получаем 120
 
-// Also works in array sizes and match patterns:
+// Применимо также в размерах массивов и образцах match:
 const LOOKUP: [u32; 5] = [factorial(1), factorial(2), factorial(3),
                            factorial(4), factorial(5)];
 ```
 
-| C++ | Rust | Notes |
+| C++ | Rust | Замечания |
 |-----|------|-------|
-| `constexpr int f()` | `const fn f() -> i32` | Same intent — compile-time evaluable |
-| `constexpr` variable | `const` variable | Rust `const` is always compile-time |
-| `consteval` (C++20) | No equivalent | `const fn` can also run at runtime |
-| `if constexpr` (C++17) | No equivalent (use `cfg!` or generics) | Trait specialization fills some use cases |
-| `constinit` (C++20) | `static` with const initializer | Rust `static` must be const-initialized by default |
+| `constexpr int f()` | `const fn f() -> i32` | Смысл тот же: вычисляется при компиляции |
+| Переменная `constexpr` | Переменная `const` | `const` в Rust всегда вычисляется при компиляции |
+| `consteval` из C++20 | Аналога нет | `const fn` может работать и при выполнении |
+| `if constexpr` из C++17 | Аналога нет, берите `cfg!` или обобщения | Часть случаев закрывает специализация трейтов |
+| `constinit` из C++20 | `static` с константным инициализатором | Значение `static` в Rust по умолчанию обязано быть константой |
 
-> **Current limitations of `const fn`** (stabilized as of Rust 1.82):
-> - No trait methods (can't call `.len()` on a `Vec` in const context)
-> - No heap allocation (`Box::new`, `Vec::new` not const)
-> - ~~No floating-point arithmetic~~ — **stabilized in Rust 1.82**
-> - Can't use `for` loops (use recursion or `while` with manual index)
+> **Текущие ограничения `const fn`**, стабилизированные к Rust 1.82:
+> - Нет методов трейтов: в контексте констант нельзя вызвать `.len()` у `Vec`
+> - Нет выделения памяти в куче: `Box::new` и `Vec::new` не константны
+> - ~~Нет арифметики с плавающей точкой~~ — **стабилизирована в Rust 1.82**
+> - Нельзя применять циклы `for`: берите рекурсию или `while` с ручным индексом
 
 ---
 
-### SFINAE and `enable_if` → Trait Bounds and `where` Clauses
+### SFINAE и `enable_if` вместо ограничений трейтов и `where`
 
-In C++, SFINAE (Substitution Failure Is Not An Error) is the mechanism behind
-conditional generic programming. It is powerful but notoriously unreadable. Rust
-replaces it entirely with **trait bounds**:
+В C++ механизм SFINAE, то есть «ошибка подстановки не является ошибкой», лежит в основе
+условного обобщённого программирования. Он мощен, но читать его тяжело. Rust полностью
+заменяет его **ограничениями трейтов**:
 
 ```cpp
-// C++: SFINAE-based conditional function (pre-C++20)
+// C++: условная функция на SFINAE, до C++20
 template<typename T,
          std::enable_if_t<std::is_integral_v<T>, int> = 0>
 T double_it(T val) { return val * 2; }
@@ -512,20 +511,20 @@ template<typename T,
          std::enable_if_t<std::is_floating_point_v<T>, int> = 0>
 T double_it(T val) { return val * 2.0; }
 
-// C++20 concepts — cleaner but still verbose:
+// Концепции C++20 яснее, но всё ещё многословны:
 template<std::integral T>
 T double_it(T val) { return val * 2; }
 ```
 
 ```rust
-// Rust: trait bounds — readable, composable, excellent error messages
+// Rust: ограничения трейтов читаются легко, сочетаются и дают понятные ошибки
 use std::ops::Mul;
 
 fn double_it<T: Mul<Output = T> + From<u8>>(val: T) -> T {
     val * T::from(2)
 }
 
-// Or with where clause for complex bounds:
+// Или с where для сложных ограничений:
 fn process<T>(val: T) -> String
 where
     T: std::fmt::Display + Clone + Send,
@@ -533,7 +532,7 @@ where
     format!("Processing: {}", val)
 }
 
-// Conditional behavior via separate impls (replaces SFINAE overloads):
+// Условное поведение через отдельные реализации, вместо перегрузок на SFINAE:
 trait Describable {
     fn describe(&self) -> String;
 }
@@ -547,30 +546,29 @@ impl Describable for f64 {
 }
 ```
 
-| C++ Template Metaprogramming | Rust Equivalent | Readability |
+| Метапрограммирование шаблонов C++ | Аналог в Rust | Читаемость |
 |-----------------------------|----------------|-------------|
-| `std::enable_if_t<cond>` | `where T: Trait` | 🟢 Clear English |
-| `std::is_integral_v<T>` | Bound on a numeric trait or specific types | 🟢 No `_v` / `_t` suffixes |
-| SFINAE overload sets | Separate `impl Trait for ConcreteType` blocks | 🟢 Each impl stands alone |
-| `if constexpr (std::is_same_v<T, int>)` | Specialization via trait impls | 🟢 Compile-time dispatched |
-| C++20 `concept` | `trait` | 🟢 Nearly identical intent |
-| `requires` clause | `where` clause | 🟢 Same position, similar syntax |
-| Compilation fails deep inside template | Compilation fails at the call site with trait mismatch | 🟢 No 200-line error cascades |
+| `std::enable_if_t<cond>` | `where T: Trait` | 🟢 Понятно как обычный текст |
+| `std::is_integral_v<T>` | Ограничение числовым трейтом или конкретные типы | 🟢 Без суффиксов `_v` и `_t` |
+| Наборы перегрузок на SFINAE | Отдельные блоки `impl Trait for ConcreteType` | 🟢 Каждая реализация сама по себе |
+| `if constexpr (std::is_same_v<T, int>)` | Специализация через реализации трейтов | 🟢 Выбор происходит при компиляции |
+| `concept` из C++20 | `trait` | 🟢 Смысл почти тот же |
+| Предложение `requires` | Предложение `where` | 🟢 То же место, похожий синтаксис |
+| Ошибка компиляции глубоко в шаблоне | Ошибка в месте вызова с указанием несовпадения трейта | 🟢 Нет каскадов ошибок на 200 строк |
 
-> **Key insight**: C++ concepts (C++20) are the closest thing to Rust traits.
-> If you're familiar with C++20 concepts, think of Rust traits as concepts
-> that have been a first-class language feature since 1.0, with a coherent
-> implementation model (trait impls) instead of duck typing.
+> **Главное**: концепции C++20 ближе всего к трейтам Rust. Если вы знаете концепции C++20,
+> считайте трейты Rust концепциями, которые с версии 1.0 встроены в язык и имеют целостную
+> модель реализации, реализации трейтов, а не утиную типизацию.
 
 ---
 
-### `std::function` → Function Pointers, `impl Fn`, and `Box<dyn Fn>`
+### `std::function` вместо указателей на функции, `impl Fn` и `Box<dyn Fn>`
 
-C++ `std::function<R(Args...)>` is a type-erased callable. Rust has three options,
-each with different trade-offs:
+`std::function<R(Args...)>` в C++ это вызываемый объект со стёртым типом. В Rust есть три
+варианта, у каждого свои компромиссы:
 
 ```cpp
-// C++: one-size-fits-all (heap-allocated, type-erased)
+// C++: один тип на все случаи, память в куче, тип стёрт
 #include <functional>
 std::function<int(int)> make_adder(int n) {
     return [n](int x) { return x + n; };
@@ -578,24 +576,24 @@ std::function<int(int)> make_adder(int n) {
 ```
 
 ```rust
-// Rust Option 1: fn pointer — simple, no captures, no allocation
+// Rust, вариант 1: указатель на функцию, просто, без захвата и без выделения
 fn add_one(x: i32) -> i32 { x + 1 }
 let f: fn(i32) -> i32 = add_one;
 println!("{}", f(5)); // 6
 
-// Rust Option 2: impl Fn — monomorphized, zero overhead, can capture
+// Rust, вариант 2: impl Fn, мономорфизация, затрат нет, захват разрешён
 fn apply(val: i32, f: impl Fn(i32) -> i32) -> i32 { f(val) }
 let n = 10;
-let result = apply(5, |x| x + n);  // Closure captures `n`
+let result = apply(5, |x| x + n);  // Замыкание захватывает `n`
 
-// Rust Option 3: Box<dyn Fn> — type-erased, heap-allocated (like std::function)
+// Rust, вариант 3: Box<dyn Fn>, тип стёрт, память в куче, как std::function
 fn make_adder(n: i32) -> Box<dyn Fn(i32) -> i32> {
     Box::new(move |x| x + n)
 }
 let adder = make_adder(10);
 println!("{}", adder(5));  // 15
 
-// Storing heterogeneous callables (like vector<function<int(int)>>):
+// Хранение разных вызываемых объектов, как vector<function<int(int)>>:
 let callbacks: Vec<Box<dyn Fn(i32) -> i32>> = vec![
     Box::new(|x| x + 1),
     Box::new(|x| x * 2),
@@ -606,86 +604,86 @@ for cb in &callbacks {
 }
 ```
 
-| When to use | C++ Equivalent | Rust Choice |
+| Когда применять | Аналог в C++ | Выбор в Rust |
 |------------|---------------|-------------|
-| Top-level function, no captures | Function pointer | `fn(Args) -> Ret` |
-| Generic function accepting callables | Template parameter | `impl Fn(Args) -> Ret` (static dispatch) |
-| Trait bound in generics | `template<typename F>` | `F: Fn(Args) -> Ret` |
-| Stored callable, type-erased | `std::function<R(Args)>` | `Box<dyn Fn(Args) -> Ret>` |
-| Callback that mutates state | `std::function` with mutable lambda | `Box<dyn FnMut(Args) -> Ret>` |
-| One-shot callback (consumed) | `std::function` (moved) | `Box<dyn FnOnce(Args) -> Ret>` |
+| Функция верхнего уровня без захвата | Указатель на функцию | `fn(Args) -> Ret` |
+| Обобщённая функция, принимающая вызываемые объекты | Параметр шаблона | `impl Fn(Args) -> Ret`, статическая диспетчеризация |
+| Ограничение трейта в обобщениях | `template<typename F>` | `F: Fn(Args) -> Ret` |
+| Хранимый вызываемый объект со стёртым типом | `std::function<R(Args)>` | `Box<dyn Fn(Args) -> Ret>` |
+| Обратный вызов, меняющий состояние | `std::function` с изменяемой лямбдой | `Box<dyn FnMut(Args) -> Ret>` |
+| Обратный вызов на один раз, с потреблением | `std::function`, перемещённая | `Box<dyn FnOnce(Args) -> Ret>` |
 
-> **Performance note**: `impl Fn` has zero overhead (monomorphized, like a C++ template).
-> `Box<dyn Fn>` has the same overhead as `std::function` (vtable + heap allocation).
-> Prefer `impl Fn` unless you need to store heterogeneous callables.
+> **О производительности**: `impl Fn` не даёт затрат: код мономорфизируется, как шаблон C++.
+> `Box<dyn Fn>` даёт те же затраты, что `std::function`: таблица виртуальных методов и
+> выделение в куче. Берите `impl Fn`, если не нужно хранить разные вызываемые объекты вместе.
 
 ---
 
-### Container Mapping: C++ STL → Rust `std::collections`
+### Соответствие контейнеров: STL в C++ и `std::collections` в Rust
 
-| C++ STL Container | Rust Equivalent | Notes |
+| Контейнер STL в C++ | Аналог в Rust | Замечания |
 |------------------|----------------|-------|
-| `std::vector<T>` | `Vec<T>` | Nearly identical API. Rust checks bounds by default |
-| `std::array<T, N>` | `[T; N]` | Stack-allocated fixed-size array |
-| `std::deque<T>` | `std::collections::VecDeque<T>` | Ring buffer. Efficient push/pop at both ends |
-| `std::list<T>` | `std::collections::LinkedList<T>` | Rarely used in Rust — `Vec` is almost always faster |
-| `std::forward_list<T>` | No equivalent | Use `Vec` or `VecDeque` |
-| `std::unordered_map<K, V>` | `std::collections::HashMap<K, V>` | Uses `SipHash` by default (DoS-resistant) |
-| `std::map<K, V>` | `std::collections::BTreeMap<K, V>` | B-tree; keys sorted; `K: Ord` required |
-| `std::unordered_set<T>` | `std::collections::HashSet<T>` | `T: Hash + Eq` required |
-| `std::set<T>` | `std::collections::BTreeSet<T>` | Sorted set; `T: Ord` required |
-| `std::priority_queue<T>` | `std::collections::BinaryHeap<T>` | Max-heap by default (same as C++) |
-| `std::stack<T>` | `Vec<T>` with `.push()` / `.pop()` | No separate stack type needed |
-| `std::queue<T>` | `VecDeque<T>` with `.push_back()` / `.pop_front()` | No separate queue type needed |
-| `std::string` | `String` | UTF-8 guaranteed, not null-terminated |
-| `std::string_view` | `&str` | Borrowed UTF-8 slice |
-| `std::span<T>` (C++20) | `&[T]` / `&mut [T]` | Rust slices have been a first-class type since 1.0 |
-| `std::tuple<A, B, C>` | `(A, B, C)` | First-class syntax, destructurable |
-| `std::pair<A, B>` | `(A, B)` | Just a 2-element tuple |
-| `std::bitset<N>` | No std equivalent | Use the `bitvec` crate or `[u8; N/8]` |
+| `std::vector<T>` | `Vec<T>` | Применение почти то же. Rust по умолчанию проверяет границы |
+| `std::array<T, N>` | `[T; N]` | Массив фиксированного размера в стеке |
+| `std::deque<T>` | `std::collections::VecDeque<T>` | Кольцевой буфер. Добавление и изъятие с обоих концов дешёвы |
+| `std::list<T>` | `std::collections::LinkedList<T>` | В Rust применяется редко: `Vec` почти всегда быстрее |
+| `std::forward_list<T>` | Аналога нет | Берите `Vec` или `VecDeque` |
+| `std::unordered_map<K, V>` | `std::collections::HashMap<K, V>` | По умолчанию `SipHash`, устойчив к подбору коллизий |
+| `std::map<K, V>` | `std::collections::BTreeMap<K, V>` | B-дерево, ключи упорядочены, нужен `K: Ord` |
+| `std::unordered_set<T>` | `std::collections::HashSet<T>` | Нужен `T: Hash + Eq` |
+| `std::set<T>` | `std::collections::BTreeSet<T>` | Упорядоченное множество, нужен `T: Ord` |
+| `std::priority_queue<T>` | `std::collections::BinaryHeap<T>` | По умолчанию куча максимумов, как в C++ |
+| `std::stack<T>` | `Vec<T>` с `.push()` и `.pop()` | Отдельный тип стека не нужен |
+| `std::queue<T>` | `VecDeque<T>` с `.push_back()` и `.pop_front()` | Отдельный тип очереди не нужен |
+| `std::string` | `String` | Гарантирован UTF-8, без завершающего нуля |
+| `std::string_view` | `&str` | Заимствованный срез UTF-8 |
+| `std::span<T>` из C++20 | `&[T]` и `&mut [T]` | Срезы в Rust полноценный тип с версии 1.0 |
+| `std::tuple<A, B, C>` | `(A, B, C)` | Полноценный синтаксис, можно разобрать по частям |
+| `std::pair<A, B>` | `(A, B)` | Просто кортеж из двух элементов |
+| `std::bitset<N>` | Аналога в std нет | Берите крейт `bitvec` или массив `[u8; N/8]` |
 
-**Key differences**:
-- Rust's `HashMap`/`HashSet` require `K: Hash + Eq` — the compiler enforces this at the type level, unlike C++ where using an unhashable key gives a template error deep in the STL
-- `Vec` indexing (`v[i]`) panics on out-of-bounds by default. Use `.get(i)` for `Option<&T>` or iterators to avoid bounds checks entirely
-- No `std::multimap` or `std::multiset` — use `HashMap<K, Vec<V>>` or `BTreeMap<K, Vec<V>>`
+**Главные различия**:
+- `HashMap` и `HashSet` в Rust требуют `K: Hash + Eq`, и компилятор проверяет это на уровне типов. В C++ ключ без хеша даёт ошибку шаблона глубоко в STL
+- Обращение по индексу `v[i]` у `Vec` по умолчанию паникует при выходе за границы. Берите `.get(i)` для `Option<&T>` или итераторы, чтобы проверок границ не было вовсе
+- `std::multimap` и `std::multiset` аналогов нет: берите `HashMap<K, Vec<V>>` или `BTreeMap<K, Vec<V>>`
 
 ---
 
-### Exception Safety → Panic Safety
+### Гарантии исключений и гарантии паники
 
-C++ defines three levels of exception safety (Abrahams guarantees):
+В C++ три уровня гарантий исключений, гарантии Абрахамса:
 
-| C++ Level | Meaning | Rust Equivalent |
+| Уровень в C++ | Смысл | Аналог в Rust |
 |----------|---------|----------------|
-| **No-throw** | Function never throws | Function never panics (returns `Result`) |
-| **Strong** (commit-or-rollback) | If it throws, state is unchanged | Ownership model makes this natural — if `?` returns early, partially built values are dropped |
-| **Basic** | If it throws, invariants are preserved | Rust's default — `Drop` runs, no leaks |
+| **Без выброса** | Функция не выбрасывает исключений | Функция не паникует, возвращает `Result` |
+| **Строгая**, фиксация или откат | При исключении состояние не меняется | Модель владения даёт это естественно: если `?` выходит раньше, недостроенные значения уничтожаются |
+| **Базовая** | При исключении инварианты сохраняются | Поведение Rust по умолчанию: `Drop` работает, утечек нет |
 
-#### How Rust's ownership model helps
+#### Чем помогает модель владения Rust
 
 ```rust
-// Strong guarantee for free — if file.write() fails, config is unchanged
+// Строгая гарантия бесплатно: если file.write() вернёт ошибку, config не изменится
 fn update_config(config: &mut Config, path: &str) -> Result<(), Error> {
-    let new_data = fetch_from_network()?; // Err → early return, config untouched
-    let validated = validate(new_data)?;   // Err → early return, config untouched
-    *config = validated;                   // Only reached on success (commit)
+    let new_data = fetch_from_network()?; // Err, ранний выход, config не тронут
+    let validated = validate(new_data)?;   // Err, ранний выход, config не тронут
+    *config = validated;                   // Доходим только при успехе, фиксируем
     Ok(())
 }
 ```
 
-In C++, achieving the strong guarantee requires manual rollback or the copy-and-swap
-idiom. In Rust, `?` propagation gives you the strong guarantee by default for most code.
+В C++ для строгой гарантии нужен ручной откат или приём копирования с обменом. В Rust
+распространение через `?` даёт строгую гарантию по умолчанию в большинстве кода.
 
-#### `catch_unwind` — Rust's equivalent of `catch(...)`
+#### `catch_unwind` вместо `catch(...)`
 
 ```rust
 use std::panic;
 
-// Catch a panic (like catch(...) in C++) — rarely needed
+// Перехват паники, как catch(...) в C++, нужен редко
 let result = panic::catch_unwind(|| {
-    // Code that might panic
+    // Код, который может запаниковать
     let v = vec![1, 2, 3];
-    v[10]  // Panics! (index out of bounds)
+    v[10]  // Паника: индекс за границами
 });
 
 match result {
@@ -694,18 +692,18 @@ match result {
 }
 ```
 
-#### `UnwindSafe` — marking types as panic-safe
+#### `UnwindSafe`: пометка типов как безопасных при панике
 
 ```rust
 use std::panic::UnwindSafe;
 
-// Types behind &mut are NOT UnwindSafe by default — the panic may have
-// left them in a partially-modified state
+// Типы за &mut по умолчанию НЕ являются UnwindSafe: паника могла
+// оставить их в частично изменённом состоянии
 fn safe_execute<F: FnOnce() + UnwindSafe>(f: F) {
     let _ = std::panic::catch_unwind(f);
 }
 
-// Use AssertUnwindSafe to override when you've audited the code:
+// AssertUnwindSafe снимает ограничение, когда код проверен вручную:
 use std::panic::AssertUnwindSafe;
 let mut data = vec![1, 2, 3];
 let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
@@ -713,53 +711,47 @@ let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
 }));
 ```
 
-| C++ Exception Pattern | Rust Equivalent |
+| Приём с исключениями в C++ | Аналог в Rust |
 |-----------------------|-----------------|
-| `throw MyException()` | `return Err(MyError::...)` (preferred) or `panic!("...")` |
-| `try { } catch (const E& e)` | `match result { Ok(v) => ..., Err(e) => ... }` or `?` |
+| `throw MyException()` | `return Err(MyError::...)`, предпочтительно, или `panic!("...")` |
+| `try { } catch (const E& e)` | `match result { Ok(v) => ..., Err(e) => ... }` или `?` |
 | `catch (...)` | `std::panic::catch_unwind(...)` |
-| `noexcept` | `-> Result<T, E>` (errors are values, not exceptions) |
-| RAII cleanup in stack unwinding | `Drop::drop()` runs during panic unwinding |
+| `noexcept` | `-> Result<T, E>`: ошибки это значения, а не исключения |
+| Очистка RAII при разворачивании стека | `Drop::drop()` работает при разворачивании из-за паники |
 | `std::uncaught_exceptions()` | `std::thread::panicking()` |
-| `-fno-exceptions` compile flag | `panic = "abort"` in `Cargo.toml` [profile] |
+| Ключ компиляции `-fno-exceptions` | `panic = "abort"` в разделе `[profile]` файла `Cargo.toml` |
 
-> **Bottom line**: In Rust, most code uses `Result<T, E>` instead of exceptions,
-> making error paths explicit and composable. `panic!` is reserved for bugs
-> (like `assert!` failures), not routine errors. This means "exception safety"
-> is largely a non-issue — the ownership system handles cleanup automatically.
+> **Главное**: в Rust почти весь код применяет `Result<T, E>` вместо исключений, поэтому
+> пути ошибок явные и сочетаемые. `panic!` оставлена для ошибок в коде, как неудачный
+> `assert!`, а не для обычных сбоев. Значит «безопасность исключений» почти не требует
+> внимания: система владения сама выполняет очистку.
 
 ---
 
-## C++ to Rust Migration Patterns
+## Приёмы перехода с C++ на Rust
 
-### Quick Reference: C++ → Rust Idiom Map
+### Краткий справочник: соответствие приёмов C++ и Rust
 
-| **C++ Pattern** | **Rust Idiom** | **Notes** |
+| **Приём C++** | **Приём Rust** | **Замечания** |
 |----------------|---------------|----------|
-| `class Derived : public Base` | `enum Variant { A {...}, B {...} }` | Prefer enums for closed sets |
-| `virtual void method() = 0` | `trait MyTrait { fn method(&self); }` | Use for open/extensible interfaces |
-| `dynamic_cast<Derived*>(ptr)` | `match value { Variant::A(data) => ..., }` | Exhaustive, no runtime failure |
-| `vector<unique_ptr<Base>>` | `Vec<Box<dyn Trait>>` | Only when genuinely polymorphic |
-| `shared_ptr<T>` | `Rc<T>` or `Arc<T>` | Prefer `Box<T>` or owned values first |
-| `enable_shared_from_this<T>` | Arena pattern (`Vec<T>` + indices) | Eliminates reference cycles entirely |
-| `Base* m_pFramework` in every class | `fn execute(&mut self, ctx: &mut Context)` | Pass context, don't store pointers |
-| `try { } catch (...) { }` | `match result { Ok(v) => ..., Err(e) => ... }` | Or use `?` for propagation |
-| `std::optional<T>` | `Option<T>` | `match` required, can't forget None |
-| `const std::string&` parameter | `&str` parameter | Accepts both `String` and `&str` |
-| `enum class Foo { A, B, C }` | `enum Foo { A, B, C }` | Rust enums can also carry data |
-| `auto x = std::move(obj)` | `let x = obj;` | Move is the default, no `std::move` needed |
-| CMake + make + lint | `cargo build / test / clippy / fmt` | One tool for everything |
+| `class Derived : public Base` | `enum Variant { A {...}, B {...} }` | Для закрытых наборов берите перечисления |
+| `virtual void method() = 0` | `trait MyTrait { fn method(&self); }` | Для открытых и расширяемых интерфейсов |
+| `dynamic_cast<Derived*>(ptr)` | `match value { Variant::A(data) => ..., }` | Полный разбор, сбоя при работе нет |
+| `vector<unique_ptr<Base>>` | `Vec<Box<dyn Trait>>` | Только когда полиморфизм действительно нужен |
+| `shared_ptr<T>` | `Rc<T>` или `Arc<T>` | Сначала рассмотрите `Box<T>` или владение значением |
+| `enable_shared_from_this<T>` | Приём арены: `Vec<T>` и индексы | Полностью убирает циклические ссылки |
+| `Base* m_pFramework` в каждом классе | `fn execute(&mut self, ctx: &mut Context)` | Передавайте контекст, не храните указатели |
+| `try { } catch (...) { }` | `match result { Ok(v) => ..., Err(e) => ... }` | Или применяйте `?` для распространения |
+| `std::optional<T>` | `Option<T>` | Нужен `match`, забыть про None нельзя |
+| Параметр `const std::string&` | Параметр `&str` | Принимает и `String`, и `&str` |
+| `enum class Foo { A, B, C }` | `enum Foo { A, B, C }` | Перечисления Rust могут нести данные |
+| `auto x = std::move(obj)` | `let x = obj;` | Перемещение по умолчанию, `std::move` не нужен |
+| CMake, make и линтер | `cargo build`, `test`, `clippy`, `fmt` | Один инструмент на всё |
 
-### Migration Strategy
-1. **Start with data types**: Translate structs and enums first — this forces you to think about ownership
-2. **Convert factories to enums**: If a factory creates different derived types, it should probably be `enum` + `match`
-3. **Convert god objects to composed structs**: Group related fields into focused structs
-4. **Replace pointers with borrows**: Convert `Base*` stored pointers to `&'a T` lifetime-bounded borrows
-5. **Use `Box<dyn Trait>` sparingly**: Only for plugin systems and test mocking
-6. **Let the compiler guide you**: Rust's error messages are excellent — read them carefully
-
-
-
-
-
-
+### Порядок перехода
+1. **Начните с типов данных**: сначала переведите структуры и перечисления, это заставит продумать владение
+2. **Замените фабрики перечислениями**: если фабрика создаёт разные производные типы, скорее всего нужны `enum` и `match`
+3. **Разделите крупные объекты на составные структуры**: сгруппируйте связанные поля в небольшие структуры
+4. **Замените указатели заимствованиями**: хранимые указатели `Base*` превратите в заимствования `&'a T`, ограниченные временем жизни
+5. **Применяйте `Box<dyn Trait>` умеренно**: только для систем расширений и подмены в тестах
+6. **Идите за компилятором**: сообщения Rust подробны, читайте их внимательно

@@ -1,12 +1,12 @@
-## Testing Patterns for C++ Programmers
+## Приёмы тестирования для программистов на C++
 
-> **What you'll learn:** Rust's built-in test framework — `#[test]`, `#[should_panic]`, `Result`-returning tests, builder patterns for test data, trait-based mocking, property testing with `proptest`, snapshot testing with `insta`, and integration test organization. Zero-config testing that replaces Google Test + CMake.
+> **Что вы изучите:** встроенную среду тестирования Rust: `#[test]`, `#[should_panic]`, тесты, возвращающие `Result`, сборщики тестовых данных, подмену через трейты, тестирование свойств через `proptest`, снимки через `insta` и организацию интеграционных тестов. Тестирование без настройки вместо Google Test и CMake.
 
-C++ testing typically relies on external frameworks (Google Test, Catch2, Boost.Test)
-with complex build integration. Rust's test framework is **built into the language
-and toolchain** — no dependencies, no CMake integration, no test runner configuration.
+Тестирование в C++ обычно опирается на внешние среды, такие как Google Test, Catch2 и Boost.Test,
+со сложной интеграцией в сборку. Среда тестирования Rust **встроена в язык и набор
+инструментов**: без зависимостей, без интеграции в CMake, без настройки средства запуска.
 
-### Test attributes beyond `#[test]`
+### Атрибуты тестов сверх `#[test]`
 
 ```rust
 #[cfg(test)]
@@ -18,15 +18,15 @@ mod tests {
         assert_eq!(2 + 2, 4);
     }
 
-    // Expect a panic — equivalent to GTest's EXPECT_DEATH
+    // Ожидаем панику: аналог EXPECT_DEATH в GTest
     #[test]
     #[should_panic]
     fn out_of_bounds_panics() {
         let v = vec![1, 2, 3];
-        let _ = v[10]; // Panics — test passes
+        let _ = v[10]; // Паника, тест проходит
     }
 
-    // Expect a panic with a specific message substring
+    // Ожидаем панику с определённой частью текста
     #[test]
     #[should_panic(expected = "index out of bounds")]
     fn specific_panic_message() {
@@ -34,7 +34,7 @@ mod tests {
         let _ = v[10];
     }
 
-    // Tests that return Result<(), E> — use ? instead of unwrap()
+    // Тест, возвращающий Result<(), E>: применяйте ?, а не unwrap()
     #[test]
     fn test_with_result() -> Result<(), String> {
         let value: u32 = "42".parse().map_err(|e| format!("{e}"))?;
@@ -42,7 +42,8 @@ mod tests {
         Ok(())
     }
 
-    // Ignore slow tests by default — run with `cargo test -- --ignored`
+    // Долгие тесты по умолчанию пропускаются;
+    // запуск: cargo test -- --ignored
     #[test]
     #[ignore]
     fn slow_integration_test() {
@@ -52,25 +53,25 @@ mod tests {
 ```
 
 ```bash
-cargo test                          # Run all non-ignored tests
-cargo test -- --ignored             # Run only ignored tests
-cargo test -- --include-ignored     # Run ALL tests including ignored
-cargo test test_name                # Run tests matching a name pattern
-cargo test -- --nocapture           # Show println! output during tests
-cargo test -- --test-threads=1      # Run tests serially (for shared state)
+cargo test                          # Все тесты, кроме пропущенных
+cargo test -- --ignored             # Только пропущенные тесты
+cargo test -- --include-ignored     # ВСЕ тесты, включая пропущенные
+cargo test test_name                # Тесты, чьё имя совпадает с образцом
+cargo test -- --nocapture           # Показывать вывод println! во время тестов
+cargo test -- --test-threads=1      # Тесты по очереди, для общего состояния
 ```
 
-### Test helpers: builder pattern for test data
+### Подготовка тестовых данных через сборщик
 
-In C++ you'd use Google Test fixtures (`class MyTest : public ::testing::Test`).
-In Rust, use builder functions or the `Default` trait:
+В C++ применяют приспособления Google Test, например `class MyTest : public ::testing::Test`.
+В Rust применяют функции-сборщики или трейт `Default`:
 
 ```rust
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    // Builder function — creates test data with sensible defaults
+    // Функция-сборщик: создаёт тестовые данные с разумными значениями по умолчанию
     fn make_gpu_event(severity: Severity, fault_code: u32) -> DiagEvent {
         DiagEvent {
             source: "accel_diag".to_string(),
@@ -80,7 +81,7 @@ mod tests {
         }
     }
 
-    // Reusable test fixture — a set of pre-built events
+    // Многоразовый набор: заранее собранные события
     fn sample_events() -> Vec<DiagEvent> {
         vec![
             make_gpu_event(Severity::Critical, 67956),
@@ -101,27 +102,27 @@ mod tests {
 }
 ```
 
-### Mocking with traits
+### Подмена зависимостей через трейты
 
-In C++, mocking requires frameworks like Google Mock or manual virtual overrides.
-In Rust, define a trait for the dependency and swap implementations in tests:
+В C++ для подмены нужны среды вроде Google Mock или ручные переопределения виртуальных
+методов. В Rust объявите трейт зависимости и подмените реализацию в тестах:
 
 ```rust
-// Production trait
+// Рабочий трейт
 trait SensorReader {
     fn read_temperature(&self, sensor_id: u32) -> Result<f64, String>;
 }
 
-// Production implementation
+// Рабочая реализация
 struct HwSensorReader;
 impl SensorReader for HwSensorReader {
     fn read_temperature(&self, sensor_id: u32) -> Result<f64, String> {
-        // Real hardware call...
+        // Настоящий вызов оборудования...
         Ok(72.5)
     }
 }
 
-// Test mock — returns predictable values
+// Подменная реализация для тестов: возвращает предсказуемые значения
 #[cfg(test)]
 struct MockSensorReader {
     temperatures: std::collections::HashMap<u32, f64>,
@@ -136,7 +137,7 @@ impl SensorReader for MockSensorReader {
     }
 }
 
-// Function under test — generic over the reader
+// Проверяемая функция обобщена по источнику данных
 fn check_overtemp(reader: &impl SensorReader, ids: &[u32], threshold: f64) -> Vec<u32> {
     ids.iter()
         .filter(|&&id| reader.read_temperature(id).unwrap_or(0.0) > threshold)
@@ -152,7 +153,7 @@ mod tests {
     fn detect_overtemp_sensors() {
         let mut mock = MockSensorReader { temperatures: Default::default() };
         mock.temperatures.insert(0, 72.5);
-        mock.temperatures.insert(1, 91.0);  // Over threshold
+        mock.temperatures.insert(1, 91.0);  // Выше порога
         mock.temperatures.insert(2, 65.0);
 
         let hot = check_overtemp(&mock, &[0, 1, 2], 80.0);
@@ -161,9 +162,9 @@ mod tests {
 }
 ```
 
-### Temporary files and directories in tests
+### Временные файлы и каталоги в тестах
 
-C++ tests often use platform-specific temp directories. Rust has `tempfile`:
+Тесты C++ часто применяют временные каталоги, зависящие от платформы. В Rust есть `tempfile`:
 
 ```rust
 // Cargo.toml: [dev-dependencies]
@@ -177,22 +178,22 @@ mod tests {
 
     #[test]
     fn parse_config_from_file() -> Result<(), Box<dyn std::error::Error>> {
-        // Create a temp file that's auto-deleted when dropped
+        // Временный файл удаляется сам при уничтожении
         let mut file = NamedTempFile::new()?;
         writeln!(file, r#"{{"sku": "ServerNode", "level": "Quick"}}"#)?;
 
         let config = load_config(file.path().to_str().unwrap())?;
         assert_eq!(config.sku, "ServerNode");
         Ok(())
-        // file is deleted here — no cleanup code needed
+        // здесь файл удаляется: код очистки не нужен
     }
 }
 ```
 
-### Property-based testing with `proptest`
+### Тестирование свойств через `proptest`
 
-Instead of writing specific test cases, describe **properties** that should hold
-for all inputs. `proptest` generates random inputs and finds minimal failing cases:
+Вместо отдельных тестовых случаев описывают **свойства**, которые должны выполняться для
+всех входов. `proptest` создаёт случайные входы и находит минимальный падающий случай:
 
 ```rust
 // Cargo.toml: [dev-dependencies]
@@ -222,10 +223,10 @@ mod tests {
 }
 ```
 
-### Snapshot testing with `insta`
+### Снимки через `insta`
 
-For tests that produce complex output (JSON, formatted strings), `insta` auto-generates
-and manages reference snapshots:
+Для тестов со сложным выводом, например JSON или форматированными строками, `insta`
+сама создаёт и хранит эталонные снимки:
 
 ```rust
 // Cargo.toml: [dev-dependencies]
@@ -242,55 +243,57 @@ mod tests {
             component: "GPU".to_string(),
             message: "ECC error detected".to_string(),
         };
-        // First run: creates a snapshot file in tests/snapshots/
-        // Subsequent runs: compares against the saved snapshot
+        // Первый запуск создаёт файл снимка в tests/snapshots/
+        // Последующие запуски сравнивают с сохранённым снимком
         assert_json_snapshot!(entry);
     }
 }
 ```
 
 ```bash
-cargo insta test              # Run tests and review new/changed snapshots
-cargo insta review            # Interactive review of snapshot changes
+cargo insta test              # Прогон тестов и разбор новых и изменённых снимков
+cargo insta review            # Интерактивный разбор изменений снимков
 ```
 
-### C++ vs Rust testing comparison
+### Сравнение тестирования в C++ и Rust
 
-| **C++ (Google Test)** | **Rust** | **Notes** |
+| **C++, Google Test** | **Rust** | **Замечания** |
 |----------------------|---------|----------|
-| `TEST(Suite, Name) { }` | `#[test] fn name() { }` | No suite/class hierarchy needed |
-| `ASSERT_EQ(a, b)` | `assert_eq!(a, b)` | Built-in macro, no framework needed |
-| `ASSERT_NEAR(a, b, eps)` | `assert!((a - b).abs() < eps)` | Or use `approx` crate |
-| `EXPECT_THROW(expr, type)` | `#[should_panic(expected = "...")]` | Or `catch_unwind` for fine control |
+| `TEST(Suite, Name) { }` | `#[test] fn name() { }` | Иерархия наборов и классов не нужна |
+| `ASSERT_EQ(a, b)` | `assert_eq!(a, b)` | Встроенный макрос, среда не нужна |
+| `ASSERT_NEAR(a, b, eps)` | `assert!((a - b).abs() < eps)` | Или крейт `approx` |
+| `EXPECT_THROW(expr, type)` | `#[should_panic(expected = "...")]` | Или `catch_unwind` для тонкого контроля |
 | `EXPECT_DEATH(expr, "msg")` | `#[should_panic(expected = "msg")]` | |
-| `class Fixture : public ::testing::Test` | Builder functions + `Default` | No inheritance needed |
-| Google Mock `MOCK_METHOD` | Trait + test impl | More explicit, no macro magic |
-| `INSTANTIATE_TEST_SUITE_P` (parameterized) | `proptest!` or macro-generated tests | |
-| `SetUp()` / `TearDown()` | RAII via `Drop` — cleanup is automatic | Variables dropped at end of test |
-| Separate test binary + CMake | `cargo test` — zero config | |
+| `class Fixture : public ::testing::Test` | функции-сборщики и `Default` | Наследование не нужно |
+| `MOCK_METHOD` из Google Mock | трейт и тестовая реализация | Явнее, без магии макросов |
+| `INSTANTIATE_TEST_SUITE_P`, параметризованные тесты | `proptest!` или тесты, созданные макросом | |
+| `SetUp()` и `TearDown()` | RAII через `Drop`: очистка автоматическая | Переменные уничтожаются в конце теста |
+| Отдельный файл тестов и CMake | `cargo test` без настройки | |
 | `ctest --output-on-failure` | `cargo test -- --nocapture` | |
 
 ----
 
-### Integration tests: the `tests/` directory
+### Интеграционные тесты: каталог `tests/`
 
-Unit tests live inside `#[cfg(test)]` modules alongside your code. **Integration tests** live in a separate `tests/` directory at the crate root and test your library's public API as an external consumer would:
+Модульные тесты лежат в блоках `#[cfg(test)]` рядом с кодом. **Интеграционные тесты** лежат
+в отдельном каталоге `tests/` в корне крейта и проверяют открытый API библиотеки так, как
+это делал бы внешний потребитель:
 
 ```
 my_crate/
 ├── src/
-│   └── lib.rs          # Your library code
+│   └── lib.rs          # Код библиотеки
 ├── tests/
-│   ├── smoke.rs        # Each .rs file is a separate test binary
+│   ├── smoke.rs        # Каждый файл .rs это отдельный исполняемый файл тестов
 │   ├── regression.rs
 │   └── common/
-│       └── mod.rs      # Shared test helpers (NOT a test itself)
+│       └── mod.rs      # Общие вспомогательные функции, это не тест
 └── Cargo.toml
 ```
 
 ```rust
-// tests/smoke.rs — tests your crate as an external user would
-use my_crate::DiagEngine;  // Only public API is accessible
+// tests/smoke.rs: проверяет крейт так, как это делал бы внешний пользователь
+use my_crate::DiagEngine;  // Доступен только открытый API
 
 #[test]
 fn engine_starts_successfully() {
@@ -306,7 +309,7 @@ fn engine_rejects_invalid_config() {
 ```
 
 ```rust
-// tests/common/mod.rs — shared helpers, NOT compiled as a test binary
+// tests/common/mod.rs: общие вспомогательные функции, это не отдельный файл тестов
 pub fn setup_test_environment() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("config.json"), r#"{"log_level": "debug"}"#).unwrap();
@@ -315,7 +318,7 @@ pub fn setup_test_environment() -> tempfile::TempDir {
 ```
 
 ```rust
-// tests/regression.rs — can use shared helpers
+// tests/regression.rs: может применять общие вспомогательные функции
 mod common;
 
 #[test]
@@ -328,16 +331,17 @@ fn regression_issue_42() {
 }
 ```
 
-**Running integration tests:**
+**Запуск интеграционных тестов:**
 ```bash
-cargo test                          # Runs unit AND integration tests
-cargo test --test smoke             # Run only tests/smoke.rs
-cargo test --test regression        # Run only tests/regression.rs
-cargo test --lib                    # Run ONLY unit tests (skip integration)
+cargo test                          # Идут и модульные, и интеграционные тесты
+cargo test --test smoke             # Только tests/smoke.rs
+cargo test --test regression        # Только tests/regression.rs
+cargo test --lib                    # Только модульные тесты, без интеграционных
 ```
 
-> **Key difference from unit tests**: Integration tests cannot access private functions or `pub(crate)` items. This forces you to verify that your public API is sufficient — a valuable design signal. In C++ terms, it's like testing against only the public header with no `friend` access.
+> **Главное отличие от модульных тестов**: интеграционным тестам недоступны закрытые функции
+> и элементы `pub(crate)`. Это заставляет проверить, что открытого API достаточно, а это
+> полезный сигнал для проектирования. В терминах C++ это проверка только через открытый
+> заголовочный файл, без доступа через `friend`.
 
 ----
-
-

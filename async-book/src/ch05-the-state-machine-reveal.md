@@ -1,19 +1,19 @@
-# 5. The State Machine Reveal 🟢
+# 5. Что скрывает конечный автомат 🟢
 
-> **What you'll learn:**
-> - How the compiler transforms `async fn` into an enum state machine
-> - Side-by-side comparison: source code vs generated states
-> - Why large stack allocations in `async fn` blow up future sizes
-> - The drop optimization: values drop as soon as they're no longer needed
+> **Что вы изучите:**
+> - Как компилятор превращает `async fn` в конечный автомат на основе перечисления
+> - Сравнение исходного кода и порождённых состояний
+> - Почему большие массивы в стеке внутри `async fn` увеличивают размер фьючера
+> - Оптимизацию уничтожения: значение уничтожают сразу, когда оно больше не нужно
 
-## What the Compiler Actually Generates
+## Что порождает компилятор
 
-When you write `async fn`, the compiler transforms your sequential-looking code into an enum-based state machine. Understanding this transformation is the key to understanding async Rust's performance characteristics and many of its quirks.
+Компилятор превращает последовательный на вид код `async fn` в конечный автомат на основе перечисления. Понимание этого превращения объясняет быстродействие асинхронного Rust и многие его особенности.
 
-### Side-by-Side: async fn vs State Machine
+### Сравнение: async fn и конечный автомат
 
 ```rust
-// What you write:
+// Что вы пишете:
 async fn fetch_two_pages() -> String {
     let page1 = http_get("https://example.com/a").await;
     let page2 = http_get("https://example.com/b").await;
@@ -21,25 +21,25 @@ async fn fetch_two_pages() -> String {
 }
 ```
 
-The compiler generates something conceptually like this:
+Компилятор порождает примерно такое:
 
 ```rust
 enum FetchTwoPagesStateMachine {
-    // State 0: About to call http_get for page1
+    // Состояние 0: готовимся вызвать http_get для page1
     Start,
 
-    // State 1: Waiting for page1, holding the future
+    // Состояние 1: ждём page1 и храним фьючер
     WaitingPage1 {
         fut1: HttpGetFuture,
     },
 
-    // State 2: Got page1, waiting for page2
+    // Состояние 2: page1 получена, ждём page2
     WaitingPage2 {
         page1: String,
         fut2: HttpGetFuture,
     },
 
-    // Terminal state
+    // Конечное состояние
     Complete,
 }
 
@@ -77,31 +77,28 @@ impl Future for FetchTwoPagesStateMachine {
 }
 ```
 
-> **Note**: This desugaring is *conceptual*. The real compiler output uses
-> `unsafe` pin projections — the `get_mut()` calls shown here require
-> `Unpin`, but async state machines are `!Unpin`. The goal is to illustrate
-> state transitions, not produce compilable code.
+> **Примечание:** это *условная* схема. Настоящий компилятор применяет `unsafe`-проекции закрепления. Вызовы `get_mut()` здесь требуют `Unpin`, а асинхронные автоматы имеют `!Unpin`. Цель примера — показать переходы состояний, а не дать компилируемый код.
 
 ```mermaid
 stateDiagram-v2
     [*] --> Start
-    Start --> WaitingPage1: Create http_get future #1
+    Start --> WaitingPage1: создаём фьючер http_get №1
     WaitingPage1 --> WaitingPage1: poll() → Pending
     WaitingPage1 --> WaitingPage2: poll() → Ready(page1)
     WaitingPage2 --> WaitingPage2: poll() → Pending
     WaitingPage2 --> Complete: poll() → Ready(page2)
-    Complete --> [*]: Return format!("{page1}\\n{page2}")
+    Complete --> [*]: возврат format!("{page1}\\n{page2}")
 ```
 
-> **State contents:**
-> - **WaitingPage1** — stores `fut1: HttpGetFuture` (page2 not yet allocated)
-> - **WaitingPage2** — stores `page1: String`, `fut2: HttpGetFuture` (fut1 has been dropped)
+> **Содержимое состояний:**
+> - **WaitingPage1** — хранит `fut1: HttpGetFuture`; память под `page2` ещё не выделена
+> - **WaitingPage2** — хранит `page1: String` и `fut2: HttpGetFuture`; `fut1` уже уничтожен
 
-### Why This Matters for Performance
+### Почему это важно для быстродействия
 
-**Zero-cost**: The state machine is a stack-allocated enum. No heap allocation per future, no garbage collector, no boxing — unless you explicitly use `Box::pin()`.
+**Нет накладных расходов.** Автомат — перечисление в стеке. Отдельного выделения памяти в куче, сборщика мусора и упаковки нет. Исключение — явный вызов `Box::pin()`.
 
-**Size**: The enum's size is the maximum of all its variants. Each `.await` point creates a new variant. This means:
+**Размер.** Размер перечисления равен размеру самого большого варианта. Каждая точка `.await` создаёт новый вариант. Отсюда следствие:
 
 ```rust
 async fn small() {
@@ -110,31 +107,29 @@ async fn small() {
     let b: u8 = 0;
     yield_now().await;
 }
-// Size ≈ max(size_of(u8), size_of(u8)) + discriminant + future sizes
-//      ≈ small!
+// Размер ≈ max(size_of(u8), size_of(u8)) + дискриминант + размеры фьючеров
+//      ≈ мало
 
 async fn big() {
-    let buf: [u8; 1_000_000] = [0; 1_000_000]; // 1MB on the stack!
+    let buf: [u8; 1_000_000] = [0; 1_000_000]; // 1 МБ в стеке
     some_io().await;
     process(&buf);
 }
-// Size ≈ 1MB + inner future sizes
-// ⚠️ Don't stack-allocate huge buffers in async functions!
-// Use Vec<u8> or Box<[u8]> instead.
+// Размер ≈ 1 МБ + размеры вложенных фьючеров
+// ⚠️ Не размещайте большие буферы в стеке асинхронной функции.
+// Применяйте Vec<u8> или Box<[u8]>.
 ```
 
-**Drop optimization**: When a state machine transitions, it drops values no longer needed. In the example above, `fut1` is dropped when we transition from `WaitingPage1` to `WaitingPage2` — the compiler inserts the drop automatically.
+**Оптимизация уничтожения.** При переходе автомат уничтожает значения, которые больше не нужны. В примере выше `fut1` уничтожают при переходе из `WaitingPage1` в `WaitingPage2`. Компилятор вставляет уничтожение сам.
 
-> **Practical rule**: Large stack allocations in `async fn` blow up the future's
-> size. If you see stack overflows in async code, check for large arrays or
-> deeply nested futures. Use `Box::pin()` to heap-allocate sub-futures if needed.
+> **Практическое правило:** большие массивы в стеке внутри `async fn` увеличивают размер фьючера. При переполнении стека в асинхронном коде ищите большие массивы и глубоко вложенные фьючеры. При необходимости размещайте вложенные фьючеры в куче через `Box::pin()`.
 
-### Exercise: Predict the State Machine
+### Упражнение: предскажите конечный автомат
 
 <details>
-<summary>🏋️ Exercise (click to expand)</summary>
+<summary>🏋️ Упражнение (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Given this async function, sketch the state machine the compiler generates. How many states (enum variants) does it have? What values are stored in each?
+**Задача:** по этой асинхронной функции нарисуйте автомат, который породит компилятор. Сколько в нём состояний (вариантов перечисления)? Какие значения хранит каждое состояние?
 
 ```rust
 async fn pipeline(url: &str) -> Result<usize, Error> {
@@ -146,29 +141,27 @@ async fn pipeline(url: &str) -> Result<usize, Error> {
 ```
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
-Five states:
+Пять состояний.
 
-1. **Start** — stores `url`
-2. **WaitingFetch** — stores `url`, `fetch` future
-3. **WaitingText** — stores `response`, `text()` future
-4. **WaitingParse** — stores `body`, `parse` future
-5. **Done** — returned `Ok(parsed.len())`
+1. **Start** — хранит `url`
+2. **WaitingFetch** — хранит `url` и фьючер `fetch`
+3. **WaitingText** — хранит `response` и фьючер `text()`
+4. **WaitingParse** — хранит `body` и фьючер `parse`
+5. **Done** — вернул `Ok(parsed.len())`
 
-Each `.await` creates a yield point = a new enum variant. The `?` adds early-exit paths but doesn't add extra states — it's just a `match` on the `Poll::Ready` value.
+Каждая точка `.await` создаёт точку приостановки, то есть новый вариант перечисления. Оператор `?` добавляет ранний выход, но не добавляет состояний. Он лишь проверяет значение `Poll::Ready` через `match`.
 
 </details>
 </details>
 
-> **Key Takeaways — The State Machine Reveal**
-> - `async fn` compiles to an enum with one variant per `.await` point
-> - The future's **size** = max of all variant sizes — large stack values blow it up
-> - The compiler inserts **drops** at state transitions automatically
-> - Use `Box::pin()` or heap allocation when future size becomes a problem
+> **Главное — что скрывает конечный автомат**
+> - `async fn` компилируется в перечисление с одним вариантом на каждую точку `.await`
+> - **Размер** фьючера равен размеру самого большого варианта. Большие значения в стеке его увеличивают
+> - Компилятор сам вставляет **уничтожение** значений при переходах состояний
+> - Когда размер фьючера становится проблемой, применяйте `Box::pin()` или размещение в куче
 
-> **See also:** [Ch 4 — Pin and Unpin](ch04-pin-and-unpin.md) for why the generated enum needs pinning, [Ch 6 — Building Futures by Hand](ch06-building-futures-by-hand.md) to build these state machines yourself
+> **См. также:** [глава 4 — Pin и Unpin](ch04-pin-and-unpin.md) объясняет, почему порождённое перечисление требует закрепления. [Глава 6 — фьючеры вручную](ch06-building-futures-by-hand.md) показывает, как строить такие автоматы самому.
 
 ***
-
-

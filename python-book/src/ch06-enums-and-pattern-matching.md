@@ -1,16 +1,16 @@
-## Algebraic Data Types vs Union Types
+## Алгебраические типы данных и объединения типов
 
-> **What you'll learn:** Rust enums with data vs Python `Union` types, exhaustive `match` vs `match/case`,
-> `Option<T>` as a compile-time replacement for `None`, and guard patterns.
+> **Что вы изучите:** перечисления Rust с данными и объединения типов `Union` в Python, сопоставление без пропусков и `match`/`case`,
+> `Option<T>` как замена `None` с проверкой при компиляции и образцы с условиями.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 средний уровень
 
-Python 3.10 introduced `match` statements and type unions. Rust's enums go further —
-each variant can carry different data, and the compiler ensures you handle every case.
+В Python 3.10 появились оператор `match` и объединения типов. Перечисления Rust идут дальше:
+каждый вариант хранит свои данные, а компилятор требует обработать все случаи.
 
-### Python Union Types and Match
+### Объединения типов и match в Python
 ```python
-# Python 3.10+ — structural pattern matching
+# Python 3.10+: структурное сопоставление с образцом
 from typing import Union
 from dataclasses import dataclass
 
@@ -28,7 +28,7 @@ class Triangle:
     base: float
     height: float
 
-Shape = Union[Circle, Rectangle, Triangle]  # Type alias
+Shape = Union[Circle, Rectangle, Triangle]  # Псевдоним типа
 
 def area(shape: Shape) -> float:
     match shape:
@@ -38,17 +38,18 @@ def area(shape: Shape) -> float:
             return w * h
         case Triangle(base=b, height=h):
             return 0.5 * b * h
-        # No compiler warning if you miss a case!
-        # Adding a new shape? grep the codebase and hope you find all match blocks.
+        # Если случай пропущен, компилятор не предупредит!
+        # Добавили новую фигуру? Ищите по коду и надейтесь найти все match.
 ```
 
-### Rust Enums — Data-Carrying Variants
+### Перечисления Rust: варианты с данными
 ```rust
-// Rust — enum variants carry data, compiler enforces exhaustive matching
+// Rust: варианты перечисления хранят данные.
+// Компилятор требует обработать все варианты.
 enum Shape {
-    Circle(f64),                // Circle carries radius
-    Rectangle(f64, f64),        // Rectangle carries width, height
-    Triangle { base: f64, height: f64 }, // Named fields also work
+    Circle(f64),                // Circle хранит радиус
+    Rectangle(f64, f64),        // Rectangle хранит ширину и высоту
+    Triangle { base: f64, height: f64 }, // Именованные поля тоже допустимы
 }
 
 fn area(shape: &Shape) -> f64 {
@@ -56,34 +57,34 @@ fn area(shape: &Shape) -> f64 {
         Shape::Circle(r) => std::f64::consts::PI * r * r,
         Shape::Rectangle(w, h) => w * h,
         Shape::Triangle { base, height } => 0.5 * base * height,
-        // ❌ If you add Shape::Pentagon and forget to handle it here,
-        //    the compiler refuses to build. No grep needed.
+        // ❌ Если добавить Shape::Pentagon и забыть обработать его здесь,
+        //    компилятор не соберёт программу. Искать по коду не нужно.
     }
 }
 ```
 
-> **Key insight**: Rust's `match` is **exhaustive** — the compiler verifies you handle
-> every variant. Add a new variant to an enum and the compiler tells you exactly which
-> `match` blocks need updating. Python's `match` has no such guarantee.
+> **Главное**: `match` в Rust **без пропусков**: компилятор проверяет, что обработаны все варианты.
+> Добавьте вариант к перечислению, и компилятор укажет все блоки `match`, которые нужно изменить.
+> `match` в Python такой гарантии не даёт.
 
-### Enums Replace Multiple Python Patterns
+### Перечисления заменяют несколько приёмов Python
 
 ```python
-# Python — several patterns that Rust enums replace:
+# Python: несколько приёмов, которые заменяет перечисление Rust
 
-# 1. String constants
+# 1. Строковые константы
 STATUS_PENDING = "pending"
 STATUS_ACTIVE = "active"
 STATUS_CLOSED = "closed"
 
-# 2. Python Enum (no data)
+# 2. enum из Python, без данных
 from enum import Enum
 class Status(Enum):
     PENDING = "pending"
     ACTIVE = "active"
     CLOSED = "closed"
 
-# 3. Tagged unions (class + type field)
+# 3. Объединения с тегом: класс и поле kind
 class Message:
     def __init__(self, kind, **data):
         self.kind = kind
@@ -93,30 +94,30 @@ class Message:
 ```
 
 ```rust
-// Rust — one enum does all three and more
+// Rust: одно перечисление делает всё это и больше
 
-// 1. Simple enum (like Python's Enum)
+// 1. Простое перечисление, как enum в Python
 enum Status {
     Pending,
     Active,
     Closed,
 }
 
-// 2. Data-carrying enum (tagged union — type-safe!)
+// 2. Перечисление с данными: объединение с тегом, безопасное по типам
 enum Message {
     Text(String),
     Image { url: String, width: u32, height: u32 },
-    Quit,                    // No data
+    Quit,                    // Без данных
     Move { x: i32, y: i32 },
 }
 ```
 
 ```mermaid
 flowchart TD
-    E["enum Message"] --> T["Text(String)<br/>🏷️ tag=0 + String data"]
-    E --> I["Image { url, width, height }<br/>🏷️ tag=1 + 3 fields"]
-    E --> Q["Quit<br/>🏷️ tag=2 + no data"]
-    E --> M["Move { x, y }<br/>🏷️ tag=3 + 2 fields"]
+    E["enum Message"] --> T["Text(String)<br/>🏷️ тег 0 и данные String"]
+    E --> I["Image { url, width, height }<br/>🏷️ тег 1 и 3 поля"]
+    E --> Q["Quit<br/>🏷️ тег 2 без данных"]
+    E --> M["Move { x, y }<br/>🏷️ тег 3 и 2 поля"]
     style E fill:#d4edda,stroke:#28a745
     style T fill:#fff3cd
     style I fill:#fff3cd
@@ -124,9 +125,9 @@ flowchart TD
     style M fill:#fff3cd
 ```
 
-> **Memory insight**: Rust enums are "tagged unions" — the compiler stores a discriminant tag + enough space for the largest variant. Python's equivalent (`Union[str, dict, None]`) has no compact representation.
+> **О памяти**: перечисления Rust — объединения с тегом. Компилятор хранит тег варианта и место под самый большой вариант. Аналог в Python, `Union[str, dict, None]`, компактного представления не имеет.
 >
-> 📌 **See also**: [Ch. 9 — Error Handling](ch09-error-handling.md) uses enums extensively — `Result<T, E>` and `Option<T>` are just enums with `match`.
+> 📌 **См. также**: [глава 9 — обработка ошибок](ch09-error-handling.md) широко применяет перечисления: `Result<T, E>` и `Option<T>` — это перечисления с `match`.
 
 ```rust
 fn process(msg: &Message) {
@@ -143,37 +144,37 @@ fn process(msg: &Message) {
 
 ***
 
-## Exhaustive Pattern Matching
+## Сопоставление без пропусков
 
-### Python's match — Not Exhaustive
+### match в Python: пропуски допустимы
 ```python
-# Python — the wildcard case is optional, no compiler help
+# Python: вариант по умолчанию необязателен, компилятор не помогает
 def describe(value):
     match value:
         case 0:
             return "zero"
         case 1:
             return "one"
-        # If you forget the default, Python returns None silently.
-        # No warning, no error.
+        # Пропустили вариант по умолчанию: Python молча вернёт None.
+        # Ни предупреждения, ни ошибки.
 
-describe(42)  # Returns None — a silent bug
+describe(42)  # Возвращает None: скрытая ошибка
 ```
 
-### Rust's match — Compiler-Enforced
+### match в Rust: проверяет компилятор
 ```rust
-// Rust — MUST handle every possible case
+// Rust: ОБЯЗАТЕЛЬНО обработать все возможные случаи
 fn describe(value: i32) -> &'static str {
     match value {
         0 => "zero",
         1 => "one",
-        // ❌ Compile error: non-exhaustive patterns: `i32::MIN..=-1_i32`
-        //    and `2_i32..=i32::MAX` not covered
-        _ => "other",   // _ = catch-all (required for open-ended types)
+        // ❌ Ошибка компиляции: образцы не покрывают весь тип:
+        //    не покрыты i32::MIN..=-1_i32 и 2_i32..=i32::MAX
+        _ => "other",   // _ — общий случай. Для открытых типов он нужен.
     }
 }
 
-// For enums, NO catch-all needed — compiler knows all variants:
+// Для перечислений общий случай НЕ нужен: компилятор знает все варианты
 enum Color { Red, Green, Blue }
 
 fn color_hex(c: Color) -> &'static str {
@@ -181,29 +182,29 @@ fn color_hex(c: Color) -> &'static str {
         Color::Red => "#ff0000",
         Color::Green => "#00ff00",
         Color::Blue => "#0000ff",
-        // No _ needed — all variants covered
-        // Add Color::Yellow later → compiler error HERE
+        // _ не нужен: все варианты покрыты.
+        // Добавим Color::Yellow позже: ошибка компиляции будет ЗДЕСЬ.
     }
 }
 ```
 
-### Pattern Matching Features
+### Возможности сопоставления
 ```rust
-// Multiple values (like Python's case 1 | 2 | 3:)
+// Несколько значений, как case 1 | 2 | 3: в Python
 match value {
     1 | 2 | 3 => println!("small"),
-    4..=9 => println!("medium"),    // Range patterns
+    4..=9 => println!("medium"),    // Образцы-диапазоны
     _ => println!("large"),
 }
 
-// Guards (like Python's case x if x > 0:)
+// Условия в образцах, как case x if x > 0: в Python
 match temperature {
     t if t > 100 => println!("boiling"),
     t if t < 0 => println!("freezing"),
     t => println!("normal: {t}°"),
 }
 
-// Nested destructuring
+// Вложенная деструктуризация
 let point = (3, (4, 5));
 match point {
     (0, _) => println!("on y-axis"),
@@ -214,82 +215,82 @@ match point {
 
 ***
 
-## Option for None Safety
+## Option вместо None
 
-`Option<T>` is the most important Rust enum for Python developers. It replaces
-`None` with a type-safe alternative.
+`Option<T>` — важнейшее перечисление Rust для разработчиков на Python. Оно заменяет
+`None` безопасным по типам вариантом.
 
-### Python None
+### None в Python
 
 ```python
-# Python — None is a value that can appear anywhere
+# Python: None — значение, которое может появиться где угодно
 def find_user(user_id: int) -> dict | None:
     users = {1: {"name": "Alice"}}
     return users.get(user_id)
 
 user = find_user(999)
-# user is None — but nothing forces you to check!
-print(user["name"])  # 💥 TypeError at runtime
+# user равен None, но проверить его ничто не заставляет
+print(user["name"])  # 💥 TypeError во время работы
 ```
 
-### Rust Option
+### Option в Rust
 
 ```rust
-// Rust — Option<T> forces you to handle the None case
+// Rust: Option<T> заставляет обработать случай None
 fn find_user(user_id: i64) -> Option<User> {
     let users = HashMap::from([(1, User { name: "Alice".into() })]);
     users.get(&user_id).cloned()
 }
 
 let user = find_user(999);
-// user is Option<User> — you CANNOT use it without handling None
+// user имеет тип Option<User>: применить без обработки None НЕЛЬЗЯ
 
-// Method 1: match
+// Способ 1: match
 match find_user(999) {
     Some(user) => println!("Found: {}", user.name),
     None => println!("Not found"),
 }
 
-// Method 2: if let (like Python's if (x := expr) is not None)
+// Способ 2: if let, как if (x := expr) is not None в Python
 if let Some(user) = find_user(1) {
     println!("Found: {}", user.name);
 }
 
-// Method 3: unwrap_or
+// Способ 3: unwrap_or
 let name = find_user(999)
     .map(|u| u.name)
     .unwrap_or_else(|| "Unknown".to_string());
 
-// Method 4: ? operator (in functions that return Option)
+// Способ 4: оператор ? в функциях, возвращающих Option
 fn get_user_name(id: i64) -> Option<String> {
-    let user = find_user(id)?;     // Returns None early if not found
+    let user = find_user(id)?;     // Возврат None сразу, если не найден
     Some(user.name)
 }
 ```
 
-### Option Methods — Python Equivalents
+### Методы Option и аналоги в Python
 
-| Pattern | Python | Rust |
+| Приём | Python | Rust |
 |---------|--------|------|
-| Check if exists | `if x is not None:` | `if let Some(x) = opt {` |
-| Default value | `x or default` | `opt.unwrap_or(default)` |
-| Default factory | `x or compute()` | `opt.unwrap_or_else(\|\| compute())` |
-| Transform if exists | `f(x) if x else None` | `opt.map(f)` |
-| Chain lookups | `x and x.attr and x.attr.method()` | `opt.and_then(\|x\| x.method())` |
-| Crash if None | Not possible to prevent | `opt.unwrap()` (panic) or `opt.expect("msg")` |
-| Get or raise | `x if x else raise` | `opt.ok_or(Error)?` |
+| Проверка наличия | `if x is not None:` | `if let Some(x) = opt {` |
+| Значение по умолчанию | `x or default` | `opt.unwrap_or(default)` |
+| Вычисляемое значение по умолчанию | `x or compute()` | `opt.unwrap_or_else(\|\| compute())` |
+| Преобразование при наличии | `f(x) if x else None` | `opt.map(f)` |
+| Цепочка обращений | `x and x.attr and x.attr.method()` | `opt.and_then(\|x\| x.method())` |
+| Падение при None | Предотвратить нельзя | `opt.unwrap()` с паникой или `opt.expect("msg")` |
+| Значение или исключение | `x if x else raise` | `opt.ok_or(Error)?` |
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Shape Area Calculator</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: площадь фигур</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Define an enum `Shape` with variants `Circle(f64)` (radius), `Rectangle(f64, f64)` (width, height), and `Triangle(f64, f64)` (base, height). Implement a method `fn area(&self) -> f64` using `match`. Create one of each and print the area.
+**Задача:** объявите перечисление `Shape` с вариантами `Circle(f64)` (радиус), `Rectangle(f64, f64)` (ширина и высота) и `Triangle(f64, f64)` (основание и высота). Реализуйте метод `fn area(&self) -> f64` через `match`. Создайте по одной фигуре каждого вида и напечатайте площадь.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::f64::consts::PI;
@@ -322,11 +323,9 @@ fn main() {
 }
 ```
 
-**Key takeaway**: Rust enums replace Python's `Union[Circle, Rectangle, Triangle]` + `isinstance()` checks. The compiler ensures you handle every variant — adding a new shape without updating `area()` is a compile error.
+**Главное**: перечисления Rust заменяют `Union[Circle, Rectangle, Triangle]` и проверки `isinstance()` в Python. Компилятор требует обработать каждый вариант: новая фигура без правки `area()` даёт ошибку компиляции.
 
 </details>
 </details>
 
 ***
-
-

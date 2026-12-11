@@ -1,28 +1,23 @@
-# Benchmarking — Measuring What Matters 🟡
+# Измерение быстродействия — измеряем то, что важно 🟡
 
-> **What you'll learn:**
-> - Why naive timing with `Instant::now()` produces unreliable results
-> - Statistical benchmarking with Criterion.rs and the lighter Divan alternative
-> - Profiling hot spots with `perf`, flamegraphs, and PGO
-> - Setting up continuous benchmarking in CI to catch regressions automatically
+> **Что вы изучите:**
+> - Почему простое измерение через `Instant::now()` даёт ненадёжные результаты
+> - Статистическое измерение через Criterion.rs и более лёгкий вариант Divan
+> - Поиск горячих участков через `perf`, пламенные графы и PGO
+> - Настройку непрерывного измерения в CI: регрессии находятся автоматически
 >
-> **Cross-references:** [Release Profiles](ch07-release-profiles-and-binary-size.md) — once you find the hot spot, optimize the binary · [CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) — benchmark job in the pipeline · [Code Coverage](ch04-code-coverage-seeing-what-tests-miss.md) — coverage tells you what's tested, benchmarks tell you what's fast
+> **Связанные главы:** [профили выпуска](ch07-release-profiles-and-binary-size.md) — найдя горячий участок, оптимизируйте файл · [конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md) — задание измерения в конвейере · [покрытие кода](ch04-code-coverage-seeing-what-tests-miss.md) — покрытие говорит, что проверено, а измерение — что быстро
 
-"We should forget about small efficiencies, say about 97% of the time: premature
-optimization is the root of all evil. Yet we should not pass up our opportunities
-in that critical 3%." — Donald Knuth
+«В 97 % случаев о мелких оптимизациях стоит забыть: преждевременная оптимизация — корень всех зол. Но оставшиеся 3 % упускать нельзя». — Дональд Кнут
 
-The hard part isn't *writing* benchmarks — it's writing benchmarks that produce
-**meaningful, reproducible, actionable** numbers. This chapter covers the tools
-and techniques that get you from "it seems fast" to "we have statistical evidence
-that PR #347 regressed parsing throughput by 4.2%."
+Сложность не в том, чтобы *написать* измерение. Сложность в том, чтобы получить **значимые, воспроизводимые и применимые** числа. Глава показывает инструменты, которые переводят вас от «кажется, быстро» к «есть статистическое доказательство, что запрос на слияние № 347 замедлил разбор на 4,2 %».
 
-### Why Not `std::time::Instant`?
+### Почему не `std::time::Instant`?
 
-The temptation:
+Соблазн:
 
 ```rust
-// ❌ Naive benchmarking — unreliable results
+// ❌ Наивное измерение: результаты ненадёжны
 use std::time::Instant;
 
 fn main() {
@@ -30,29 +25,25 @@ fn main() {
     let result = parse_device_query_output(&sample_data);
     let elapsed = start.elapsed();
     println!("Parsing took {:?}", elapsed);
-    // Problem 1: Compiler may optimize away `result` (dead code elimination)
-    // Problem 2: Single sample — no statistical significance
-    // Problem 3: CPU frequency scaling, thermal throttling, other processes
-    // Problem 4: Cold cache vs warm cache not controlled
+    // Проблема 1: компилятор может удалить result как неиспользуемый код
+    // Проблема 2: одно измерение, статистической значимости нет
+    // Проблема 3: изменение частоты процессора, троттлинг, другие процессы
+    // Проблема 4: холодный и горячий кэш не разделены
 }
 ```
 
-Problems with manual timing:
-1. **Dead code elimination** — the compiler may skip the computation entirely if
-   the result isn't used.
-2. **No warm-up** — the first run includes cache misses, JIT effects (irrelevant
-   in Rust, but OS page faults apply), and lazy initialization.
-3. **No statistical analysis** — a single measurement tells you nothing about
-   variance, outliers, or confidence intervals.
-4. **No regression detection** — you can't compare against previous runs.
+Проблемы ручного измерения:
 
-### Criterion.rs — Statistical Benchmarking
+1. **Удаление неиспользуемого кода.** Если результат не применяется, компилятор может пропустить вычисление.
+2. **Нет прогрева.** Первый запуск включает промахи кэша, эффекты JIT (в Rust их нет, но остаются страничные отказы ОС) и ленивую инициализацию.
+3. **Нет статистики.** Одно измерение ничего не говорит о разбросе, выбросах и доверительных интервалах.
+4. **Нет поиска регрессий.** Сравнить с предыдущими запусками нельзя.
 
-[Criterion.rs](https://bheisler.github.io/criterion.rs/book/) is the de facto
-standard for Rust micro-benchmarks. It uses statistical methods to produce
-reliable measurements and detects performance regressions automatically.
+### Criterion.rs: статистическое измерение
 
-**Setup:**
+[Criterion.rs](https://bheisler.github.io/criterion.rs/book/) — фактический стандарт микровычислений в Rust. Он применяет статистические методы и сам находит регрессии.
+
+**Настройка:**
 
 ```toml
 # Cargo.toml
@@ -61,16 +52,16 @@ criterion = { version = "0.5", features = ["html_reports", "cargo_bench_support"
 
 [[bench]]
 name = "parsing_bench"
-harness = false  # Use Criterion's harness, not the built-in test harness
+harness = false  # Применяем средство запуска Criterion, а не встроенное в тесты
 ```
 
-**A complete benchmark:**
+**Полное измерение:**
 
 ```rust
 // benches/parsing_bench.rs
 use criterion::{black_box, criterion_group, criterion_main, Criterion, BenchmarkId};
 
-/// Data type for parsed GPU information
+/// Разобранная информация о видеокарте
 #[derive(Debug, Clone)]
 struct GpuInfo {
     index: u32,
@@ -79,7 +70,7 @@ struct GpuInfo {
     power_w: f64,
 }
 
-/// The function under test — simulate parsing device-query CSV output
+/// Проверяемая функция: имитируем разбор вывода CSV о устройствах
 fn parse_gpu_csv(input: &str) -> Vec<GpuInfo> {
     input
         .lines()
@@ -101,7 +92,7 @@ fn parse_gpu_csv(input: &str) -> Vec<GpuInfo> {
 }
 
 fn bench_parse_gpu_csv(c: &mut Criterion) {
-    // Representative test data
+    // Показательные тестовые данные
     let small_input = "0, Acme Accel-V1-80GB, 32, 65.5\n\
                        1, Acme Accel-V1-80GB, 34, 67.2\n";
 
@@ -122,19 +113,19 @@ criterion_group!(benches, bench_parse_gpu_csv);
 criterion_main!(benches);
 ```
 
-**Running and reading results:**
+**Запуск и чтение результатов:**
 
 ```bash
-# Run all benchmarks
+# Запускаем все измерения
 cargo bench
 
-# Run a specific benchmark by name
+# Запускаем одно измерение по имени
 cargo bench -- parse_64
 
-# Output:
+# Вывод:
 # parse_2_gpus        time:   [1.2345 µs  1.2456 µs  1.2578 µs]
 #                      ▲            ▲           ▲
-#                      │       confidence interval
+#                      │       доверительный интервал
 #                   lower 95%    median    upper 95%
 #
 # parse_64_gpus       time:   [38.123 µs  38.456 µs  38.812 µs]
@@ -142,13 +133,11 @@ cargo bench -- parse_64
 #                     No change in performance detected.
 ```
 
-**What `black_box()` does**: It's a compiler hint that prevents dead-code
-elimination and over-aggressive constant folding. The compiler cannot see
-through `black_box`, so it must actually compute the result.
+**Что делает `black_box()`.** Это подсказка компилятору: она запрещает удаление кода и слишком агрессивное свёртывание констант. Через `black_box` компилятор не видит, поэтому обязан вычислить результат.
 
-### Parameterized Benchmarks and Benchmark Groups
+### Параметризованные измерения и группы
 
-Compare multiple implementations or input sizes:
+Сравнивайте несколько реализаций или размеров входа:
 
 ```rust
 // benches/comparison_bench.rs
@@ -157,11 +146,11 @@ use criterion::{criterion_group, criterion_main, Criterion, BenchmarkId, Through
 fn bench_parsing_strategies(c: &mut Criterion) {
     let mut group = c.benchmark_group("csv_parsing");
 
-    // Test across different input sizes
+    // Проверяем разные размеры входа
     for num_gpus in [1, 8, 32, 64, 128] {
         let input = generate_gpu_csv(num_gpus);
 
-        // Set throughput for bytes-per-second reporting
+        // Задаём пропускную способность для отчёта в байтах в секунду
         group.throughput(Throughput::Bytes(input.len() as u64));
 
         group.bench_with_input(
@@ -189,13 +178,11 @@ criterion_group!(benches, bench_parsing_strategies);
 criterion_main!(benches);
 ```
 
-**Output**: Criterion generates an HTML report at `target/criterion/report/index.html`
-with violin plots, comparison charts, and regression analysis — open in a browser.
+**Вывод.** Criterion строит отчёт HTML в `target/criterion/report/index.html`. В нём есть диаграммы распределения, сравнения и анализ регрессий. Откройте файл в браузере.
 
-### Divan — A Lighter Alternative
+### Divan: более лёгкий вариант
 
-[Divan](https://github.com/nvzqz/divan) is a newer benchmarking framework that
-uses attribute macros instead of Criterion's macro DSL:
+[Divan](https://github.com/nvzqz/divan) — более новый каркас измерений. Он применяет атрибуты вместо макросов Criterion:
 
 ```toml
 # Cargo.toml
@@ -235,136 +222,138 @@ fn parse_n_gpus(n: usize) -> Vec<GpuInfo> {
     parse_gpu_csv(black_box(&input))
 }
 
-// Divan output is a clean table:
+// Divan печатает аккуратную таблицу:
 // ╰─ parse_2_gpus   fastest  │ slowest  │ median   │ mean     │ samples │ iters
 //                   1.234 µs │ 1.567 µs │ 1.345 µs │ 1.350 µs │ 100     │ 1600
 ```
 
-**When to choose Divan over Criterion:**
-- Simpler API (attribute macros, less boilerplate)
-- Faster compilation (fewer dependencies)
-- Good for quick perf checks during development
+**Когда выбрать Divan:**
+- Проще API: атрибуты, меньше шаблонного кода
+- Быстрее компиляция: меньше зависимостей
+- Удобно для быстрой проверки во время разработки
 
-**When to choose Criterion:**
-- Statistical regression detection across runs
-- HTML reports with charts
-- Established ecosystem, more CI integrations
+**Когда выбрать Criterion:**
+- Статистический поиск регрессий между запусками
+- Отчёты HTML с диаграммами
+- Зрелая экосистема и больше интеграций с CI
 
-### Profiling with `perf` and Flamegraphs
+### Профилирование через `perf` и пламенные графы
 
-Benchmarks tell you *how fast* — profiling tells you *where the time goes*.
+Измерения говорят, *как быстро*. Профилирование говорит, *куда уходит время*.
 
 ```bash
-# Step 1: Build with debug info (release speed, debug symbols)
+# Шаг 1. Сборка с отладочной информацией:
+# скорость выпуска, отладочные символы
 cargo build --release
-# Ensure debug info is available:
+# Проверьте наличие отладочной информации:
 # [profile.release]
-# debug = true          # Add this temporarily for profiling
+# debug = true          # Добавьте временно для профилирования
 
-# Step 2: Record with perf
+# Шаг 2. Запись через perf
 perf record --call-graph=dwarf ./target/release/diag_tool --run-diagnostics
 
-# Step 3: Generate a flamegraph
-# Install: cargo install flamegraph
-# Install: cargo install addr2line --features=bin (optional, speedup cargo-flamegraph)
+# Шаг 3. Строим пламенный граф
+# Установка: cargo install flamegraph
+# Необязательно: cargo install addr2line --features=bin
 cargo flamegraph --root -- --run-diagnostics
-# Opens an interactive SVG flamegraph
+# Открывает интерактивный граф SVG
 
-# Alternative: use perf + inferno
+# Другой вариант: perf и inferno
 perf script | inferno-collapse-perf | inferno-flamegraph > flamegraph.svg
 ```
 
-**Reading a flamegraph:**
-- **Width** = time spent in that function (wider = slower)
-- **Height** = call stack depth (taller ≠ slower, just deeper)
-- **Bottom** = entry point, **Top** = leaf functions doing actual work
-- Look for wide plateaus at the top — those are your hot spots
+**Как читать пламенный граф:**
 
-### Profile-Guided Optimization (PGO)
+- **Ширина** — время в функции; шире значит медленнее
+- **Высота** — глубина стека вызовов; выше не значит медленнее, только глубже
+- **Низ** — точка входа, **верх** — листовые функции, которые выполняют работу
+- Ищите широкие плато сверху: это горячие участки
 
-Profile-Guided Optimization (PGO) is a compiler optimization technique for improving performance of CPU-intensive applications. The basic concept of PGO is to collect data about the typical execution of a program (e.g. which branches it is likely to take) and then use this data to inform optimizations such as inlining, machine-code layout, register allocation, etc.
+### Оптимизация по профилю (PGO)
 
-There are different ways of collecting data about a program’s execution. One is to run the program inside a profiler (such as `perf`) and another is to create an instrumented binary, that is, a binary that has data collection built into it, and run that. The latter usually provides more accurate data and it is also what is supported by Rustc.
+Оптимизация по профилю (PGO) — приём оптимизации компилятора для ускорения программ с интенсивными вычислениями. Смысл: собрать данные о типичном выполнении программы (например, какие ветви она выбирает) и применить их для встраивания, раскладки машинного кода, распределения регистров и других оптимизаций.
 
-Below there is an example of instrumentation-based PGO:
+Данные о выполнении собирают разными способами. Можно запустить программу в профилировщике (например, `perf`). Другой способ — построить инструментированный двоичный файл, то есть файл со встроенным сбором данных, и запустить его. Второй способ обычно даёт более точные данные, и именно его поддерживает rustc.
+
+Пример PGO на основе инструментирования:
 
 ```bash
-# Step 1: Build with instrumentation
+# Шаг 1. Сборка с инструментированием
 RUSTFLAGS="-Cprofile-generate=/tmp/pgo-data" cargo build --release
 
-# Step 2: Run representative workloads
-./target/release/diag_tool --run-full   # generates profiling data
+# Шаг 2. Запускаем типичную нагрузку
+./target/release/diag_tool --run-full   # порождает данные профиля
 
-# Step 3: Merge profiling data
-# Use the llvm-profdata that matches rustc's LLVM version:
+# Шаг 3. Объединяем данные профиля
+# Применяйте llvm-profdata той версии LLVM, что у rustc:
 # $(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin/llvm-profdata
-# Or if llvm-tools is installed: rustup component add llvm-tools
+# Или установите компонент llvm-tools: rustup component add llvm-tools
 llvm-profdata merge -o /tmp/pgo-data/merged.profdata /tmp/pgo-data/
 
-# Step 4: Rebuild with profiling feedback
+# Шаг 4. Пересборка с учётом профиля
 RUSTFLAGS="-Cprofile-use=/tmp/pgo-data/merged.profdata" cargo build --release
-# Typical improvement: 5-20% for compute-bound code (parsing, crypto, codegen).
-# I/O-bound or syscall-heavy code (like a large project) will see much less benefit
-# because the CPU is mostly waiting, not executing hot loops.
+# Типичный выигрыш: 5–20 % для кода, ограниченного процессором:
+# разбор, криптография, генерация кода. Для кода, ограниченного
+# вводом-выводом или системными вызовами, выигрыш заметно меньше:
+# процессор в основном ждёт, а не выполняет горячие циклы.
 ```
 
-As an alternative to directly using the compiler for PGO, you may choose to go with [cargo-pgo](https://github.com/kobzol/cargo-pgo), which has an intuitive command-line API and saves you the trouble of doing all the manual work.
+Вместо прямого применения компилятора можно взять [cargo-pgo](https://github.com/kobzol/cargo-pgo). У него понятный интерфейс командной строки, и он снимает ручную работу.
 
-With `cargo-pgo`, the optimization workflow from above can look like that:
+С `cargo-pgo` тот же порядок выглядит так:
 
 ```bash
-# Step 1: Build with instrumentation
+# Шаг 1. Сборка с инструментированием
 cargo pgo build
 
-# Step 2: Run representative workloads
+# Шаг 2. Запускаем типичную нагрузку
 cargo pgo run -- --run-full
 
-# Step 3: Rebuild with profiling feedback
+# Шаг 3. Пересборка с учётом профиля
 cargo pgo optimize
 ```
 
-Sampling PGO or SPGO is a more complicated way to perform PGO in a price of reduced runtime overhead compared to instrumentation-based PGO. For now, the best place to read about it is the Clang PGO [manual](https://clang.llvm.org/docs/UsersManual.html#using-sampling-profilers).
+Выборочный PGO (SPGO) — более сложный способ. Он снижает накладные расходы времени выполнения по сравнению с инструментированием. Лучшее описание сейчас — [руководство Clang по PGO](https://clang.llvm.org/docs/UsersManual.html#using-sampling-profilers).
 
-> **Tip**: Before spending time on PGO, ensure your [release profile](ch07-release-profiles-and-binary-size.md)
-> already has LTO enabled — it typically delivers a bigger win for less effort.
+> **Совет:** прежде чем тратить время на PGO, проверьте, что в [профиле выпуска](ch07-release-profiles-and-binary-size.md) включён LTO. Обычно он даёт больший выигрыш при меньших усилиях.
 
-Further reading:
+Что читать дальше:
 
-* Official Rustc [guide](https://doc.rust-lang.org/rustc/profile-guided-optimization.html) about PGO.
-* [Awesome PGO](https://github.com/zamazan4ik/awesome-pgo) - a collection of PGO benchmarks for real applications, including PGO guides for different compilers (including Sampling PGO)
-* [LLVM BOLT](https://github.com/llvm/llvm-project/blob/main/bolt/README.md) - Post-Link Optimization (PLO) optimization technique. PLO can be used for performing additional optimizations even after applying PGO for getting better performance. `cargo-pgo` supports `llvm-bolt` too.
+* Официальное [руководство rustc](https://doc.rust-lang.org/rustc/profile-guided-optimization.html) по PGO.
+* [Awesome PGO](https://github.com/zamazan4ik/awesome-pgo) — набор измерений PGO для реальных приложений и руководства для разных компиляторов, включая выборочный PGO.
+* [LLVM BOLT](https://github.com/llvm/llvm-project/blob/main/bolt/README.md) — технология оптимизации после линковки (PLO). PLO применяют для дополнительных оптимизаций после PGO. `cargo-pgo` поддерживает `llvm-bolt`.
 
-### `hyperfine` — Quick End-to-End Timing
+### `hyperfine`: быстрое измерение всей программы
 
-[`hyperfine`](https://github.com/sharkdp/hyperfine) benchmarks entire commands,
-not individual functions. It's perfect for measuring overall binary performance:
+[`hyperfine`](https://github.com/sharkdp/hyperfine) измеряет целые команды, а не отдельные функции. Он подходит для общей оценки двоичного файла:
 
 ```bash
-# Install
+# Установка
 cargo install hyperfine
-# Or: sudo apt install hyperfine  (Ubuntu 23.04+)
+# Или через apt в Ubuntu 23.04 и новее
 
-# Basic benchmark
+# Простое измерение
 hyperfine './target/release/diag_tool --run-diagnostics'
 
-# Compare two implementations
+# Сравниваем две реализации
 hyperfine './target/release/diag_tool_v1 --run-diagnostics' \
           './target/release/diag_tool_v2 --run-diagnostics'
 
-# Warm-up runs + minimum iterations
+# Прогрев и минимальное число повторов
 hyperfine --warmup 3 --min-runs 10 './target/release/diag_tool --run-all'
 
-# Export results as JSON for CI comparison
+# Выгружаем результаты в JSON для сравнения в CI
 hyperfine --export-json bench.json './target/release/diag_tool --run-all'
 ```
 
-**When to use `hyperfine` vs Criterion:**
-- `hyperfine`: whole-binary timing, comparing before/after a refactor, I/O-bound workloads
-- Criterion: micro-benchmarks of individual functions, statistical regression detection
+**Когда `hyperfine`, а когда Criterion:**
 
-### Continuous Benchmarking in CI
+- `hyperfine` — время всей программы, сравнение до и после перестройки, нагрузка с вводом-выводом
+- Criterion — микровычисления отдельных функций, статистический поиск регрессий
 
-Detect performance regressions before they ship:
+### Непрерывное измерение в CI
+
+Находите регрессии до выпуска:
 
 ```yaml
 # .github/workflows/bench.yml
@@ -383,7 +372,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
 
       - name: Run benchmarks
-        # Requires criterion = { features = ["cargo_bench_support"] } for --output-format
+        # Нужна возможность cargo_bench_support в criterion для --output-format
         run: cargo bench -- --output-format bencher | tee bench_output.txt
 
       - name: Store benchmark result
@@ -393,35 +382,34 @@ jobs:
           output-file-path: bench_output.txt
           github-token: ${{ secrets.GITHUB_TOKEN }}
           auto-push: true
-          alert-threshold: '120%'    # Alert if 20% slower
+          alert-threshold: '120%'    # Предупреждение при замедлении на 20 %
           comment-on-alert: true
-          fail-on-alert: true        # Block PR if regression detected
+          fail-on-alert: true        # Блокировать запрос на слияние при регрессии
 ```
 
-**Key CI considerations:**
-- Use **dedicated benchmark runners** (not shared CI) for consistent results
-- Pin the runner to a specific machine type if using cloud CI
-- Store historical data to detect gradual regressions
-- Set thresholds based on your workload's tolerance (5% for hot paths, 20% for cold)
+**Что важно в CI:**
 
-### Application: Parsing Performance
+- Применяйте **отдельные машины** для измерений, а не общие: результаты стабильнее
+- Фиксируйте тип машины, если CI облачный
+- Храните историю: так находятся постепенные регрессии
+- Задавайте порог по допустимому отклонению: 5 % для горячих путей, 20 % для редких
 
-The project has several performance-sensitive parsing paths that
-would benefit from benchmarks:
+### Применение: быстродействие разбора
 
-| Parsing Hot Spot | Crate | Why It Matters |
+В проекте есть несколько участков разбора, чувствительных к быстродействию. Измерения будут полезны:
+
+| Участок разбора | Крейт | Почему важно |
 |------------------|-------|----------------|
-| accelerator-query CSV/XML output | `device_diag` | Called per-GPU, up to 8× per run |
-| Sensor event parsing | `event_log` | Thousands of records on busy servers |
-| PCIe topology JSON | `topology_lib` | Complex nested structures, golden-file validated |
-| Report JSON serialization | `diag_framework` | Final report output, size-sensitive |
-| Config JSON loading | `config_loader` | Startup latency |
+| Вывод CSV и XML запроса ускорителей | `device_diag` | Вызывается на каждую видеокарту, до 8 раз за запуск |
+| Разбор событий датчиков | `event_log` | Тысячи записей на загруженных серверах |
+| JSON топологии PCIe | `topology_lib` | Сложные вложенные структуры, проверяются эталонными файлами |
+| Сериализация итогового JSON | `diag_framework` | Итоговый отчёт, важен размер |
+| Загрузка JSON конфигурации | `config_loader` | Задержка запуска |
 
-**Recommended first benchmark** — the topology parser, which already has golden-file
-test data:
+**Первое рекомендуемое измерение** — разбор топологии: для него уже есть эталонные файлы:
 
 ```rust
-// topology_lib/benches/parse_bench.rs (proposed)
+// topology_lib/benches/parse_bench.rs: предлагаемый файл
 use criterion::{criterion_group, criterion_main, Criterion, Throughput};
 use std::fs;
 
@@ -448,34 +436,27 @@ criterion_group!(benches, bench_topology_parse);
 criterion_main!(benches);
 ```
 
-### Try It Yourself
+### Попробуйте сами
 
-1. **Write a Criterion benchmark**: Pick any parsing function in your codebase.
-   Create a `benches/` directory, set up a Criterion benchmark that measures
-   throughput in bytes/second. Run `cargo bench` and examine the HTML report.
+1. **Напишите измерение Criterion.** Возьмите любую функцию разбора. Создайте каталог `benches/`, настройте измерение пропускной способности в байтах в секунду. Запустите `cargo bench` и изучите отчёт HTML.
 
-2. **Generate a flamegraph**: Build your project with `debug = true` in
-   `[profile.release]`, then run `cargo flamegraph -- <your-args>`. Identify
-   the three widest stacks at the top of the flamegraph — those are your hot spots.
+2. **Постройте пламенный граф.** Соберите проект с `debug = true` в `[profile.release]`, затем выполните `cargo flamegraph -- <аргументы>`. Найдите три самых широких стека сверху: это горячие участки.
 
-3. **Compare with `hyperfine`**: Install `hyperfine` and benchmark the overall
-   execution time of your binary with different flags. Compare it to the
-   per-function times from Criterion. Where does the time go that Criterion
-   doesn't see? (Answer: I/O, syscalls, process startup.)
+3. **Сравните через `hyperfine`.** Установите `hyperfine` и измерьте общее время работы файла с разными флагами. Сравните с временами отдельных функций из Criterion. Куда уходит время, которое Criterion не видит? Ответ: ввод-вывод, системные вызовы, запуск процесса.
 
-### Benchmark Tool Selection
+### Выбор инструмента измерения
 
 ```mermaid
 flowchart TD
-    START["Want to measure performance?"] --> WHAT{"What level?"}
+    START["Нужно измерить быстродействие?"] --> WHAT{"Что измеряем?"}
 
-    WHAT -->|"Single function"| CRITERION["Criterion.rs<br/>Statistical, regression detection"]
-    WHAT -->|"Quick function check"| DIVAN["Divan<br/>Lighter, attribute macros"]
-    WHAT -->|"Whole binary"| HYPERFINE["hyperfine<br/>End-to-end, wall-clock"]
-    WHAT -->|"Find hot spots"| PERF["perf + flamegraph<br/>CPU sampling profiler"]
+    WHAT -->|"Одна функция"| CRITERION["Criterion.rs<br/>Статистика, поиск регрессий"]
+    WHAT -->|"Быстрая проверка функции"| DIVAN["Divan<br/>Легче, атрибуты"]
+    WHAT -->|"Вся программа"| HYPERFINE["hyperfine<br/>Общее время работы"]
+    WHAT -->|"Найти горячие участки"| PERF["perf и flamegraph<br/>Профилировщик по выборке"]
 
-    CRITERION --> CI_BENCH["Continuous benchmarking<br/>in GitHub Actions"]
-    PERF --> OPTIMIZE["Profile-Guided<br/>Optimization (PGO)"]
+    CRITERION --> CI_BENCH["Непрерывное измерение<br/>в GitHub Actions"]
+    PERF --> OPTIMIZE["Оптимизация по профилю<br/>(PGO)"]
 
     style CRITERION fill:#91e5a3,color:#000
     style DIVAN fill:#91e5a3,color:#000
@@ -485,14 +466,14 @@ flowchart TD
     style OPTIMIZE fill:#ffd43b,color:#000
 ```
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟢 Exercise 1: First Criterion Benchmark
+#### 🟢 Упражнение 1: первое измерение в Criterion
 
-Create a crate with a function that sorts a `Vec<u64>` of 10,000 random elements. Write a Criterion benchmark for it, then switch to `.sort_unstable()` and observe the performance difference in the HTML report.
+Создайте крейт с функцией сортировки `Vec<u64>` из 10 000 случайных элементов. Напишите измерение Criterion, затем замените сортировку на `.sort_unstable()` и оцените разницу в отчёте HTML.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```toml
 # Cargo.toml
@@ -547,33 +528,33 @@ open target/criterion/sort-10k/report/index.html
 ```
 </details>
 
-#### 🟡 Exercise 2: Flamegraph Hot Spot
+#### 🟡 Упражнение 2: горячий участок на пламенном графе
 
-Build a project with `debug = true` in `[profile.release]`, then generate a flamegraph. Identify the top 3 widest stacks.
+Соберите проект с `debug = true` в `[profile.release]`, постройте пламенный граф и найдите три самых широких стека.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```toml
 # Cargo.toml
 [profile.release]
-debug = true  # Keep symbols for flamegraph
+debug = true  # Сохраняем символы для пламенного графа
 ```
 
 ```bash
 cargo install flamegraph
-cargo flamegraph --release -- <your-args>
-# Opens flamegraph.svg in browser
-# The widest stacks at the top are your hot spots
+cargo flamegraph --release -- <ваши аргументы>
+# Открывает flamegraph.svg в браузере.
+# Самые широкие стеки сверху — горячие участки.
 ```
 </details>
 
-### Key Takeaways
+### Главное
 
-- Never benchmark with `Instant::now()` — use Criterion.rs for statistical rigor and regression detection
-- `black_box()` prevents the compiler from optimizing away your benchmark target
-- `hyperfine` measures wall-clock time for the whole binary; Criterion measures individual functions — use both
-- Flamegraphs show *where* time is spent; benchmarks show *how much* time is spent
-- Continuous benchmarking in CI catches performance regressions before they ship
+- Не измеряйте через `Instant::now()`. Применяйте Criterion.rs: он даёт статистику и находит регрессии
+- `black_box()` не даёт компилятору удалить измеряемый код
+- `hyperfine` измеряет время всей программы, Criterion — отдельные функции. Применяйте оба
+- Пламенные графы показывают, *куда* уходит время. Измерения показывают, *сколько* времени уходит
+- Непрерывное измерение в CI находит регрессии до выпуска
 
 ---

@@ -1,25 +1,27 @@
-## Lifetimes: Telling the Compiler How Long References Live
+## Времена жизни: как объяснить компилятору, сколько живут ссылки
 
-> **What you'll learn:** Why lifetimes exist (no GC means the compiler needs proof), lifetime annotation syntax,
-> elision rules, struct lifetimes, the `'static` lifetime, and common borrow checker errors with fixes.
+> **Что вы изучите:** зачем нужны времена жизни (без сборщика мусора компилятору нужно доказательство), синтаксис аннотаций времён жизни,
+> правила вывода, времена жизни в структурах, время жизни `'static`, а также частые ошибки проверки заимствований и их исправления.
 >
-> **Difficulty:** 🔴 Advanced
+> **Сложность:** 🔴 Продвинутый уровень
 
-C# developers never think about reference lifetimes — the garbage collector handles reachability. In Rust, the compiler needs *proof* that every reference is valid for as long as it's used. Lifetimes are that proof.
+Разработчик на C# никогда не думает о временах жизни ссылок: достижимость отслеживает
+сборщик мусора. В Rust компилятору нужно *доказательство*, что каждая ссылка годна всё
+время её применения. Времена жизни и есть это доказательство.
 
-### Why Lifetimes Exist
+### Зачем нужны времена жизни
 ```rust
-// This won't compile — the compiler can't prove the returned reference is valid
+// Это не скомпилируется: компилятор не может доказать годность возвращаемой ссылки
 fn longest(a: &str, b: &str) -> &str {
     if a.len() > b.len() { a } else { b }
 }
-// ERROR: missing lifetime specifier — the compiler doesn't know
-// whether the return value borrows from `a` or `b`
+// ОШИБКА: не указано время жизни: компилятор не знает,
+// заимствовано ли возвращаемое значение у `a` или у `b`
 ```
 
-### Lifetime Annotations
+### Аннотации времён жизни
 ```rust
-// Lifetime 'a says: "the return value lives at least as long as BOTH inputs"
+// Время жизни 'a говорит: «возвращаемое значение живёт не меньше, чем ОБА аргумента»
 fn longest<'a>(a: &'a str, b: &'a str) -> &'a str {
     if a.len() > b.len() { a } else { b }
 }
@@ -30,45 +32,45 @@ fn main() {
     {
         let string2 = String::from("xyz");
         result = longest(&string1, &string2);
-        println!("Longest: {result}"); // ✅ both references still valid here
+        println!("Longest: {result}"); // ✅ обе ссылки здесь ещё годны
     }
-    // println!("{result}"); // ❌ ERROR: string2 doesn't live long enough
+    // println!("{result}"); // ❌ ОШИБКА: string2 живёт недостаточно долго
 }
 ```
 
-### C# Comparison
+### Сравнение с C#
 ```csharp
-// C# — the GC keeps objects alive as long as any reference exists
+// C#: сборщик мусора держит объекты, пока есть хоть одна ссылка
 string Longest(string a, string b) => a.Length > b.Length ? a : b;
 
-// No lifetime issues — GC tracks reachability automatically
-// But: GC pauses, unpredictable memory usage, no compile-time proof
+// Проблем времён жизни нет: достижимость отслеживается автоматически.
+// Но есть паузы сборщика мусора и нет доказательства при компиляции
 ```
 
-### Lifetime Elision Rules
+### Правила вывода времён жизни
 
-Most of the time you **don't need to write lifetime annotations**. The compiler applies three rules automatically:
+Обычно аннотации писать **не нужно**: компилятор применяет три правила автоматически.
 
-| Rule | Description | Example |
+| Правило | Описание | Пример |
 |------|-------------|---------|
-| **Rule 1** | Each reference parameter gets its own lifetime | `fn foo(x: &str, y: &str)` → `fn foo<'a, 'b>(x: &'a str, y: &'b str)` |
-| **Rule 2** | If there's exactly one input lifetime, it's assigned to all output lifetimes | `fn first(s: &str) -> &str` → `fn first<'a>(s: &'a str) -> &'a str` |
-| **Rule 3** | If one input is `&self` or `&mut self`, that lifetime is assigned to all outputs | `fn name(&self) -> &str` → works because of &self |
+| **Правило 1** | Каждый параметр-ссылка получает своё время жизни | `fn foo(x: &str, y: &str)` превращается в `fn foo<'a, 'b>(x: &'a str, y: &'b str)` |
+| **Правило 2** | Если входное время жизни одно, оно назначается всем выходам | `fn first(s: &str) -> &str` превращается в `fn first<'a>(s: &'a str) -> &'a str` |
+| **Правило 3** | Если один вход это `&self` или `&mut self`, его время жизни назначается всем выходам | `fn name(&self) -> &str` работает благодаря `&self` |
 
 ```rust
-// These are equivalent — the compiler adds lifetimes automatically:
-fn first_word(s: &str) -> &str { /* ... */ }           // elided
-fn first_word<'a>(s: &'a str) -> &'a str { /* ... */ } // explicit
+// Это одно и то же: компилятор добавляет времена жизни сам
+fn first_word(s: &str) -> &str { /* ... */ }           // вывод
+fn first_word<'a>(s: &'a str) -> &'a str { /* ... */ } // явно
 
-// But this REQUIRES explicit annotation — two inputs, which one does output borrow?
+// А здесь аннотация ОБЯЗАТЕЛЬНА: входов два, у какого заимствован выход?
 fn longest<'a>(a: &'a str, b: &'a str) -> &'a str { /* ... */ }
 ```
 
-### Struct Lifetimes
+### Времена жизни в структурах
 ```rust
-// A struct that borrows data (instead of owning it)
+// Структура, которая заимствует данные, а не владеет ими
 struct Excerpt<'a> {
-    text: &'a str,  // borrows from some String that must outlive this struct
+    text: &'a str,  // заимствует у String, который должен пережить эту структуру
 }
 
 impl<'a> Excerpt<'a> {
@@ -83,79 +85,80 @@ impl<'a> Excerpt<'a> {
 
 fn main() {
     let novel = String::from("Call me Ishmael. Some years ago...");
-    let excerpt = Excerpt::new(&novel); // excerpt borrows from novel
+    let excerpt = Excerpt::new(&novel); // excerpt заимствует у novel
     println!("First sentence: {}", excerpt.first_sentence());
-    // novel must stay alive as long as excerpt exists
+    // novel должен жить, пока существует excerpt
 }
 ```
 
 ```csharp
-// C# equivalent — no lifetime concerns, but no compile-time guarantee either
+// Аналог на C#: времён жизни нет, но и гарантии при компиляции нет
 class Excerpt
 {
     public string Text { get; }
     public Excerpt(string text) => Text = text;
     public string FirstSentence() => Text.Split('.')[0];
 }
-// What if the string is mutated elsewhere? Runtime surprise.
+// А если строку изменят в другом месте? Сюрприз при работе.
 ```
 
-### The `'static` Lifetime
+### Время жизни `'static`
 ```rust
-// 'static means "lives for the entire program duration"
-let s: &'static str = "I'm a string literal"; // stored in binary, always valid
+// 'static означает «живёт всё время работы программы»
+let s: &'static str = "I'm a string literal"; // лежит в файле, годна всегда
 
-// Common places you see 'static:
-// 1. String literals
-// 2. Global constants
-// 3. Thread::spawn requires 'static (thread might outlive the caller)
+// Где часто встречается 'static:
+// 1. Строковые литералы
+// 2. Глобальные константы
+// 3. Thread::spawn требует 'static: поток может пережить вызывающего
 std::thread::spawn(move || {
-    // Closures sent to threads must own their data or use 'static references
-    println!("{s}"); // OK: &'static str
+    // Замыкания, передаваемые в потоки, должны владеть данными
+    // или применять ссылки 'static
+    println!("{s}"); // Можно: &'static str
 });
 
-// 'static does NOT mean "immortal" — it means "CAN live forever if needed"
+// 'static НЕ значит «бессмертный»: это «МОЖЕТ жить вечно при необходимости»
 let owned = String::from("hello");
-// owned is NOT 'static, but it can be moved into a thread (ownership transfer)
+// owned НЕ 'static, но его можно переместить в поток, передав владение
 ```
 
-### Common Borrow Checker Errors and Fixes
+### Частые ошибки проверки заимствований и их исправления
 
-| Error | Cause | Fix |
+| Ошибка | Причина | Исправление |
 |-------|-------|-----|
-| `missing lifetime specifier` | Multiple input references, ambiguous output | Add `<'a>` annotation tying output to correct input |
-| `does not live long enough` | Reference outlives the data it points to | Extend the data's scope, or return owned data instead |
-| `cannot borrow as mutable` | Immutable borrow still active | Use the immutable reference before mutating, or restructure |
-| `cannot move out of borrowed content` | Trying to take ownership of borrowed data | Use `.clone()`, or restructure to avoid the move |
-| `lifetime may not live long enough` | Struct borrow outlives source | Ensure the source data's scope encompasses the struct's usage |
+| `missing lifetime specifier` | Несколько входных ссылок, выход неоднозначен | Добавьте аннотацию `<'a>`, связывающую выход с нужным входом |
+| `does not live long enough` | Ссылка переживает данные, на которые указывает | Расширьте область данных или возвращайте владеемое значение |
+| `cannot borrow as mutable` | Неизменяемое заимствование ещё действует | Примените неизменяемую ссылку до изменения или перестройте код |
+| `cannot move out of borrowed content` | Попытка забрать владение заимствованными данными | Примените `.clone()` или перестройте код без перемещения |
+| `lifetime may not live long enough` | Заимствование в структуре переживает источник | Добейтесь, чтобы область источника охватывала применение структуры |
 
-### Visualizing Lifetime Scopes
+### Области времён жизни на схеме
 
 ```mermaid
 graph TD
-    subgraph "Scope Visualization"
+    subgraph "Схема областей видимости"
         direction TB
         A["fn main()"] --> B["let s1 = String::from(&quot;hello&quot;)"]
-        B --> C["{ // inner scope"]
+        B --> C["{ // внутренняя область"]
         C --> D["let s2 = String::from(&quot;world&quot;)"]
         D --> E["let r = longest(&s1, &s2)"]
-        E --> F["println!(&quot;{r}&quot;)  ✅ both alive"]
-        F --> G["} // s2 dropped here"]
-        G --> H["println!(&quot;{r}&quot;)  ❌ s2 gone!"]
+        E --> F["println!(&quot;{r}&quot;)  ✅ обе живы"]
+        F --> G["} // здесь s2 уничтожен"]
+        G --> H["println!(&quot;{r}&quot;)  ❌ s2 больше нет!"]
     end
 
     style F fill:#c8e6c9,color:#000
     style H fill:#ffcdd2,color:#000
 ```
 
-### Multiple Lifetime Parameters
+### Несколько параметров времени жизни
 
-Sometimes references come from different sources with different lifetimes:
+Иногда ссылки приходят из разных источников с разными временами жизни:
 
 ```rust
-// Two independent lifetimes: the return borrows only from 'a, not 'b
+// Два независимых времени жизни: выход заимствован только у 'a, не у 'b
 fn first_with_context<'a, 'b>(data: &'a str, _context: &'b str) -> &'a str {
-    // Return borrows from 'data' only — 'context' can have a shorter lifetime
+    // Выход заимствует только у 'data': у 'context' время жизни может быть короче
     data.split(',').next().unwrap_or(data)
 }
 
@@ -163,76 +166,76 @@ fn main() {
     let data = String::from("alice,bob,charlie");
     let result;
     {
-        let context = String::from("user lookup"); // shorter lifetime
+        let context = String::from("user lookup"); // короче время жизни
         result = first_with_context(&data, &context);
-    } // context dropped — but result borrows from data, not context ✅
+    } // context уничтожен, но result заимствует у data, а не у context ✅
     println!("{result}");
 }
 ```
 
 ```csharp
-// C# — no lifetime tracking means you can't express "borrows from A but not B"
+// C#: отслеживания времён жизни нет, выразить «заимствует у A, но не у B» нельзя
 string FirstWithContext(string data, string context) => data.Split(',')[0];
-// Fine for GC'd languages, but Rust can prove safety without a GC
+// Для языков со сборщиком мусора это нормально, а Rust доказывает безопасность без него
 ```
 
-### Real-World Lifetime Patterns
+### Рабочие приёмы времён жизни
 
-**Pattern 1: Iterator returning references**
+**Приём 1. Итератор, возвращающий ссылки**
 ```rust
-// A parser that yields borrowed slices from the input
+// Разборщик, который выдаёт заимствованные срезы входных данных
 struct CsvRow<'a> {
     fields: Vec<&'a str>,
 }
 
 fn parse_csv_line(line: &str) -> CsvRow<'_> {
-    // '_ tells the compiler "infer the lifetime from the input"
+    // '_ говорит компилятору «выведи время жизни из входа»
     CsvRow {
         fields: line.split(',').collect(),
     }
 }
 ```
 
-**Pattern 2: "Return owned when in doubt"**
+**Приём 2. «Сомневаетесь: возвращайте владение»**
 ```rust
-// When lifetimes get complex, returning owned data is the pragmatic fix
+// Когда времена жизни усложняются, возврат владеемого значения это практичное решение
 fn format_greeting(first: &str, last: &str) -> String {
-    // Returns owned String — no lifetime annotation needed
+    // Возвращает String во владении: аннотация не нужна
     format!("Hello, {first} {last}!")
 }
 
-// Only borrow when:
-// 1. Performance matters (avoiding allocation)
-// 2. The relationship between input and output lifetime is clear
+// Заимствуйте только когда:
+// 1. Производительность важна, хочется избежать выделения памяти
+// 2. Связь времён жизни входа и выхода ясна
 ```
 
-**Pattern 3: Lifetime bounds on generics**
+**Приём 3. Границы времён жизни у обобщённых типов**
 ```rust
-// "T must live at least as long as 'a"
+// «T должен жить не меньше, чем 'a»
 fn store_reference<'a, T: 'a>(cache: &mut Vec<&'a T>, item: &'a T) {
     cache.push(item);
 }
 
-// Common in trait objects: Box<dyn Display + 'a>
+// Часто в объектах трейтов: Box<dyn Display + 'a>
 fn make_printer<'a>(text: &'a str) -> Box<dyn std::fmt::Display + 'a> {
     Box::new(text)
 }
 ```
 
-### When to Reach for `'static`
+### Когда нужен `'static`
 
-| Scenario | Use `'static`? | Alternative |
+| Сценарий | `'static`? | Альтернатива |
 |----------|:-----------:|-------------|
-| String literals | ✅ Yes — they're always `'static` | — |
-| `thread::spawn` closure | Often — thread outlives caller | Use `thread::scope` for borrowed data |
-| Global config | ✅ `lazy_static!` or `OnceLock` | Pass references through params |
-| Trait objects stored long-term | Often — `Box<dyn Trait + 'static>` | Parameterize the container with `'a` |
-| Temporary borrowing | ❌ Never — over-constraining | Use the actual lifetime |
+| Строковые литералы | ✅ Да: они всегда `'static` | — |
+| Замыкание в `thread::spawn` | Часто: поток переживает вызывающего | `thread::scope` для заимствованных данных |
+| Глобальная конфигурация | ✅ `lazy_static!` или `OnceLock` | Передавайте ссылки параметрами |
+| Объекты трейтов на долгий срок | Часто: `Box<dyn Trait + 'static>` | Параметризуйте контейнер через `'a` |
+| Временное заимствование | ❌ Никогда: лишние ограничения | Берите фактическое время жизни |
 
 <details>
-<summary><strong>🏋️ Exercise: Lifetime Annotations</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: аннотации времён жизни</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Add the correct lifetime annotations to make this compile:
+**Задача**: добавьте правильные аннотации времён жизни, чтобы код скомпилировался:
 
 ```rust
 struct Config {
@@ -240,12 +243,12 @@ struct Config {
     api_key: String,
 }
 
-// TODO: Add lifetime annotations
+// TODO: добавьте аннотации времён жизни
 fn get_connection_info(config: &Config) -> (&str, &str) {
     (&config.db_url, &config.api_key)
 }
 
-// TODO: This struct borrows from Config — add lifetime parameter
+// TODO: эта структура заимствует у Config: добавьте параметр времени жизни
 struct ConnectionInfo {
     db_url: &str,
     api_key: &str,
@@ -253,7 +256,7 @@ struct ConnectionInfo {
 ```
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 struct Config {
@@ -261,13 +264,13 @@ struct Config {
     api_key: String,
 }
 
-// Rule 3 doesn't apply (no &self), Rule 2 applies (one input → output)
-// So the compiler handles this automatically — no annotation needed!
+// Правило 3 не действует, здесь нет &self, а правило 2 действует: один вход, значит все выходы.
+// Поэтому компилятор справляется сам, аннотация не нужна!
 fn get_connection_info(config: &Config) -> (&str, &str) {
     (&config.db_url, &config.api_key)
 }
 
-// Struct lifetime annotation needed:
+// В структуре аннотация нужна:
 struct ConnectionInfo<'a> {
     db_url: &'a str,
     api_key: &'a str,
@@ -281,11 +284,10 @@ fn make_info<'a>(config: &'a Config) -> ConnectionInfo<'a> {
 }
 ```
 
-**Key takeaway**: Lifetime elision often saves you from writing annotations on functions, but structs that borrow data always need explicit `<'a>`.
+**Главное**: вывод времён жизни часто избавляет от аннотаций в функциях, но структуры,
+которые заимствуют данные, всегда требуют явного `<'a>`.
 
 </details>
 </details>
 
 ***
-
-

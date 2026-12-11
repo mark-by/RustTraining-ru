@@ -1,29 +1,32 @@
-## Performance Comparison: Managed vs Native
+## Сравнение производительности: управляемый и машинный код
 
-> **What you'll learn:** Real-world performance differences between C# and Rust — startup time,
-> memory usage, throughput benchmarks, CPU-intensive workloads, and a decision tree
-> for when to migrate vs when to stay in C#.
+> **Что вы изучите:** реальные различия производительности C# и Rust: время запуска,
+> расход памяти, пропускная способность, нагрузка на процессор и дерево решений
+> для выбора между переносом и сохранением C#.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
-### Real-World Performance Characteristics
+### Реальные характеристики производительности
 
-| **Aspect** | **C# (.NET)** | **Rust** | **Performance Impact** |
+| **Свойство** | **C#, .NET** | **Rust** | **Влияние на производительность** |
 |------------|---------------|----------|------------------------|
-| **Startup Time** | 100-500ms (JIT); 5-30ms (.NET 8 AOT) | 1-10ms (native binary) | 🚀 **10-50x faster** (vs JIT) |
-| **Memory Usage** | +30-100% (GC overhead + metadata) | Baseline (minimal runtime) | 💾 **30-50% less RAM** |
-| **GC Pauses** | 1-100ms periodic pauses | Never (no GC) | ⚡ **Consistent latency** |
-| **CPU Usage** | +10-20% (GC + JIT overhead) | Baseline (direct execution) | 🔋 **10-20% better efficiency** |
-| **Binary Size** | 30-200MB (with runtime); 10-30MB (AOT trimmed) | 1-20MB (static binary) | 📦 **Smaller deployments** |
-| **Memory Safety** | Runtime checks | Compile-time proofs | 🛡️ **Zero overhead safety** |
-| **Concurrent Performance** | Good (with careful synchronization) | Excellent (fearless concurrency) | 🏃 **Superior scalability** |
+| **Время запуска** | 100–500 мс с JIT; 5–30 мс с AOT в .NET 8 | 1–10 мс, машинный файл | 🚀 **в 10–50 раз быстрее** по сравнению с JIT |
+| **Расход памяти** | на 30–100% больше: накладные расходы сборщика мусора и метаданные | базовый уровень, среда минимальна | 💾 **на 30–50% меньше памяти** |
+| **Паузы сборщика мусора** | периодические паузы 1–100 мс | отсутствуют | ⚡ **стабильная задержка** |
+| **Нагрузка на процессор** | на 10–20% больше: сборщик мусора и JIT | базовый уровень, прямое исполнение | 🔋 **на 10–20% эффективнее** |
+| **Размер файла** | 30–200 МБ со средой; 10–30 МБ с AOT и обрезкой | 1–20 МБ, статический файл | 📦 **меньше размер поставки** |
+| **Безопасность памяти** | проверки при работе | доказательства при компиляции | 🛡️ **безопасность без затрат** |
+| **Параллельная работа** | хорошая при аккуратной синхронизации | отличная, параллелизм без страха | 🏃 **лучшая масштабируемость** |
 
-> **Note on .NET 8+ AOT**: Native AOT compilation closes the startup gap significantly (5-30ms). For throughput and memory, GC overhead and pauses remain. When evaluating a migration, benchmark your *specific workload* — headline numbers can be misleading.
+> **Замечание об AOT в .NET 8 и новее**: компиляция заранее заметно сокращает разрыв во времени
+> запуска, до 5–30 мс. По пропускной способности и памяти накладные расходы и паузы сборщика
+> остаются. Перед решением о переносе измерьте *свой* вид нагрузки: общие цифры могут вводить
+> в заблуждение.
 
-### Benchmark Examples
+### Примеры замеров
 
 ```csharp
-// C# - JSON processing benchmark
+// C#: замер обработки JSON
 public class JsonProcessor
 {
     public async Task<List<User>> ProcessJsonFile(string path)
@@ -38,13 +41,13 @@ public class JsonProcessor
     }
 }
 
-// Typical performance: ~200ms for 100MB file
-// Memory usage: ~500MB peak (GC overhead)
-// Binary size: ~80MB (self-contained)
+// Типичный результат: около 200 мс на файле 100 МБ
+// Память: около 500 МБ в пике с накладными расходами сборщика мусора
+// Размер файла: около 80 МБ, самодостаточная сборка
 ```
 
 ```rust
-// Rust - Equivalent JSON processing
+// Rust: та же обработка JSON
 use serde::{Deserialize, Serialize};
 use tokio::fs;
 
@@ -65,15 +68,15 @@ pub async fn process_json_file(path: &str) -> Result<Vec<User>, Box<dyn std::err
     Ok(users)
 }
 
-// Typical performance: ~120ms for same 100MB file
-// Memory usage: ~200MB peak (no GC overhead)
-// Binary size: ~8MB (static binary)
+// Типичный результат: около 120 мс на том же файле 100 МБ
+// Память: около 200 МБ в пике, без накладных расходов сборщика мусора
+// Размер файла: около 8 МБ, статический файл
 ```
 
-### CPU-Intensive Workloads
+### Нагрузка на процессор
 
 ```csharp
-// C# - Mathematical computation
+// C#: математические вычисления
 public class Mandelbrot
 {
     public static int[,] Generate(int width, int height, int maxIterations)
@@ -96,12 +99,12 @@ public class Mandelbrot
     }
 }
 
-// Performance: ~2.3 seconds (8-core machine)
-// Memory: ~500MB
+// Результат: около 2,3 секунды на машине с 8 ядрами
+// Память: около 500 МБ
 ```
 
 ```rust
-// Rust - Same computation with Rayon
+// Rust: те же вычисления с Rayon
 use rayon::prelude::*;
 use num_complex::Complex;
 
@@ -122,57 +125,57 @@ pub fn generate_mandelbrot(width: usize, height: usize, max_iterations: u32) -> 
         .collect()
 }
 
-// Performance: ~1.1 seconds (same 8-core machine)  
-// Memory: ~200MB
-// 2x faster with 60% less memory usage
+// Результат: около 1,1 секунды на той же машине с 8 ядрами
+// Память: около 200 МБ
+// Вдвое быстрее при расходе памяти на 60% меньше
 ```
 
-### When to Choose Each Language
+### Когда выбирать каждый язык
 
-**Choose C# when:**
-- **Rapid development is crucial** - Rich tooling ecosystem
-- **Team expertise in .NET** - Existing knowledge and skills
-- **Enterprise integration** - Heavy use of Microsoft ecosystem
-- **Moderate performance requirements** - Performance is adequate
-- **Rich UI applications** - WPF, WinUI, Blazor applications
-- **Prototyping and MVPs** - Fast time to market
+**Выбирайте C#, когда:**
+- **Важна скорость разработки**: богатая экосистема инструментов
+- **У команды опыт в .NET**: есть готовые знания и навыки
+- **Нужны корпоративные интеграции**: сильная зависимость от экосистемы Microsoft
+- **Требования к производительности умеренные**: текущей скорости достаточно
+- **Нужны насыщенные интерфейсы**: приложения WPF, WinUI, Blazor
+- **Нужны прототипы и первые версии**: быстрый выход на рынок
 
-**Choose Rust when:**
-- **Performance is critical** - CPU/memory-intensive applications
-- **Resource constraints matter** - Embedded, edge computing, serverless
-- **Long-running services** - Web servers, databases, system services
-- **System-level programming** - OS components, drivers, network tools
-- **High reliability requirements** - Financial systems, safety-critical applications
-- **Concurrent/parallel workloads** - High-throughput data processing
+**Выбирайте Rust, когда:**
+- **Производительность критична**: приложения, нагружающие процессор и память
+- **Важны ограничения ресурсов**: встроенные системы, вычисления на периферии, бессерверные функции
+- **Службы работают долго**: веб-серверы, базы данных, системные службы
+- **Нужно системное программирование**: компоненты операционной системы, драйверы, сетевые средства
+- **Нужна высокая надёжность**: финансовые и критичные для безопасности системы
+- **Много параллельной работы**: обработка данных с высокой пропускной способностью
 
-### Migration Strategy Decision Tree
+### Дерево решений о стратегии переноса
 
 ```mermaid
 graph TD
-    START["Considering Rust?"]
-    PERFORMANCE["Is performance critical?"]
-    TEAM["Team has time to learn?"]
-    EXISTING["Large existing C# codebase?"]
-    NEW_PROJECT["New project or component?"]
+    START["Рассматриваете Rust?"]
+    PERFORMANCE["Производительность критична?"]
+    TEAM["У команды есть время учиться?"]
+    EXISTING["Есть большой код на C#?"]
+    NEW_PROJECT["Это новый проект или компонент?"]
     
-    INCREMENTAL["Incremental adoption:<br/>• CLI tools first<br/>• Performance-critical components<br/>• New microservices"]
+    INCREMENTAL["Постепенный переход:<br/>сначала утилиты командной строки,<br/>затем критичные по скорости части,<br/>затем новые микросервисы"]
     
-    FULL_RUST["Full Rust adoption:<br/>• Greenfield projects<br/>• System-level services<br/>• High-performance APIs"]
+    FULL_RUST["Полный переход на Rust:<br/>новые проекты с нуля,<br/>системные службы,<br/>высокопроизводительные API"]
     
-    STAY_CSHARP["Stay with C#:<br/>• Optimize existing code<br/>• Use .NET AOT / performance features<br/>• Consider .NET Native"]
+    STAY_CSHARP["Остаться на C#:<br/>оптимизировать текущий код,<br/>применить AOT и средства .NET,<br/>рассмотреть .NET Native"]
     
     START --> PERFORMANCE
-    PERFORMANCE -->|Yes| TEAM
-    PERFORMANCE -->|No| STAY_CSHARP
+    PERFORMANCE -->|Да| TEAM
+    PERFORMANCE -->|Нет| STAY_CSHARP
     
-    TEAM -->|Yes| EXISTING
-    TEAM -->|No| STAY_CSHARP
+    TEAM -->|Да| EXISTING
+    TEAM -->|Нет| STAY_CSHARP
     
-    EXISTING -->|Yes| NEW_PROJECT
-    EXISTING -->|No| FULL_RUST
+    EXISTING -->|Да| NEW_PROJECT
+    EXISTING -->|Нет| FULL_RUST
     
-    NEW_PROJECT -->|New| FULL_RUST
-    NEW_PROJECT -->|Existing| INCREMENTAL
+    NEW_PROJECT -->|"Новый проект"| FULL_RUST
+    NEW_PROJECT -->|"Существующий код"| INCREMENTAL
     
     style FULL_RUST fill:#c8e6c9,color:#000
     style INCREMENTAL fill:#fff3e0,color:#000
@@ -180,5 +183,3 @@ graph TD
 ```
 
 ***
-
-

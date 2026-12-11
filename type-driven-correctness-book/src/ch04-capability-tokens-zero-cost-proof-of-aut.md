@@ -1,54 +1,54 @@
-# Capability Tokens — Zero-Cost Proof of Authority 🟡
+# Токены полномочий: доказательство права без затрат 🟡
 
-> **What you'll learn:** How zero-sized types (ZSTs) act as compile-time proof tokens, enforcing privilege hierarchies, power sequencing, and revocable authority — all at zero runtime cost.
+> **Что вы изучите:** как типы нулевого размера (ZST) служат токенами-доказательствами при компиляции: они обеспечивают иерархию прав, порядок включения питания и отзываемые полномочия без затрат при работе.
 >
-> **Cross-references:** [ch03](ch03-single-use-types-cryptographic-guarantee.md) (single-use types), [ch05](ch05-protocol-state-machines-type-state-for-r.md) (type-state), [ch08](ch08-capability-mixins-compile-time-hardware-.md) (mixins), [ch10](ch10-putting-it-all-together-a-complete-diagn.md) (integration)
+> **Связанные главы:** [глава 3](ch03-single-use-types-cryptographic-guarantee.md) об одноразовых типах, [глава 5](ch05-protocol-state-machines-type-state-for-r.md) о типовом состоянии, [глава 8](ch08-capability-mixins-compile-time-hardware-.md) о примесях, [глава 10](ch10-putting-it-all-together-a-complete-diagn.md) об интеграции
 
-## The Problem: Who Is Allowed to Do What?
+## Проблема: кому что разрешено
 
-In hardware diagnostics, some operations are **dangerous**:
+В диагностике оборудования часть операций **опасна**:
 
-- Programming BMC firmware
-- Resetting PCIe links
-- Writing OTP fuses
-- Enabling high-voltage test modes
+- Прошивка встроенного программного обеспечения BMC
+- Сброс линий PCIe
+- Запись OTP-пережиганий
+- Включение высоковольтных тестовых режимов
 
-In C/C++, these are guarded by runtime checks:
+В C и C++ эти операции охраняют проверки при работе:
 
 ```c
-// C — runtime permission check
+// C: проверка прав при работе
 int reset_pcie_link(bmc_handle_t bmc, int slot) {
-    if (!bmc->is_admin) {        // runtime check
+    if (!bmc->is_admin) {        // проверка при работе
         return -EPERM;
     }
-    if (!bmc->link_trained) {    // another runtime check
+    if (!bmc->link_trained) {    // ещё одна проверка при работе
         return -EINVAL;
     }
-    // ... do the dangerous thing ...
+    // ... опасная операция ...
     return 0;
 }
 ```
 
-Every function that does something dangerous must repeat these checks. Forget one,
-and you have a privilege escalation bug.
+Каждая функция с опасной операцией обязана повторять эти проверки. Забыли одну —
+получили ошибку повышения прав.
 
-## Zero-Sized Types as Proof Tokens
+## Типы нулевого размера как токены-доказательства
 
-A **capability token** is a zero-sized type (ZST) that proves the caller has
-the authority to perform an action. It costs **zero bytes** at runtime — it exists
-only in the type system:
+**Токен полномочий** — тип нулевого размера (ZST), который доказывает, что вызывающий
+имеет право на действие. При работе он занимает **ноль байт**: он существует только
+в системе типов:
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-/// Proof that the caller has admin privileges.
-/// Zero-sized — compiles away completely.
-/// Not Clone, not Copy — must be explicitly passed.
+/// Доказательство прав администратора.
+/// Нулевого размера: полностью исчезает при компиляции.
+/// Не Clone и не Copy: передаётся только явно.
 pub struct AdminToken {
-    _private: (),   // prevents construction outside this module
+    _private: (),   // закрытое поле: снаружи модуля токен не создать
 }
 
-/// Proof that the PCIe link is trained and ready.
+/// Доказательство, что линия PCIe обучена и готова.
 pub struct LinkTrainedToken {
     _private: (),
 }
@@ -56,13 +56,13 @@ pub struct LinkTrainedToken {
 pub struct BmcController { /* ... */ }
 
 impl BmcController {
-    /// Authenticate as admin — returns a capability token.
-    /// This is the ONLY way to create an AdminToken.
+    /// Аутентификация администратора: возвращает токен полномочий.
+    /// Это ЕДИНСТВЕННЫЙ способ создать AdminToken.
     pub fn authenticate_admin(
         &mut self,
         credentials: &[u8],
     ) -> Result<AdminToken, &'static str> {
-        // ... validate credentials ...
+        // ... проверка учётных данных ...
         # let valid = true;
         if valid {
             Ok(AdminToken { _private: () })
@@ -71,18 +71,18 @@ impl BmcController {
         }
     }
 
-    /// Train the PCIe link — returns proof that it's trained.
+    /// Обучает линию PCIe: возвращает доказательство обучения.
     pub fn train_link(&mut self) -> Result<LinkTrainedToken, &'static str> {
-        // ... perform link training ...
+        // ... обучение линии ...
         Ok(LinkTrainedToken { _private: () })
     }
 
-    /// Reset a PCIe link — requires BOTH admin + link-trained proof.
-    /// No runtime checks needed — the tokens ARE the proof.
+    /// Сбрасывает линию PCIe: нужны оба доказательства.
+    /// Проверок при работе нет: токены И ЕСТЬ доказательство.
     pub fn reset_pcie_link(
         &mut self,
-        _admin: &AdminToken,         // zero-cost proof of authority
-        _trained: &LinkTrainedToken,  // zero-cost proof of state
+        _admin: &AdminToken,         // доказательство прав без затрат
+        _trained: &LinkTrainedToken,  // доказательство состояния без затрат
         slot: u32,
     ) -> Result<(), &'static str> {
         println!("Resetting PCIe link on slot {slot}");
@@ -91,43 +91,44 @@ impl BmcController {
 }
 ```
 
-Usage — the type system enforces the workflow:
+Применение: порядок обеспечивает система типов:
 
 ```rust,ignore
 fn maintenance_workflow(bmc: &mut BmcController) -> Result<(), &'static str> {
-    // Step 1: Authenticate — get admin proof
+    // Шаг 1. Аутентификация: получаем доказательство прав
     let admin = bmc.authenticate_admin(b"secret")?;
 
-    // Step 2: Train link — get trained proof
+    // Шаг 2. Обучение линии: получаем доказательство готовности
     let trained = bmc.train_link()?;
 
-    // Step 3: Reset — compiler requires both tokens
+    // Шаг 3. Сброс: компилятор требует оба токена
     bmc.reset_pcie_link(&admin, &trained, 0)?;
 
     Ok(())
 }
 
-// This WON'T compile:
+// Этот код НЕ компилируется:
 fn unprivileged_attempt(bmc: &mut BmcController) -> Result<(), &'static str> {
     let trained = bmc.train_link()?;
     // bmc.reset_pcie_link(???, &trained, 0)?;
-    //                     ^^^ no AdminToken — can't call this
+    //                     ^^^ нет AdminToken: вызвать нельзя
     Ok(())
 }
 ```
 
-The `AdminToken` and `LinkTrainedToken` are **zero bytes** in the compiled binary.
-They exist only during type-checking. The function signature `fn reset_pcie_link(&mut self, _admin: &AdminToken, ...)` is a **proof obligation** — "you may only
-call this if you can produce an `AdminToken`" — and the only way to produce one is
-through `authenticate_admin()`.
+`AdminToken` и `LinkTrainedToken` занимают **ноль байт** в скомпилированном файле.
+Они существуют только при проверке типов. Сигнатура
+`fn reset_pcie_link(&mut self, _admin: &AdminToken, ...)` — **обязательство доказательства**:
+«вызывать можно, только если предъявлен `AdminToken`». Единственный способ его получить —
+`authenticate_admin()`.
 
-## Power Sequencing Authority
+## Право на порядок включения питания
 
-Server power sequencing has strict ordering: standby → auxiliary → main → CPU.
-Reversing the sequence can damage hardware. Capability tokens enforce ordering:
+Включение питания сервера идёт строго по порядку: дежурное, вспомогательное, основное,
+процессор. Обратный порядок повреждает оборудование. Токены полномочий обеспечивают порядок:
 
 ```rust,ignore
-/// State tokens — each one proves the previous step completed.
+/// Токены состояний: каждый доказывает завершение предыдущего шага.
 pub struct StandbyOn { _p: () }
 pub struct AuxiliaryOn { _p: () }
 pub struct MainOn { _p: () }
@@ -136,13 +137,13 @@ pub struct CpuPowered { _p: () }
 pub struct PowerController { /* ... */ }
 
 impl PowerController {
-    /// Step 1: Enable standby power. No precondition.
+    /// Шаг 1. Включаем дежурное питание. Предусловий нет.
     pub fn enable_standby(&mut self) -> Result<StandbyOn, &'static str> {
         println!("Standby power ON");
         Ok(StandbyOn { _p: () })
     }
 
-    /// Step 2: Enable auxiliary — requires standby proof.
+    /// Шаг 2. Включаем вспомогательное питание: нужно доказательство дежурного.
     pub fn enable_auxiliary(
         &mut self,
         _standby: &StandbyOn,
@@ -151,7 +152,7 @@ impl PowerController {
         Ok(AuxiliaryOn { _p: () })
     }
 
-    /// Step 3: Enable main — requires auxiliary proof.
+    /// Шаг 3. Включаем основное питание: нужно доказательство вспомогательного.
     pub fn enable_main(
         &mut self,
         _aux: &AuxiliaryOn,
@@ -160,7 +161,7 @@ impl PowerController {
         Ok(MainOn { _p: () })
     }
 
-    /// Step 4: Power CPU — requires main proof.
+    /// Шаг 4. Подаём питание процессора: нужно доказательство основного.
     pub fn power_cpu(
         &mut self,
         _main: &MainOn,
@@ -178,30 +179,30 @@ fn power_on_sequence(ctrl: &mut PowerController) -> Result<CpuPowered, &'static 
     Ok(cpu)
 }
 
-// Trying to skip a step:
+// Пропустить шаг нельзя:
 // fn wrong_order(ctrl: &mut PowerController) {
-//     ctrl.power_cpu(???);  // ❌ can't produce MainOn without enable_main()
+//     ctrl.power_cpu(???);  // ❌ MainOn не создать без enable_main()
 // }
 ```
 
-## Hierarchical Capabilities
+## Иерархия полномочий
 
-Real systems have **hierarchies** — an admin can do everything a user can do,
-plus more. Model this with a trait hierarchy:
+В реальных системах права образуют **иерархию**: администратор может всё, что может
+пользователь, и больше. Моделируйте её иерархией трейтов:
 
 ```rust,ignore
-/// Base capability — anyone who is authenticated.
+/// Базовое право: есть у любого аутентифицированного.
 pub trait Authenticated {
     fn token_id(&self) -> u64;
 }
 
-/// Operator can read sensors and run non-destructive diagnostics.
+/// Оператор читает датчики и запускает безопасную диагностику.
 pub trait Operator: Authenticated {}
 
-/// Admin can do everything an operator can, plus destructive operations.
+/// Администратор может всё, что оператор, и опасные операции.
 pub trait Admin: Operator {}
 
-// Concrete tokens:
+// Конкретные токены:
 pub struct UserToken { id: u64 }
 pub struct OperatorToken { id: u64 }
 pub struct AdminCapToken { id: u64 }
@@ -216,35 +217,35 @@ impl Admin for AdminCapToken {}
 pub struct Bmc { /* ... */ }
 
 impl Bmc {
-    /// Anyone authenticated can read sensors.
+    /// Читать датчики может любой аутентифицированный.
     pub fn read_sensor(&self, _who: &impl Authenticated, id: u32) -> f64 {
-        42.0 // stub
+        42.0 // заглушка
     }
 
-    /// Only operators and above can run diagnostics.
+    /// Диагностику запускают операторы и выше.
     pub fn run_diag(&mut self, _who: &impl Operator, test: &str) -> bool {
-        true // stub
+        true // заглушка
     }
 
-    /// Only admins can flash firmware.
+    /// Прошивку пишут только администраторы.
     pub fn flash_firmware(&mut self, _who: &impl Admin, image: &[u8]) -> Result<(), &'static str> {
-        Ok(()) // stub
+        Ok(()) // заглушка
     }
 }
 ```
 
-An `AdminCapToken` can be passed to any function — it satisfies `Authenticated`,
-`Operator`, and `Admin`. A `UserToken` can only call `read_sensor()`. The compiler
-enforces the entire privilege model **at zero runtime cost**.
+`AdminCapToken` подходит в любую функцию: он реализует `Authenticated`, `Operator`
+и `Admin`. `UserToken` может вызвать только `read_sensor()`. Компилятор обеспечивает
+всю модель прав **без затрат при работе**.
 
-## Lifetime-Bounded Capability Tokens
+## Токены с ограничением времени жизни
 
-Sometimes a capability should be **scoped** — valid only within a certain lifetime.
-Rust's borrow checker handles this naturally:
+Иногда право должно быть **ограничено областью**: действовать только в некотором
+времени жизни. Проверка заимствований Rust решает это естественно:
 
 ```rust,ignore
-/// A scoped admin session. The token borrows the session,
-/// so it cannot outlive it.
+/// Сессия администратора с областью действия. Токен заимствует сессию,
+/// поэтому не может её пережить.
 pub struct AdminSession {
     _active: bool,
 }
@@ -255,11 +256,11 @@ pub struct ScopedAdminToken<'session> {
 
 impl AdminSession {
     pub fn begin(credentials: &[u8]) -> Result<Self, &'static str> {
-        // ... authenticate ...
+        // ... аутентификация ...
         Ok(AdminSession { _active: true })
     }
 
-    /// Create a scoped token — lives only as long as the session.
+    /// Создаёт токен с областью: живёт столько же, сколько сессия.
     pub fn token(&self) -> ScopedAdminToken<'_> {
         ScopedAdminToken { _session: self }
     }
@@ -269,52 +270,52 @@ fn scoped_example() -> Result<(), &'static str> {
     let session = AdminSession::begin(b"credentials")?;
     let token = session.token();
 
-    // Use token within this scope...
-    // When session drops, token is invalidated by the borrow checker.
-    // No need for runtime expiry checks.
+    // Токен применяется внутри этой области...
+    // Когда сессия уничтожается, проверка заимствований делает токен недействительным.
+    // Проверки срока при работе не нужны.
 
     // drop(session);
-    // ❌ ERROR: cannot move out of `session` because it is borrowed
-    //    (by `token`, which holds &session)
+    // ❌ ОШИБКА: нельзя переместить `session`, она заимствована
+    //    (токеном, который держит &session).
     //
-    // Even if we skip drop() and just try to use `token` after
-    // session goes out of scope — same error: lifetime mismatch.
+    // Даже если пропустить drop() и применить `token` после выхода
+    // session из области: та же ошибка, несовпадение времён жизни.
 
     Ok(())
 }
 ```
 
-### When to Use Capability Tokens
+### Когда применять токены полномочий
 
-| Scenario | Pattern |
+| Сценарий | Приём |
 |----------|---------|
-| Privileged hardware operations | ZST proof token (AdminToken) |
-| Multi-step sequencing | Chain of state tokens (StandbyOn → AuxiliaryOn → ...) |
-| Role-based access control | Trait hierarchy (Authenticated → Operator → Admin) |
-| Time-limited privileges | Lifetime-bounded tokens (`ScopedAdminToken<'a>`) |
-| Cross-module authority | Public token type, private constructor |
+| Привилегированные операции с оборудованием | Токен-доказательство ZST, например `AdminToken` |
+| Многошаговый порядок | Цепочка токенов состояний: `StandbyOn`, `AuxiliaryOn`, ... |
+| Ролевой доступ | Иерархия трейтов: `Authenticated`, `Operator`, `Admin` |
+| Права с ограничением времени | Токены с временем жизни, `ScopedAdminToken<'a>` |
+| Права между модулями | Открытый тип токена, закрытый конструктор |
 
-### Cost Summary
+### Затраты
 
-| What | Runtime cost |
+| Что | Затраты при работе |
 |------|:------:|
-| ZST token in memory | 0 bytes |
-| Token parameter passing | Optimised away by LLVM |
-| Trait hierarchy dispatch | Static dispatch (monomorphised) |
-| Lifetime enforcement | Compile-time only |
+| Токен ZST в памяти | 0 байт |
+| Передача параметром | Оптимизирует LLVM |
+| Диспетчеризация иерархии трейтов | Статическая, мономорфизация |
+| Проверка времён жизни | Только при компиляции |
 
-**Total runtime overhead: zero.** The privilege model exists only in the type system.
+**Суммарные затраты при работе: ноль.** Модель прав существует только в системе типов.
 
-## Capability Token Hierarchy
+## Иерархия токенов полномочий
 
 ```mermaid
 flowchart TD
-    AUTH["authenticate(user, pass)"] -->|returns| AT["AdminToken"]
+    AUTH["authenticate(user, pass)"] -->|"возвращает"| AT["AdminToken"]
     AT -->|"&AdminToken"| FW["firmware_update()"]
     AT -->|"&AdminToken"| RST["reset_pcie_link()"]
-    AT -->|downgrade| OP["OperatorToken"]
+    AT -->|"понижение прав"| OP["OperatorToken"]
     OP -->|"&OperatorToken"| RD["read_sensors()"]
-    OP -.->|"attempt firmware_update"| ERR["❌ Compile Error"]
+    OP -.->|"попытка firmware_update"| ERR["❌ Ошибка компиляции"]
     style AUTH fill:#e1f5fe,color:#000
     style AT fill:#c8e6c9,color:#000
     style OP fill:#fff3e0,color:#000
@@ -324,24 +325,24 @@ flowchart TD
     style ERR fill:#ffcdd2,color:#000
 ```
 
-## Exercise: Tiered Diagnostic Permissions
+## Упражнение: трёхуровневые права диагностики
 
-Design a three-tier capability system: `ViewerToken`, `TechToken`, `EngineerToken`.
-- Viewers can call `read_status()`
-- Techs can also call `run_quick_diag()`
-- Engineers can also call `flash_firmware()`
-- Higher tiers can do everything lower tiers can (use trait bounds or token conversion).
+Спроектируйте систему из трёх уровней: `ViewerToken`, `TechToken`, `EngineerToken`.
+- Наблюдатели вызывают `read_status()`
+- Техники также вызывают `run_quick_diag()`
+- Инженеры также вызывают `flash_firmware()`
+- Старшие уровни могут всё, что младшие: примените границы трейтов или преобразование токенов.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust,ignore
-// Tokens — zero-sized, private constructors
+// Токены: нулевого размера, с закрытыми конструкторами
 pub struct ViewerToken { _private: () }
 pub struct TechToken { _private: () }
 pub struct EngineerToken { _private: () }
 
-// Capability traits — hierarchical
+// Трейты прав: иерархия
 pub trait CanView {}
 pub trait CanDiag: CanView {}
 pub trait CanFlash: CanDiag {}
@@ -362,19 +363,18 @@ pub fn run_quick_diag(_tok: &impl CanDiag) -> String {
 }
 
 pub fn flash_firmware(_tok: &impl CanFlash, _image: &[u8]) {
-    // Only engineers reach here
+    // Сюда доходят только инженеры
 }
 ```
 
 </details>
 
-## Key Takeaways
+## Главное
 
-1. **ZST tokens cost zero bytes** — they exist only in the type system; LLVM optimises them away completely.
-2. **Private constructors = unforgeable** — only your module's `authenticate()` can mint a token.
-3. **Trait hierarchies model permission levels** — `CanFlash: CanDiag: CanView` mirrors real RBAC.
-4. **Lifetime-bounded tokens revoke automatically** — `ScopedAdminToken<'session>` can't outlive the session.
-5. **Combine with type-state (ch05)** for protocols that require authentication *and* sequenced operations.
+1. **Токены ZST не занимают памяти**: они существуют только в системе типов, и LLVM их полностью убирает.
+2. **Закрытые конструкторы делают токен неподделываемым**: создать токен может только `authenticate()` вашего модуля.
+3. **Иерархия трейтов моделирует уровни прав**: `CanFlash: CanDiag: CanView` повторяет ролевой доступ реальных систем.
+4. **Токены с временем жизни отзываются автоматически**: `ScopedAdminToken<'session>` не переживёт сессию.
+5. **Сочетайте с типовым состоянием, глава 5**, для протоколов, где нужна и аутентификация, и порядок операций.
 
 ---
-

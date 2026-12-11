@@ -1,7 +1,7 @@
 [book]
-title = "Rust for Python Programmers"
+title = "Rust для программистов на Python"
 authors = ["Rust Training Team"]
-language = "en"
+language = "ru"
 src = "src"
 
 [build]

@@ -1,95 +1,89 @@
-# Code Coverage — Seeing What Tests Miss 🟢
+# Покрытие кода — что пропускают тесты 🟢
 
-> **What you'll learn:**
-> - Source-based coverage with `cargo-llvm-cov` (the most accurate Rust coverage tool)
-> - Quick coverage checks with `cargo-tarpaulin` and Mozilla's `grcov`
-> - Setting up coverage gates in CI with Codecov and Coveralls
-> - A coverage-guided testing strategy that prioritizes high-risk blind spots
+> **Что вы изучите:**
+> - Покрытие по исходному коду через `cargo-llvm-cov`: самый точный инструмент для Rust
+> - Быструю проверку через `cargo-tarpaulin` и `grcov` от Mozilla
+> - Пороги покрытия в CI через Codecov и Coveralls
+> - Стратегию тестирования по покрытию: сначала участки высокого риска
 >
-> **Cross-references:** [Miri and Sanitizers](ch05-miri-valgrind-and-sanitizers-verifying-u.md) — coverage finds untested code, Miri finds UB in tested code · [Benchmarking](ch03-benchmarking-measuring-what-matters.md) — coverage shows *what's tested*, benchmarks show *what's fast* · [CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) — coverage gate in the pipeline
+> **Связанные главы:** [Miri и санитайзеры](ch05-miri-valgrind-and-sanitizers-verifying-u.md) — покрытие находит непроверенный код, Miri находит неопределённое поведение в проверенном · [измерение быстродействия](ch03-benchmarking-measuring-what-matters.md) — покрытие показывает, *что проверено*, измерение — *что быстро* · [конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md) — порог покрытия в конвейере
 
-Code coverage measures which lines, branches, or functions your tests actually
-execute. It doesn't prove correctness (a covered line can still have bugs), but
-it reliably reveals **blind spots** — code paths that no test exercises at all.
+Покрытие кода показывает, какие строки, ветви и функции выполняют тесты. Оно не доказывает корректность: покрытая строка может содержать ошибку. Но покрытие надёжно показывает **слепые зоны** — пути кода, которые не проверяет ни один тест.
 
-With 1,006 tests across many crates, the project has substantial test investment.
-Coverage analysis answers: "Is that investment reaching the code that matters?"
+В проекте более 1000 тестов в разных крейтах. Инвестиции в тесты велики. Анализ покрытия отвечает на вопрос: доходит ли эта работа до кода, который важен?
 
-### Source-Based Coverage with `llvm-cov`
+### Покрытие по исходному коду через `llvm-cov`
 
-Rust uses LLVM, which provides source-based coverage instrumentation — the most
-accurate coverage method available. The recommended tool is
-[`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov):
+Rust применяет LLVM, а LLVM даёт инструментирование покрытия по исходному коду: самый точный способ. Рекомендуемый инструмент — [`cargo-llvm-cov`](https://github.com/taiki-e/cargo-llvm-cov):
 
 ```bash
-# Install
+# Установка
 cargo install cargo-llvm-cov
 
-# Or via rustup component (for the raw llvm tools)
+# Или через компонент rustup: только низкоуровневые инструменты LLVM
 rustup component add llvm-tools-preview
 ```
 
-**Basic usage:**
+**Основное применение:**
 
 ```bash
-# Run tests and show per-file coverage summary
+# Запускаем тесты и печатаем покрытие по файлам
 cargo llvm-cov
 
-# Generate HTML report (browsable, line-by-line highlighting)
+# Отчёт HTML: просмотр и подсветка по строкам
 cargo llvm-cov --html
-# Output: target/llvm-cov/html/index.html
+# Результат: target/llvm-cov/html/index.html
 
-# Generate LCOV format (for CI integrations)
+# Формат LCOV для интеграций CI
 cargo llvm-cov --lcov --output-path lcov.info
 
-# Workspace-wide coverage (all crates)
+# Покрытие всего рабочего пространства
 cargo llvm-cov --workspace
 
-# Include only specific packages
+# Только указанные пакеты
 cargo llvm-cov --package accel_diag --package topology_lib
 
-# Coverage including doc tests
+# Покрытие с тестами документации
 cargo llvm-cov --doctests
 ```
 
-**Reading the HTML report:**
+**Как читать отчёт HTML:**
 
 ```text
 target/llvm-cov/html/index.html
-├── Filename          │ Function │ Line   │ Branch │ Region
-├─ accel_diag/src/lib.rs │  78.5%  │ 82.3% │ 61.2% │  74.1%
+├── Файл                │ Функции │ Строки │ Ветви  │ Регионы
+├─ accel_diag/src/lib.rs │  78.5% │ 82.3% │ 61.2% │  74.1%
 ├─ sel_mgr/src/parse.rs│  95.2%  │ 96.8% │ 88.0% │  93.5%
 ├─ topology_lib/src/.. │  91.0%  │ 93.4% │ 79.5% │  89.2%
 └─ ...
 
-Green = covered    Red = not covered    Yellow = partially covered (branch)
+Зелёный = покрыто   Красный = не покрыто   Жёлтый = покрыто частично (ветвь)
 ```
 
-**Coverage types explained:**
+**Виды покрытия:**
 
-| Type | What It Measures | Significance |
+| Вид | Что измеряет | Значение |
 |------|------------------|-------------|
-| **Line coverage** | Which source lines were executed | Basic "was this code reached?" |
-| **Branch coverage** | Which `if`/`match` arms were taken | Catches untested conditions |
-| **Function coverage** | Which functions were called | Finds dead code |
-| **Region coverage** | Which code regions (sub-expressions) were hit | Most granular |
+| **Покрытие строк** | Какие строки исходного кода выполнялись | Базовый ответ на вопрос «код выполнялся?» |
+| **Покрытие ветвей** | Какие ветви `if` и `match` выбирались | Находит непроверенные условия |
+| **Покрытие функций** | Какие функции вызывались | Находит мёртвый код |
+| **Покрытие регионов** | Какие области кода, то есть подвыражения, выполнялись | Самый подробный уровень |
 
-### cargo-tarpaulin — The Quick Path
+### `cargo-tarpaulin`: быстрый путь
 
-[`cargo-tarpaulin`](https://github.com/xd009642/tarpaulin) is a Linux-specific
-coverage tool that's simpler to set up (no LLVM components needed):
+[`cargo-tarpaulin`](https://github.com/xd009642/tarpaulin) — инструмент покрытия только для Linux. Его проще настроить: компоненты LLVM не нужны.
 
 ```bash
-# Install
+# Установка
 cargo install cargo-tarpaulin
 
-# Basic coverage report
+# Простой отчёт покрытия
 cargo tarpaulin
 
-# HTML output
+# Вывод HTML
 cargo tarpaulin --out Html
 
-# With specific options
+# С параметрами
 cargo tarpaulin \
     --workspace \
     --timeout 120 \
@@ -98,43 +92,41 @@ cargo tarpaulin \
     --exclude-files "*/tests/*" "*/benches/*" \
     --ignore-panics
 
-# Skip certain crates
-cargo tarpaulin --workspace --exclude diag_tool  # exclude the binary crate
+# Пропускаем отдельные крейты: исключаем крейт-двоичный файл
+cargo tarpaulin --workspace --exclude diag_tool
 ```
 
-**tarpaulin vs llvm-cov comparison:**
+**Сравнение tarpaulin и llvm-cov:**
 
-| Feature | cargo-llvm-cov | cargo-tarpaulin |
+| Свойство | cargo-llvm-cov | cargo-tarpaulin |
 |---------|----------------|-----------------|
-| Accuracy | Source-based (most accurate) | Ptrace-based (occasional overcounting) |
-| Platform | Any (llvm-based) | Linux only |
-| Branch coverage | Yes | Limited |
-| Doc tests | Yes | No |
-| Setup | Needs `llvm-tools-preview` | Self-contained |
-| Speed | Faster (compile-time instrumentation) | Slower (ptrace overhead) |
-| Stability | Very stable | Occasional false positives |
+| Точность | По исходному коду, самая высокая | На основе ptrace, иногда считает лишнее |
+| Платформа | Любая, на основе LLVM | Только Linux |
+| Покрытие ветвей | Да | Ограниченно |
+| Тесты документации | Да | Нет |
+| Настройка | Нужен `llvm-tools-preview` | Самодостаточен |
+| Скорость | Выше: инструментирование при компиляции | Ниже: накладные расходы ptrace |
+| Стабильность | Очень высокая | Иногда ложные срабатывания |
 
-**Recommendation**: Use `cargo-llvm-cov` for accuracy. Use `cargo-tarpaulin` when
-you need a quick check without installing LLVM tools.
+**Рекомендация:** для точности применяйте `cargo-llvm-cov`. `cargo-tarpaulin` нужен для быстрой проверки, когда инструменты LLVM устанавливать не хочется.
 
-### grcov — Mozilla's Coverage Tool
+### grcov: инструмент Mozilla
 
-[`grcov`](https://github.com/mozilla/grcov) is Mozilla's coverage aggregator.
-It consumes raw LLVM profiling data and produces reports in multiple formats:
+[`grcov`](https://github.com/mozilla/grcov) — сборщик покрытия от Mozilla. Он читает необработанные данные профилирования LLVM и строит отчёты в разных форматах:
 
 ```bash
-# Install
+# Установка
 cargo install grcov
 
-# Step 1: Build with coverage instrumentation
+# Шаг 1. Сборка с инструментированием покрытия
 export RUSTFLAGS="-Cinstrument-coverage"
 export LLVM_PROFILE_FILE="target/coverage/%p-%m.profraw"
 cargo build --tests
 
-# Step 2: Run tests (generates .profraw files)
+# Шаг 2. Тесты порождают файлы .profraw
 cargo test
 
-# Step 3: Aggregate with grcov
+# Шаг 3. Собираем отчёт через grcov
 grcov target/coverage/ \
     --binary-path target/debug/ \
     --source-dir . \
@@ -145,17 +137,15 @@ grcov target/coverage/ \
     --ignore "*/tests/*" \
     --ignore "*/.cargo/*"
 
-# Step 4: View report
+# Шаг 4. Смотрим отчёт
 open target/coverage/report/html/index.html
 ```
 
-**When to use grcov**: It's most useful when you need to **merge coverage from
-multiple test runs** (e.g., unit tests + integration tests + fuzz tests) into a
-single report.
+**Когда нужен grcov.** Он полезен, когда нужно **объединить покрытие нескольких запусков** (модульные тесты, интеграционные тесты, фаззинг) в один отчёт.
 
-### Coverage in CI: Codecov and Coveralls
+### Покрытие в CI: Codecov и Coveralls
 
-Upload coverage data to a tracking service for historical trends and PR annotations:
+Загружайте покрытие в сервис учёта: он хранит историю и показывает изменения в запросах на слияние:
 
 ```yaml
 # .github/workflows/coverage.yml
@@ -172,96 +162,95 @@ jobs:
         with:
           components: llvm-tools-preview
 
-      - name: Install cargo-llvm-cov
+      - name: Установка cargo-llvm-cov
         uses: taiki-e/install-action@cargo-llvm-cov
 
-      - name: Generate coverage
+      - name: Формирование покрытия
         run: cargo llvm-cov --workspace --lcov --output-path lcov.info
 
-      - name: Upload to Codecov
+      - name: Загрузка в Codecov
         uses: codecov/codecov-action@v4
         with:
           files: lcov.info
           token: ${{ secrets.CODECOV_TOKEN }}
           fail_ci_if_error: true
 
-      # Optional: enforce minimum coverage
-      - name: Check coverage threshold
+      # Необязательно: минимальное покрытие
+      - name: Проверка порога покрытия
         run: |
           cargo llvm-cov --workspace --fail-under-lines 80
-          # Fails the build if line coverage drops below 80%
+          # Сборка завершается ошибкой, если покрытие строк ниже 80 %
 ```
 
-**Coverage gates** — enforce minimums per crate by reading the JSON output:
+**Пороги покрытия.** Задавайте минимум для каждого крейта, читая вывод JSON:
 
 ```bash
-# Get per-crate coverage as JSON
+# Покрытие по крейтам в JSON
 cargo llvm-cov --workspace --json | jq '.data[0].totals.lines.percent'
 
-# Fail if below threshold
+# Ошибка при значении ниже порога
 cargo llvm-cov --workspace --fail-under-lines 80
 cargo llvm-cov --workspace --fail-under-functions 70
 cargo llvm-cov --workspace --fail-under-regions 60
 ```
 
-### Coverage-Guided Testing Strategy
+### Стратегия тестирования по покрытию
 
-Coverage numbers alone are meaningless without a strategy. Here's how to use
-coverage data effectively:
+Числа покрытия бессмысленны без стратегии. Вот как применять данные покрытия.
 
-**Step 1: Triage by risk**
+**Шаг 1. Оцените риск**
 
 ```text
-High coverage, high risk     → ✅ Good — maintain it
-High coverage, low risk      → 🔄 Possibly over-tested — skip if slow
-Low coverage, high risk      → 🔴 Write tests NOW — this is where bugs hide
-Low coverage, low risk       → 🟡 Track but don't panic
+Высокое покрытие, высокий риск  → ✅ Хорошо, поддерживайте
+Высокое покрытие, низкий риск   → 🔄 Возможно, тестов слишком много: пропустите медленные
+Низкое покрытие, высокий риск   → 🔴 Пишите тесты СЕЙЧАС: здесь живут ошибки
+Низкое покрытие, низкий риск    → 🟡 Отслеживайте, но без паники
 ```
 
-**Step 2: Focus on branch coverage, not line coverage**
+**Шаг 2. Смотрите на покрытие ветвей, а не только строк**
 
 ```rust
-// 100% line coverage, 50% branch coverage — still risky!
+// 100 % строк, но 50 % ветвей: риск сохраняется
 pub fn classify_temperature(temp_c: i32) -> ThermalState {
-    if temp_c > 105 {       // ← tested with temp=110 → Critical
+    if temp_c > 105 {       // проверено при temp=110: Critical
         ThermalState::Critical
-    } else if temp_c > 85 { // ← tested with temp=90 → Warning
+    } else if temp_c > 85 { // проверено при temp=90: Warning
         ThermalState::Warning
-    } else if temp_c < -10 { // ← NEVER TESTED → sensor error case missed
+    } else if temp_c < -10 { // НЕ ПРОВЕРЕНО: случай ошибки датчика пропущен
         ThermalState::SensorError
     } else {
-        ThermalState::Normal  // ← tested with temp=25 → Normal
+        ThermalState::Normal  // проверено при temp=25: Normal
     }
 }
 ```
 
-**Step 3: Exclude noise**
+**Шаг 3. Исключите шум**
 
 ```bash
-# Exclude test code from coverage (it's always "covered")
+# Исключаем код тестов: он всегда «покрыт»
 cargo llvm-cov --workspace --ignore-filename-regex 'tests?\.rs$|benches/'
 
-# Exclude generated code
+# Исключаем порождённый код
 cargo llvm-cov --workspace --ignore-filename-regex 'target/'
 ```
 
-In code, mark untestable sections:
+В коде отмечайте участки, которые нельзя проверить:
 
 ```rust
-// Coverage tools recognize this pattern
+// Инструменты покрытия понимают этот приём
 #[cfg(not(tarpaulin_include))]  // tarpaulin
 fn unreachable_hardware_path() {
-    // This path requires actual GPU hardware to trigger
+    // Этот путь требует настоящей видеокарты
 }
 
-// For llvm-cov, use a more targeted approach:
-// Simply accept that some paths need integration/hardware tests,
-// not unit tests. Track them in a coverage exceptions list.
+// Для llvm-cov применяйте другой подход: примите, что часть путей
+// проверяют интеграционные тесты или тесты на оборудовании,
+// а не модульные. Ведите список исключений покрытия.
 ```
 
-### Complementary Testing Tools
+### Дополнительные инструменты тестирования
 
-**`proptest` — Property-Based Testing** finds edge cases that hand-written tests miss:
+**`proptest`: тестирование свойств** находит крайние случаи, которые пропускают ручные тесты:
 
 ```toml
 [dev-dependencies]
@@ -274,9 +263,9 @@ use proptest::prelude::*;
 proptest! {
     #[test]
     fn parse_never_panics(input in "\\PC*") {
-        // proptest generates thousands of random strings
-        // If parse_gpu_csv panics on any input, the test fails
-        // and proptest minimizes the failing case for you.
+        // proptest порождает тысячи случайных строк. Если parse_gpu_csv
+        // возбудит панику на любом входе, тест упадёт, а proptest
+        // сократит отказывающий пример.
         let _ = parse_gpu_csv(&input);
     }
 
@@ -284,13 +273,13 @@ proptest! {
     fn temperature_roundtrip(raw in 0u16..4096) {
         let temp = Temperature::from_raw(raw);
         let md = temp.millidegrees_c();
-        // Property: millidegrees should always be derivable from raw
+        // Свойство: тысячные доли градуса всегда выводимы из сырого значения
         assert_eq!(md, (raw as i32) * 625 / 10);
     }
 }
 ```
 
-**`insta` — Snapshot Testing** for large structured outputs (JSON, text reports):
+**`insta`: тестирование снимками** для больших структурированных выводов: JSON, текстовые отчёты:
 
 ```toml
 [dev-dependencies]
@@ -301,33 +290,29 @@ insta = { version = "1", features = ["json"] }
 #[test]
 fn test_der_report_format() {
     let report = generate_der_report(&test_results);
-    // First run: creates a snapshot file. Subsequent runs: compares against it.
-    // Run `cargo insta review` to accept changes interactively.
+    // Первый запуск создаёт файл снимка. Следующие запуски сравнивают
+    // с ним. Команда cargo insta review принимает изменения
+    // в интерактивном режиме.
     insta::assert_json_snapshot!(report);
 }
 ```
 
-> **When to add proptest/insta**: If your unit tests are all "happy path" examples,
-> proptest will find the edge cases you missed. If you're testing large output
-> formats (JSON reports, DER records), insta snapshots are faster to write and
-> maintain than hand-written assertions.
+> **Когда добавить proptest и insta.** Если модульные тесты проверяют только удачные примеры, proptest найдёт пропущенные крайние случаи. Если вы проверяете большие форматы вывода: отчёты JSON, записи DER, снимки insta писать и поддерживать быстрее, чем ручные утверждения.
 
-### Application: 1,000+ Tests Coverage Map
+### Применение: карта покрытия более 1000 тестов
 
-The project has 1,000+ tests but no coverage tracking. Adding it
-reveals the testing investment distribution. Uncovered paths are prime candidates
-for [Miri and sanitizer](ch05-miri-valgrind-and-sanitizers-verifying-u.md) verification:
+В проекте более 1000 тестов, но покрытие не отслеживается. Отслеживание покажет распределение работы по тестам. Непокрытые пути — первые кандидаты на проверку через [Miri и санитайзеры](ch05-miri-valgrind-and-sanitizers-verifying-u.md):
 
-**Recommended coverage configuration:**
+**Рекомендуемая настройка покрытия:**
 
 ```bash
-# Quick workspace coverage (proposed CI command)
+# Быстрое покрытие рабочего пространства: предлагаемая команда CI
 cargo llvm-cov --workspace \
     --ignore-filename-regex 'tests?\.rs$' \
     --fail-under-lines 75 \
     --html
 
-# Per-crate coverage for targeted improvement
+# Покрытие по крейтам для точечных улучшений
 for crate in accel_diag event_log topology_lib network_diag compute_diag fan_diag; do
     echo "=== $crate ==="
     cargo llvm-cov --package "$crate" --json 2>/dev/null | \
@@ -335,92 +320,85 @@ for crate in accel_diag event_log topology_lib network_diag compute_diag fan_dia
 done
 ```
 
-**Expected high-coverage crates** (based on test density):
-- `topology_lib` — 922-line golden-file test suite
-- `event_log` — registry with `create_test_record()` helpers
-- `cable_diag` — `make_test_event()` / `make_test_context()` patterns
+**Крейты с ожидаемо высоким покрытием** (по плотности тестов):
 
-**Expected coverage gaps** (based on code inspection):
-- Error handling arms in IPMI communication paths
-- GPU hardware-specific branches (require actual GPU)
-- `dmesg` parsing edge cases (platform-dependent output)
+- `topology_lib` — набор тестов из 922 строк на эталонных файлах
+- `event_log` — реестр с помощниками `create_test_record()`
+- `cable_diag` — приёмы `make_test_event()` и `make_test_context()`
 
-> **The 80/20 rule of coverage**: Getting from 0% to 80% coverage is straightforward.
-> Getting from 80% to 95% requires increasingly contrived test scenarios. Getting
-> from 95% to 100% requires `#[cfg(not(...))]` exclusions and is rarely worth the
-> effort. Target **80% line coverage and 70% branch coverage** as a practical floor.
+**Ожидаемые пробелы** (по осмотру кода):
 
-### Troubleshooting Coverage
+- Ветви обработки ошибок в путях связи IPMI
+- Ветви для конкретного оборудования видеокарт: нужна настоящая видеокарта
+- Крайние случаи разбора `dmesg`: вывод зависит от платформы
 
-| Symptom | Cause | Fix |
+> **Правило 80/20 в покрытии:** путь от 0 до 80 % покрытия прост. Путь от 80 до 95 % требует всё более искусственных сценариев. Путь от 95 до 100 % требует исключений `#[cfg(not(...))]` и редко оправдан. Практический минимум — **80 % покрытия строк и 70 % покрытия ветвей**.
+
+### Решение проблем покрытия
+
+| Симптом | Причина | Исправление |
 |---------|-------|-----|
-| `llvm-cov` shows 0% for all files | Instrumentation not applied | Ensure you run `cargo llvm-cov`, not `cargo test` + `llvm-cov` separately |
-| Coverage counts `unreachable!()` as uncovered | Those branches exist in compiled code | Use `#[cfg(not(tarpaulin_include))]` or add to exclusion regex |
-| Test binary crashes under coverage | Instrumentation + sanitizer conflict | Don't combine `cargo llvm-cov` with `-Zsanitizer=address`; run them separately |
-| Coverage differs between `llvm-cov` and `tarpaulin` | Different instrumentation techniques | Use `llvm-cov` as source of truth (compiler-native); file issues for large discrepancies |
-| `error: profraw file is malformed` | Test binary crashed mid-execution | Fix the test failure first; profraw files are corrupt when the process exits abnormally |
-| Branch coverage seems impossibly low | Optimizer creates branches for match arms, unwrap, etc. | Focus on *line* coverage for practical thresholds; branch coverage is inherently lower |
+| `llvm-cov` показывает 0 % для всех файлов | Инструментирование не применено | Запускайте `cargo llvm-cov`, а не `cargo test`, затем `llvm-cov` отдельно |
+| `unreachable!()` считается непокрытым | Эти ветви есть в скомпилированном коде | Примените `#[cfg(not(tarpaulin_include))]` или добавьте шаблон в исключения |
+| Тестовый файл падает под покрытием | Конфликт инструментирования и санитайзера | Не совмещайте `cargo llvm-cov` с `-Zsanitizer=address`. Запускайте их отдельно |
+| Покрытие в `llvm-cov` и `tarpaulin` различается | Разные способы инструментирования | Считайте `llvm-cov` источником истины: он использует средства компилятора. При больших расхождениях заведите задачу |
+| `error: profraw file is malformed` | Тестовый файл упал во время работы | Сначала исправьте падение теста: при аварийном завершении файл profraw повреждён |
+| Покрытие ветвей очень низкое | Оптимизатор создаёт ветви для `match`, `unwrap` и других мест | Для практических порогов ориентируйтесь на покрытие строк. Покрытие ветвей всегда ниже |
 
-### Try It Yourself
+### Попробуйте сами
 
-1. **Measure coverage on your project**: Run `cargo llvm-cov --workspace --html`
-   and open the report. Find the three files with the lowest coverage. Are they
-   untested, or inherently hard to test (hardware-dependent code)?
+1. **Измерьте покрытие проекта.** Выполните `cargo llvm-cov --workspace --html` и откройте отчёт. Найдите три файла с самым низким покрытием. Они непроверены или их трудно проверять: код зависит от оборудования?
 
-2. **Set a coverage gate**: Add `cargo llvm-cov --workspace --fail-under-lines 60`
-   to your CI. Intentionally comment out a test and verify CI fails. Then raise
-   the threshold to your project's actual coverage level minus 2%.
+2. **Задайте порог покрытия.** Добавьте в CI команду `cargo llvm-cov --workspace --fail-under-lines 60`. Затем намеренно закомментируйте тест и проверьте, что CI завершится ошибкой. После этого поднимите порог до фактического покрытия минус 2 %.
 
-3. **Branch vs. line coverage**: Write a function with a 3-arm `match` and
-   test only 2 arms. Compare line coverage (may show 66%) vs. branch coverage
-   (may show 50%). Which metric is more useful for your project?
+3. **Ветви и строки.** Напишите функцию с `match` из трёх ветвей и проверьте тестами только две. Сравните покрытие строк (возможно, 66 %) и покрытие ветвей (возможно, 50 %). Какая метрика полезнее для вашего проекта?
 
-### Coverage Tool Selection
+### Выбор инструмента покрытия
 
 ```mermaid
 flowchart TD
-    START["Need code coverage?"] --> ACCURACY{"Priority?"}
-    
-    ACCURACY -->|"Most accurate"| LLVM["cargo-llvm-cov<br/>Source-based, compiler-native"]
-    ACCURACY -->|"Quick check"| TARP["cargo-tarpaulin<br/>Linux only, fast"]
-    ACCURACY -->|"Multi-run aggregate"| GRCOV["grcov<br/>Mozilla, combines profiles"]
-    
-    LLVM --> CI_GATE["CI coverage gate<br/>--fail-under-lines 80"]
+    START["Нужно покрытие кода?"] --> ACCURACY{"Что важнее?"}
+
+    ACCURACY -->|"Максимальная точность"| LLVM["cargo-llvm-cov<br/>По исходному коду, средства компилятора"]
+    ACCURACY -->|"Быстрая проверка"| TARP["cargo-tarpaulin<br/>Только Linux, быстро"]
+    ACCURACY -->|"Сводка нескольких запусков"| GRCOV["grcov<br/>Mozilla, объединяет профили"]
+
+    LLVM --> CI_GATE["Порог покрытия в CI<br/>--fail-under-lines 80"]
     TARP --> CI_GATE
-    
-    CI_GATE --> UPLOAD{"Upload to?"}
+
+    CI_GATE --> UPLOAD{"Куда загружать?"}
     UPLOAD -->|"Codecov"| CODECOV["codecov/codecov-action"]
     UPLOAD -->|"Coveralls"| COVERALLS["coverallsapp/github-action"]
-    
+
     style LLVM fill:#91e5a3,color:#000
     style TARP fill:#e3f2fd,color:#000
     style GRCOV fill:#e3f2fd,color:#000
     style CI_GATE fill:#ffd43b,color:#000
 ```
 
-### 🏋️ Exercises
+### 🏋️ Упражнения
 
-#### 🟢 Exercise 1: First Coverage Report
+#### 🟢 Упражнение 1: первый отчёт покрытия
 
-Install `cargo-llvm-cov`, run it on any Rust project, and open the HTML report. Find the three files with the lowest line coverage.
+Установите `cargo-llvm-cov`, запустите его на любом проекте Rust и откройте отчёт HTML. Найдите три файла с самым низким покрытием строк.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```bash
 cargo install cargo-llvm-cov
 cargo llvm-cov --workspace --html --open
-# The report sorts files by coverage — lowest at the bottom
-# Look for files under 50% — those are your blind spots
+# Отчёт сортирует файлы по покрытию: самые низкие внизу.
+# Ищите файлы ниже 50 %: это слепые зоны.
 ```
 </details>
 
-#### 🟡 Exercise 2: CI Coverage Gate
+#### 🟡 Упражнение 2: порог покрытия в CI
 
-Add a coverage gate to a GitHub Actions workflow that fails if line coverage drops below 60%. Verify it works by commenting out a test.
+Добавьте в рабочий процесс GitHub Actions порог: сборка падает, если покрытие строк ниже 60 %. Проверьте работу, закомментировав тест.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```yaml
 # .github/workflows/coverage.yml
@@ -438,16 +416,15 @@ jobs:
       - run: cargo llvm-cov --workspace --fail-under-lines 60
 ```
 
-Comment out a test, push, and watch the workflow fail.
+Закомментируйте тест, отправьте изменения и посмотрите, как рабочий процесс завершится ошибкой.
 </details>
 
-### Key Takeaways
+### Главное
 
-- `cargo-llvm-cov` is the most accurate coverage tool for Rust — it uses the compiler's own instrumentation
-- Coverage doesn't prove correctness, but **zero coverage proves zero testing** — use it to find blind spots
-- Set a coverage gate in CI (e.g., `--fail-under-lines 80`) to prevent regressions
-- Don't chase 100% coverage — focus on high-risk code paths (error handling, unsafe, parsing)
-- Never combine coverage instrumentation with sanitizers in the same run
+- `cargo-llvm-cov` — самый точный инструмент покрытия для Rust: он применяет средства компилятора
+- Покрытие не доказывает корректность, но **нулевое покрытие доказывает отсутствие тестов**. Применяйте его для поиска слепых зон
+- Задавайте порог покрытия в CI, например `--fail-under-lines 80`, чтобы не допускать регрессий
+- Не гонитесь за 100 % покрытия. Сосредоточьтесь на путях высокого риска: обработка ошибок, `unsafe`, разбор
+- Никогда не совмещайте инструментирование покрытия и санитайзеры в одном запуске
 
 ---
-

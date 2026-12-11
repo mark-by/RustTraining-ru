@@ -1,22 +1,22 @@
-## Tuples and Destructuring
+## Кортежи и деструктуризация
 
-> **What you'll learn:** Rust tuples vs Python tuples, arrays and slices, structs (Rust's replacement for classes),
-> `Vec<T>` vs `list`, `HashMap<K,V>` vs `dict`, and the newtype pattern for domain modeling.
+> **Что вы изучите:** кортежи Rust и кортежи Python, массивы и срезы, структуры (замена классов в Rust),
+> `Vec<T>` и `list`, `HashMap<K,V>` и `dict`, а также приём newtype для моделирования предметной области.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 начальный уровень
 
-### Python Tuples
+### Кортежи Python
 ```python
-# Python — tuples are immutable sequences
+# Python: кортежи — неизменяемые последовательности
 point = (3.0, 4.0)
-x, y = point                    # Unpacking
+x, y = point                    # Распаковка
 print(f"x={x}, y={y}")
 
-# Tuples can hold mixed types
+# Кортежи могут хранить разные типы
 record = ("Alice", 30, True)
 name, age, active = record
 
-# Named tuples for clarity
+# Именованные кортежи для ясности
 from typing import NamedTuple
 
 class Point(NamedTuple):
@@ -24,104 +24,104 @@ class Point(NamedTuple):
     y: float
 
 p = Point(3.0, 4.0)
-print(p.x)                      # Named access
+print(p.x)                      # Доступ по имени
 ```
 
-### Rust Tuples
+### Кортежи Rust
 ```rust
-// Rust — tuples are fixed-size, typed, can hold mixed types
+// Rust: кортежи фиксированного размера и типизированные, могут хранить разные типы
 let point: (f64, f64) = (3.0, 4.0);
-let (x, y) = point;              // Destructuring (same as Python unpacking)
+let (x, y) = point;              // Деструктуризация, как распаковка в Python
 println!("x={x}, y={y}");
 
-// Mixed types
+// Разные типы
 let record: (&str, i32, bool) = ("Alice", 30, true);
 let (name, age, active) = record;
 
-// Access by index (unlike Python, uses .0 .1 .2 syntax)
+// Доступ по индексу: в отличие от Python, через .0, .1, .2
 let first = record.0;            // "Alice"
 let second = record.1;           // 30
 
 // Python: record[0]
-// Rust:   record.0      ← dot-index, not bracket-index
+// Rust:   record.0      ← точка и номер, а не скобки
 ```
 
-### When to Use Tuples vs Structs
+### Когда кортеж, а когда структура
 ```rust
-// Tuples: quick grouping, function returns, temporary values
+// Кортежи: быстрое объединение, возврат из функции, временные значения
 fn min_max(data: &[i32]) -> (i32, i32) {
     (*data.iter().min().unwrap(), *data.iter().max().unwrap())
 }
 let (lo, hi) = min_max(&[3, 1, 4, 1, 5]);
 
-// Structs: named fields, clear intent, methods
+// Структуры: именованные поля, ясное назначение, методы
 struct Point { x: f64, y: f64 }
 
-// Rule of thumb:
-// - 2-3 same-type fields → tuple is fine
-// - Named fields needed  → use struct
-// - Methods needed       → use struct
-// (Same guidance as Python: tuple vs namedtuple vs dataclass)
+// Правило:
+// - 2–3 поля одного типа: подходит кортеж
+// - Нужны имена полей: структура
+// - Нужны методы: структура
+// Как в Python: tuple, namedtuple или dataclass
 ```
 
 ***
 
-## Arrays and Slices
+## Массивы и срезы
 
-### Python Lists vs Rust Arrays
+### Списки Python и массивы Rust
 ```python
-# Python — lists are dynamic, heterogeneous
-numbers = [1, 2, 3, 4, 5]       # Can grow, shrink, hold mixed types
+# Python: списки динамические и разнородные
+numbers = [1, 2, 3, 4, 5]       # Растёт, сокращается, хранит разные типы
 numbers.append(6)
-mixed = [1, "two", 3.0]         # Mixed types allowed
+mixed = [1, "two", 3.0]         # Разные типы допустимы
 ```
 
 ```rust
-// Rust has TWO fixed-size vs dynamic concepts:
+// В Rust два разных понятия: фиксированный размер и динамический
 
-// 1. Array — fixed size, stack-allocated (no Python equivalent)
-let numbers: [i32; 5] = [1, 2, 3, 4, 5]; // Size is part of the type!
-// numbers.push(6);  // ❌ Arrays can't grow
+// 1. Массив: фиксированный размер, в стеке. Аналога в Python нет.
+let numbers: [i32; 5] = [1, 2, 3, 4, 5]; // Размер входит в тип
+// numbers.push(6);  // ❌ Массив не растёт
 
-// Initialize all elements to same value:
+// Все элементы одним значением:
 let zeros = [0; 10];            // [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 
-// 2. Slice — a view into an array or Vec (like Python slicing, but borrowed)
-let slice: &[i32] = &numbers[1..4]; // [2, 3, 4] — a reference, not a copy!
+// 2. Срез: вид на массив или Vec. Как срез в Python, но заимствованный.
+let slice: &[i32] = &numbers[1..4]; // [2, 3, 4]: ссылка, а не копия
 
-// Python: numbers[1:4] creates a NEW list (copy)
-// Rust:   &numbers[1..4] creates a VIEW (no copy, no allocation)
+// Python: numbers[1:4] создаёт НОВЫЙ список, то есть копию
+// Rust:   &numbers[1..4] создаёт ВИД без копии и выделения памяти
 ```
 
-### Practical Comparison
+### Сравнение на практике
 ```python
-# Python slicing — creates copies
+# Срезы Python создают копии
 data = [10, 20, 30, 40, 50]
-first_three = data[:3]          # New list: [10, 20, 30]
-last_two = data[-2:]            # New list: [40, 50]
-reversed_data = data[::-1]      # New list: [50, 40, 30, 20, 10]
+first_three = data[:3]          # Новый список: [10, 20, 30]
+last_two = data[-2:]            # Новый список: [40, 50]
+reversed_data = data[::-1]      # Новый список: [50, 40, 30, 20, 10]
 ```
 
 ```rust
-// Rust slicing — creates views (references)
+// Срезы Rust создают виды, то есть ссылки
 let data = [10, 20, 30, 40, 50];
-let first_three = &data[..3];         // &[i32], view: [10, 20, 30]
-let last_two = &data[3..];            // &[i32], view: [40, 50]
+let first_three = &data[..3];         // &[i32], вид: [10, 20, 30]
+let last_two = &data[3..];            // &[i32], вид: [40, 50]
 
-// No negative indexing — use .len()
-let last_two = &data[data.len()-2..]; // &[i32], view: [40, 50]
+// Отрицательных индексов нет: применяйте .len()
+let last_two = &data[data.len()-2..]; // &[i32], вид: [40, 50]
 
-// Reverse: use an iterator
+// Разворот: через итератор
 let reversed: Vec<i32> = data.iter().rev().copied().collect();
 ```
 
 ***
 
-## Structs vs Classes
+## Структуры и классы
 
-### Python Classes
+### Классы Python
 ```python
-# Python — class with __init__, methods, properties
+# Python: класс с __init__, методами и свойствами
 from dataclasses import dataclass
 
 @dataclass
@@ -146,9 +146,9 @@ print(r.area())         # 50.0
 print(r)                # Rectangle(10.0 x 5.0)
 ```
 
-### Rust Structs
+### Структуры Rust
 ```rust
-// Rust — struct + impl blocks (no inheritance!)
+// Rust: структура и блоки impl. Наследования нет.
 #[derive(Debug, Clone)]
 struct Rectangle {
     width: f64,
@@ -156,9 +156,9 @@ struct Rectangle {
 }
 
 impl Rectangle {
-    // "Constructor" — associated function (no self)
+    // «Конструктор»: связанная функция без self
     fn new(width: f64, height: f64) -> Self {
-        Rectangle { width, height }   // Field shorthand when names match
+        Rectangle { width, height }   // Краткая запись полей при совпадении имён
     }
 
     fn area(&self) -> f64 {
@@ -174,7 +174,7 @@ impl Rectangle {
     }
 }
 
-// Display trait = Python's __str__
+// Трейт Display — аналог __str__ в Python
 impl std::fmt::Display for Rectangle {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "Rectangle({} x {})", self.width, self.height)
@@ -190,43 +190,43 @@ fn main() {
 
 ```mermaid
 flowchart LR
-    subgraph Python ["Python Object (Heap)"]
-        PH["PyObject Header<br/>(refcount + type ptr)"] --> PW["width: float obj"]
-        PH --> PHT["height: float obj"]
+    subgraph Python ["Объект Python в куче"]
+        PH["Заголовок PyObject<br/>счётчик ссылок и указатель типа"] --> PW["width: объект float"]
+        PH --> PHT["height: объект float"]
         PH --> PD["__dict__"]
     end
     Python ~~~ Rust
-    subgraph Rust ["Rust Struct (Stack)"]
-        RW["width: f64<br/>(8 bytes)"] --- RH["height: f64<br/>(8 bytes)"]
+    subgraph Rust ["Структура Rust в стеке"]
+        RW["width: f64<br/>8 байт"] --- RH["height: f64<br/>8 байт"]
     end
     style Python fill:#ffeeba
     style Rust fill:#d4edda
 ```
 
-> **Memory insight**: A Python `Rectangle` object has a 56-byte header + separate heap-allocated float objects. A Rust `Rectangle` is exactly 16 bytes on the stack — no indirection, no GC pressure.
+> **О памяти**: объект `Rectangle` в Python занимает заголовок 56 байт и отдельные объекты float в куче. Структура `Rectangle` в Rust занимает ровно 16 байт в стеке: без косвенных обращений и нагрузки на сборщик мусора.
 >
-> 📌 **See also**: [Ch. 10 — Traits and Generics](ch10-traits-and-generics.md) covers implementing traits like `Display`, `Debug`, and operator overloading for your structs.
+> 📌 **См. также**: [глава 10 — трейты и обобщения](ch10-traits-and-generics.md) объясняет реализацию трейтов `Display` и `Debug` и перегрузку операторов для структур.
 
-### Key Mapping: Python Dunder Methods → Rust Traits
+### Соответствие: методы Python и трейты Rust
 
-| Python | Rust | Purpose |
+| Python | Rust | Назначение |
 |--------|------|---------|
-| `__str__` | `impl Display` | Human-readable string |
-| `__repr__` | `#[derive(Debug)]` | Debug representation |
-| `__eq__` | `#[derive(PartialEq)]` | Equality comparison |
-| `__hash__` | `#[derive(Hash)]` | Hashable (for dict keys / HashSet) |
-| `__lt__`, `__le__`, etc. | `#[derive(PartialOrd, Ord)]` | Ordering |
-| `__add__` | `impl Add` | `+` operator |
-| `__iter__` | `impl Iterator` | Iteration |
-| `__len__` | `.len()` method | Length |
-| `__enter__`/`__exit__` | RAII + `impl Drop` | Automatic cleanup; no direct equivalent of context manager's two-phase protocol |
-| `__init__` | `fn new()` (convention) | Constructor |
-| `__getitem__` | `impl Index` | Indexing with `[]` |
-| `__contains__` | `.contains()` method | `in` operator |
+| `__str__` | `impl Display` | Строка для человека |
+| `__repr__` | `#[derive(Debug)]` | Представление для отладки |
+| `__eq__` | `#[derive(PartialEq)]` | Сравнение на равенство |
+| `__hash__` | `#[derive(Hash)]` | Хеширование для ключей словаря и HashSet |
+| `__lt__`, `__le__` и другие | `#[derive(PartialOrd, Ord)]` | Упорядочение |
+| `__add__` | `impl Add` | Оператор `+` |
+| `__iter__` | `impl Iterator` | Итерация |
+| `__len__` | Метод `.len()` | Длина |
+| `__enter__` и `__exit__` | RAII и `impl Drop` | Автоматическая очистка. Прямого аналога двухфазного протокола менеджера контекста нет |
+| `__init__` | `fn new()` по соглашению | Конструктор |
+| `__getitem__` | `impl Index` | Доступ по `[]` |
+| `__contains__` | Метод `.contains()` | Оператор `in` |
 
-### No Inheritance — Composition Instead
+### Наследования нет: композиция
 ```python
-# Python — inheritance
+# Python: наследование
 class Animal:
     def __init__(self, name: str):
         self.name = name
@@ -243,7 +243,7 @@ class Cat(Animal):
 ```
 
 ```rust
-// Rust — traits + composition (no inheritance)
+// Rust: трейты и композиция, без наследования
 trait Animal {
     fn name(&self) -> &str;
     fn speak(&self) -> String;
@@ -266,7 +266,7 @@ impl Animal for Cat {
     }
 }
 
-// Use trait objects for polymorphism (like Python's duck typing):
+// Полиморфизм через трейт-объекты, как утиная типизация в Python
 fn animal_roll_call(animals: &[&dyn Animal]) {
     for a in animals {
         println!("{}", a.speak());
@@ -274,16 +274,16 @@ fn animal_roll_call(animals: &[&dyn Animal]) {
 }
 ```
 
-> **Mental model**: Python says "inherit behavior". Rust says "implement contracts".
-> The result is similar, but Rust avoids the diamond problem and fragile base class issues.
+> **Модель мышления**: Python говорит «наследуй поведение». Rust говорит «реализуй контракт».
+> Результат похож, но Rust не имеет проблемы ромба и хрупкого базового класса.
 
 ***
 
-## Vec vs list
+## Vec и list
 
-`Vec<T>` is Rust's growable, heap-allocated array — the closest equivalent to Python's `list`.
+`Vec<T>` — растущий массив в куче, ближайший аналог `list` в Python.
 
-### Creating Vectors
+### Создание векторов
 ```python
 # Python
 numbers = [1, 2, 3]
@@ -294,69 +294,69 @@ from_range = list(range(1, 6))
 
 ```rust
 // Rust
-let numbers = vec![1, 2, 3];            // vec! macro (like a list literal)
-let empty: Vec<i32> = Vec::new();        // Empty vec (type annotation needed)
+let numbers = vec![1, 2, 3];            // Макрос vec!, как литерал списка
+let empty: Vec<i32> = Vec::new();        // Пустой вектор: нужна аннотация типа
 let repeated = vec![0; 10];              // [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
 let from_range: Vec<i32> = (1..6).collect(); // [1, 2, 3, 4, 5]
 ```
 
-### Common Operations
+### Частые операции
 ```python
-# Python list operations
+# Операции со списком Python
 nums = [1, 2, 3]
 nums.append(4)                   # [1, 2, 3, 4]
 nums.extend([5, 6])             # [1, 2, 3, 4, 5, 6]
 nums.insert(0, 0)               # [0, 1, 2, 3, 4, 5, 6]
 last = nums.pop()               # 6, nums = [0, 1, 2, 3, 4, 5]
 length = len(nums)              # 6
-nums.sort()                     # In-place sort
-sorted_copy = sorted(nums)     # New sorted list
-nums.reverse()                  # In-place reverse
+nums.sort()                     # Сортировка на месте
+sorted_copy = sorted(nums)     # Новый отсортированный список
+nums.reverse()                  # Разворот на месте
 contains = 3 in nums           # True
-index = nums.index(3)          # Index of first 3
+index = nums.index(3)          # Индекс первой тройки
 ```
 
 ```rust
-// Rust Vec operations
+// Операции с Vec
 let mut nums = vec![1, 2, 3];
 nums.push(4);                          // [1, 2, 3, 4]
 nums.extend([5, 6]);                   // [1, 2, 3, 4, 5, 6]
 nums.insert(0, 0);                     // [0, 1, 2, 3, 4, 5, 6]
 let last = nums.pop();                 // Some(6), nums = [0, 1, 2, 3, 4, 5]
 let length = nums.len();               // 6
-nums.sort();                           // In-place sort
+nums.sort();                           // Сортировка на месте
 let mut sorted_copy = nums.clone();
-sorted_copy.sort();                    // Sort a clone
-nums.reverse();                        // In-place reverse
+sorted_copy.sort();                    // Сортировка копии
+nums.reverse();                        // Разворот на месте
 let contains = nums.contains(&3);      // true
-let index = nums.iter().position(|&x| x == 3); // Some(index) or None
+let index = nums.iter().position(|&x| x == 3); // Some(index) или None
 ```
 
-### Quick Reference
+### Краткая справка
 
-| Python | Rust | Notes |
+| Python | Rust | Примечание |
 |--------|------|-------|
 | `lst.append(x)` | `vec.push(x)` | |
 | `lst.extend(other)` | `vec.extend(other)` | |
-| `lst.pop()` | `vec.pop()` | Returns `Option<T>` |
+| `lst.pop()` | `vec.pop()` | Возвращает `Option<T>` |
 | `lst.insert(i, x)` | `vec.insert(i, x)` | |
-| `lst.remove(x)` | `vec.iter().position(\|v\| v == &x).map(\|i\| vec.remove(i))` | Removes first match only (use `retain` to remove all) |
-| `del lst[i]` | `vec.remove(i)` | Returns the removed element |
+| `lst.remove(x)` | `vec.iter().position(\|v\| v == &x).map(\|i\| vec.remove(i))` | Удаляет только первое совпадение. Для всех применяйте `retain` |
+| `del lst[i]` | `vec.remove(i)` | Возвращает удалённый элемент |
 | `len(lst)` | `vec.len()` | |
 | `x in lst` | `vec.contains(&x)` | |
 | `lst.sort()` | `vec.sort()` | |
-| `sorted(lst)` | Clone + sort, or iterator | |
-| `lst[i]` | `vec[i]` | Panics if out of bounds |
-| `lst.get(i, default)` | `vec.get(i)` | Returns `Option<&T>` |
-| `lst[1:3]` | `&vec[1..3]` | Returns a slice (no copy) |
+| `sorted(lst)` | Клонирование и сортировка или итератор | |
+| `lst[i]` | `vec[i]` | Паника при выходе за границы |
+| `lst.get(i, default)` | `vec.get(i)` | Возвращает `Option<&T>` |
+| `lst[1:3]` | `&vec[1..3]` | Возвращает срез без копии |
 
 ***
 
-## HashMap vs dict
+## HashMap и dict
 
-`HashMap<K, V>` is Rust's hash map — equivalent to Python's `dict`.
+`HashMap<K, V>` — хеш-таблица Rust, аналог `dict` в Python.
 
-### Creating HashMaps
+### Создание HashMap
 ```python
 # Python
 scores = {"Alice": 100, "Bob": 85}
@@ -375,21 +375,21 @@ let from_pairs: HashMap<&str, i32> = [("x", 1), ("y", 2)].into_iter().collect();
 let comprehension: HashMap<_, _> = keys.iter().zip(values.iter()).collect();
 ```
 
-### Common Operations
+### Частые операции
 ```python
-# Python dict operations
+# Операции со словарём Python
 d = {"a": 1, "b": 2}
-d["c"] = 3                      # Insert
-val = d["a"]                     # 1 (KeyError if missing)
-val = d.get("z", 0)             # 0 (default if missing)
-del d["b"]                       # Remove
+d["c"] = 3                      # Вставка
+val = d["a"]                     # 1, KeyError при отсутствии
+val = d.get("z", 0)             # 0: значение по умолчанию
+del d["b"]                       # Удаление
 exists = "a" in d               # True
 keys = list(d.keys())           # ["a", "c"]
 values = list(d.values())       # [1, 3]
 items = list(d.items())         # [("a", 1), ("c", 3)]
 length = len(d)                 # 2
 
-# setdefault / defaultdict
+# setdefault и defaultdict
 from collections import defaultdict
 word_count = defaultdict(int)
 for word in words:
@@ -397,70 +397,70 @@ for word in words:
 ```
 
 ```rust
-// Rust HashMap operations
+// Операции с HashMap
 use std::collections::HashMap;
 
 let mut d = HashMap::new();
 d.insert("a", 1);
 d.insert("b", 2);
-d.insert("c", 3);                       // Insert or overwrite
+d.insert("c", 3);                       // Вставка или замена
 
-let val = d["a"];                        // 1 (panics if missing)
-let val = d.get("z").copied().unwrap_or(0); // 0 (safe access)
-d.remove("b");                          // Remove
+let val = d["a"];                        // 1, паника при отсутствии
+let val = d.get("z").copied().unwrap_or(0); // 0: безопасный доступ
+d.remove("b");                          // Удаление
 let exists = d.contains_key("a");       // true
 let keys: Vec<_> = d.keys().collect();
 let values: Vec<_> = d.values().collect();
 let length = d.len();
 
-// entry API = Python's setdefault / defaultdict pattern
+// API entry заменяет setdefault и defaultdict из Python
 let mut word_count: HashMap<&str, i32> = HashMap::new();
 for word in words {
     *word_count.entry(word).or_insert(0) += 1;
 }
 ```
 
-### Quick Reference
+### Краткая справка
 
-| Python | Rust | Notes |
+| Python | Rust | Примечание |
 |--------|------|-------|
-| `d[key] = val` | `d.insert(key, val)` | Returns `Option<V>` (old value) |
-| `d[key]` | `d[&key]` | Panics if missing |
-| `d.get(key)` | `d.get(&key)` | Returns `Option<&V>` |
+| `d[key] = val` | `d.insert(key, val)` | Возвращает `Option<V>` со старым значением |
+| `d[key]` | `d[&key]` | Паника при отсутствии |
+| `d.get(key)` | `d.get(&key)` | Возвращает `Option<&V>` |
 | `d.get(key, default)` | `d.get(&key).unwrap_or(&default)` | |
 | `key in d` | `d.contains_key(&key)` | |
-| `del d[key]` | `d.remove(&key)` | Returns `Option<V>` |
-| `d.keys()` | `d.keys()` | Iterator |
-| `d.values()` | `d.values()` | Iterator |
-| `d.items()` | `d.iter()` | Iterator of `(&K, &V)` |
+| `del d[key]` | `d.remove(&key)` | Возвращает `Option<V>` |
+| `d.keys()` | `d.keys()` | Итератор |
+| `d.values()` | `d.values()` | Итератор |
+| `d.items()` | `d.iter()` | Итератор по `(&K, &V)` |
 | `len(d)` | `d.len()` | |
 | `d.update(other)` | `d.extend(other)` | |
-| `defaultdict(int)` | `.entry().or_insert(0)` | Entry API |
-| `d.setdefault(k, v)` | `d.entry(k).or_insert(v)` | Entry API |
+| `defaultdict(int)` | `.entry().or_insert(0)` | API entry |
+| `d.setdefault(k, v)` | `d.entry(k).or_insert(v)` | API entry |
 
 ***
 
-### Other Collections
+### Другие коллекции
 
-| Python | Rust | Notes |
+| Python | Rust | Примечание |
 |--------|------|-------|
 | `set()` | `HashSet<T>` | `use std::collections::HashSet;` |
 | `collections.deque` | `VecDeque<T>` | `use std::collections::VecDeque;` |
-| `heapq` | `BinaryHeap<T>` | Max-heap by default |
-| `collections.OrderedDict` | `IndexMap` (crate) | HashMap doesn't preserve order |
-| `sortedcontainers.SortedList` | `BTreeSet<T>` / `BTreeMap<K,V>` | Tree-based, sorted |
+| `heapq` | `BinaryHeap<T>` | По умолчанию максимальная куча |
+| `collections.OrderedDict` | `IndexMap` из крейта | HashMap не сохраняет порядок |
+| `sortedcontainers.SortedList` | `BTreeSet<T>` и `BTreeMap<K,V>` | На деревьях, отсортированы |
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Word Frequency Counter</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: частота слов</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Write a function that takes a `&str` sentence and returns a `HashMap<String, usize>` of word frequencies (case-insensitive). In Python this is `Counter(s.lower().split())`. Translate it to Rust.
+**Задача:** напишите функцию, которая принимает предложение `&str` и возвращает `HashMap<String, usize>` с частотами слов без учёта регистра. В Python это `Counter(s.lower().split())`. Переведите на Rust.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::collections::HashMap;
@@ -483,11 +483,9 @@ fn main() {
 }
 ```
 
-**Key takeaway**: `HashMap::entry().or_insert()` is Rust's equivalent of Python's `defaultdict` or `Counter`. The `*` dereference is needed because `or_insert` returns `&mut usize`.
+**Главное**: `HashMap::entry().or_insert()` заменяет `defaultdict` и `Counter` из Python. Разыменование `*` нужно потому, что `or_insert` возвращает `&mut usize`.
 
 </details>
 </details>
 
 ***
-
-

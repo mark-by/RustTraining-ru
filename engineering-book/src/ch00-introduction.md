@@ -1,126 +1,125 @@
-# Rust Engineering Practices — Beyond `cargo build`
+# Инженерные практики Rust — шире, чем `cargo build`
 
-## Speaker Intro
+## Об авторе
 
-- Principal Firmware Architect in Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) team
-- Industry veteran with expertise in security, systems programming (firmware, operating systems, hypervisors), CPU and platform architecture, and C++ systems
-- Started programming in Rust in 2017 (@AWS EC2), and have been in love with the language ever since
+- Ведущий архитектор встроенного программного обеспечения в команде Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering)
+- Опытный специалист в области безопасности, системного программирования (встроенное программное обеспечение, операционные системы, гипервизоры), архитектуры процессоров и платформ, систем на C++
+- Программирует на Rust с 2017 года (AWS EC2) и с тех пор любит этот язык
 
 ---
 
-> A practical guide to the Rust toolchain features that most teams discover too late:
-> build scripts, cross-compilation, benchmarking, code coverage, and safety verification
-> with Miri and Valgrind. Each chapter uses concrete examples drawn from
-> a real hardware-diagnostics codebase —
-> a large multi-crate workspace — so every technique maps directly to production code.
+> Практическое руководство по возможностям набора инструментов Rust. Большинство команд узнаёт о них слишком поздно: сценарии сборки, кросс-компиляция, измерение быстродействия, покрытие кода, проверка безопасности через Miri и Valgrind. В каждой главе примеры взяты из настоящего кода диагностики оборудования — большого рабочего пространства из многих крейтов. Поэтому каждый приём напрямую переносится в рабочий код.
 
-## How to Use This Book
+## Как читать книгу
 
-This book is designed for **self-paced study or team workshops**. Each chapter is largely independent — read them in order or jump to the topic you need.
+Книга рассчитана на **самостоятельное изучение или занятия в команде**. Главы почти независимы. Читайте по порядку или переходите к нужной теме.
 
-### Difficulty Legend
+### Обозначения сложности
 
-| Symbol | Level | Meaning |
+| Символ | Уровень | Значение |
 |:------:|-------|---------|
-| 🟢 | Starter | Straightforward tools with clear patterns — useful on day one |
-| 🟡 | Intermediate | Requires understanding of toolchain internals or platform concepts |
-| 🔴 | Advanced | Deep toolchain knowledge, nightly features, or multi-tool orchestration |
+| 🟢 | Начальный | Простые инструменты с понятными приёмами. Полезны с первого дня |
+| 🟡 | Средний | Нужно понимание внутреннего устройства набора инструментов или платформы |
+| 🔴 | Продвинутый | Глубокое знание инструментов, возможности nightly или совместная работа нескольких инструментов |
 
-### Pacing Guide
+### План обучения
 
-| Part | Chapters | Est. Time | Key Outcome |
+| Часть | Главы | Время | Результат |
 |------|----------|:---------:|-------------|
-| **I — Build & Ship** | ch01–02 | 3–4 h | Build metadata, cross-compilation, static binaries |
-| **II — Measure & Verify** | ch03–05 | 4–5 h | Statistical benchmarking, coverage gates, Miri/sanitizers |
-| **III — Harden & Optimize** | ch06–10 | 6–8 h | Supply chain security, release profiles, compile-time tools, `no_std`, Windows |
-| **IV — Integrate** | ch11–13 | 3–4 h | Production CI/CD pipeline, tricks, capstone exercise |
-| | | **16–21 h** | **Full production engineering pipeline** |
+| **I — сборка и поставка** | ch01–02 | 3–4 ч | Метаданные сборки, кросс-компиляция, статические двоичные файлы |
+| **II — измерение и проверка** | ch03–05 | 4–5 ч | Статистическое измерение быстродействия, пороги покрытия, Miri и санитайзеры |
+| **III — защита и оптимизация** | ch06–10 | 6–8 ч | Безопасность цепочки поставок, профили выпуска, инструменты времени компиляции, `no_std`, Windows |
+| **IV — интеграция** | ch11–13 | 3–4 ч | Рабочий конвейер CI/CD, приёмы, итоговое упражнение |
+| | | **16–21 ч** | **Полный конвейер инженерных практик** |
 
-### Working Through Exercises
+### Работа с упражнениями
 
-Each chapter contains **🏋️ exercises** with difficulty indicators. Solutions are provided in expandable `<details>` blocks — try the exercise first, then check your work.
+В каждой главе есть **упражнения 🏋️** с отметкой сложности. Решения даны в раскрывающихся блоках `<details>`. Сначала попробуйте сами, затем проверьте решение.
 
-- 🟢 exercises can often be done in 10–15 minutes
-- 🟡 exercises require 20–40 minutes and may involve running tools locally
-- 🔴 exercises require significant setup and experimentation (1+ hour)
+- Упражнения 🟢 обычно занимают 10–15 минут
+- Упражнения 🟡 требуют 20–40 минут и могут включать запуск инструментов
+- Упражнения 🔴 требуют серьёзной подготовки и экспериментов, от 1 часа
 
-## Prerequisites
+## Требования
 
-| Concept | Where to learn it |
+| Понятие | Где изучить |
 |---------|-------------------|
-| Cargo workspace layout | [Rust Book ch14.3](https://doc.rust-lang.org/book/ch14-03-cargo-workspaces.html) |
-| Feature flags | [Cargo Reference — Features](https://doc.rust-lang.org/cargo/reference/features.html) |
-| `#[cfg(test)]` and basic testing | Rust Patterns ch12 |
-| `unsafe` blocks and FFI basics | Rust Patterns ch10 |
+| Устройство рабочего пространства Cargo | [Rust Book, глава 14.3](https://doc.rust-lang.org/book/ch14-03-cargo-workspaces.html) |
+| Флаги возможностей | [Cargo Reference — Features](https://doc.rust-lang.org/cargo/reference/features.html) |
+| `#[cfg(test)]` и основы тестирования | Rust Patterns, глава 12 |
+| Блоки `unsafe` и основы FFI | Rust Patterns, глава 10 |
 
-## Chapter Dependency Map
+## Карта зависимостей глав
 
 ```text
                  ┌──────────┐
                  │ ch00     │
-                 │  Intro   │
+                 │ Введение │
                  └────┬─────┘
         ┌─────┬───┬──┴──┬──────┬──────┐
         ▼     ▼   ▼     ▼      ▼      ▼
       ch01  ch03 ch04  ch05   ch06   ch09
-      Build Bench Cov  Miri   Deps   no_std
+     Сборка Бенч Покр  Miri  Завис. no_std
         │     │    │    │      │      │
         │     └────┴────┘      │      ▼
         │          │           │    ch10
         ▼          ▼           ▼   Windows
        ch02      ch07        ch07    │
-       Cross    RelProf     RelProf  │
+      Кросс   Профили     Профили    │
         │          │           │     │
         │          ▼           │     │
         │        ch08          │     │
-        │      CompTime        │     │
+        │   Время сборки       │     │
         └──────────┴───────────┴─────┘
                    │
                    ▼
                  ch11
-               CI/CD Pipeline
+             Конвейер CI/CD
                    │
                    ▼
                 ch12 ─── ch13
-              Tricks    Quick Ref
+              Приёмы   Справка
 ```
 
-**Read in any order**: ch01, ch03, ch04, ch05, ch06, ch09 are independent.
-**Read after prerequisites**: ch02 (needs ch01), ch07–ch08 (benefit from ch03–ch06), ch10 (benefits from ch09).
-**Read last**: ch11 (ties everything together), ch12 (tricks), ch13 (reference).
+**Читайте в любом порядке:** главы ch01, ch03, ch04, ch05, ch06 и ch09 независимы.
 
-## Annotated Table of Contents
+**Читайте после подготовки:** ch02 требует ch01; ch07 и ch08 опираются на ch03–ch06; ch10 опирается на ch09.
 
-### Part I — Build & Ship
+**Читайте последними:** ch11 связывает всё, ch12 даёт приёмы, ch13 — справка.
 
-| # | Chapter | Difficulty | Description |
+## Содержание с пояснениями
+
+### Часть I — сборка и поставка
+
+| # | Глава | Сложность | Описание |
 |---|---------|:----------:|-------------|
-| 1 | [Build Scripts — `build.rs` in Depth](ch01-build-scripts-buildrs-in-depth.md) | 🟢 | Compile-time constants, compiling C code, protobuf generation, system library linking, anti-patterns |
-| 2 | [Cross-Compilation — One Source, Many Targets](ch02-cross-compilation-one-source-many-target.md) | 🟡 | Target triples, musl static binaries, ARM cross-compile, `cross` tool, `cargo-zigbuild`, GitHub Actions |
+| 1 | [Сценарии сборки — `build.rs` подробно](ch01-build-scripts-buildrs-in-depth.md) | 🟢 | Константы времени компиляции, сборка кода C, генерация protobuf, линковка системных библиотек, антипаттерны |
+| 2 | [Кросс-компиляция — один исходный код, много целей](ch02-cross-compilation-one-source-many-target.md) | 🟡 | Тройки целей, статические двоичные файлы musl, кросс-компиляция для ARM, инструмент `cross`, `cargo-zigbuild`, GitHub Actions |
 
-### Part II — Measure & Verify
+### Часть II — измерение и проверка
 
-| # | Chapter | Difficulty | Description |
+| # | Глава | Сложность | Описание |
 |---|---------|:----------:|-------------|
-| 3 | [Benchmarking — Measuring What Matters](ch03-benchmarking-measuring-what-matters.md) | 🟡 | Criterion.rs, Divan, `perf` flamegraphs, PGO, continuous benchmarking in CI |
-| 4 | [Code Coverage — Seeing What Tests Miss](ch04-code-coverage-seeing-what-tests-miss.md) | 🟢 | `cargo-llvm-cov`, `cargo-tarpaulin`, `grcov`, Codecov/Coveralls CI integration |
-| 5 | [Miri, Valgrind, and Sanitizers](ch05-miri-valgrind-and-sanitizers-verifying-u.md) | 🔴 | MIR interpreter, Valgrind memcheck/Helgrind, ASan/MSan/TSan, cargo-fuzz, loom |
+| 3 | [Измерение быстродействия — измеряем то, что важно](ch03-benchmarking-measuring-what-matters.md) | 🟡 | Criterion.rs, Divan, пламенные графы `perf`, PGO, непрерывное измерение быстродействия в CI |
+| 4 | [Покрытие кода — что пропускают тесты](ch04-code-coverage-seeing-what-tests-miss.md) | 🟢 | `cargo-llvm-cov`, `cargo-tarpaulin`, `grcov`, интеграция с Codecov и Coveralls в CI |
+| 5 | [Miri, Valgrind и санитайзеры](ch05-miri-valgrind-and-sanitizers-verifying-u.md) | 🔴 | Интерпретатор MIR, Valgrind memcheck и Helgrind, ASan/MSan/TSan, cargo-fuzz, loom |
 
-### Part III — Harden & Optimize
+### Часть III — защита и оптимизация
 
-| # | Chapter | Difficulty | Description |
+| # | Глава | Сложность | Описание |
 |---|---------|:----------:|-------------|
-| 6 | [Dependency Management and Supply Chain Security](ch06-dependency-management-and-supply-chain-s.md) | 🟢 | `cargo-audit`, `cargo-deny`, `cargo-vet`, `cargo-outdated`, `cargo-semver-checks` |
-| 7 | [Release Profiles and Binary Size](ch07-release-profiles-and-binary-size.md) | 🟡 | Release profile anatomy, LTO trade-offs, `cargo-bloat`, `cargo-udeps` |
-| 8 | [Compile-Time and Developer Tools](ch08-compile-time-and-developer-tools.md) | 🟡 | `sccache`, `mold`, `cargo-nextest`, `cargo-expand`, `cargo-geiger`, workspace lints, MSRV |
-| 9 | [`no_std` and Feature Verification](ch09-no-std-and-feature-verification.md) | 🔴 | `cargo-hack`, `core`/`alloc`/`std` layers, custom panic handlers, testing `no_std` code |
-| 10 | [Windows and Conditional Compilation](ch10-windows-and-conditional-compilation.md) | 🟡 | `#[cfg]` patterns, `windows-sys`/`windows` crates, `cargo-xwin`, platform abstraction |
+| 6 | [Управление зависимостями и безопасность цепочки поставок](ch06-dependency-management-and-supply-chain-s.md) | 🟢 | `cargo-audit`, `cargo-deny`, `cargo-vet`, `cargo-outdated`, `cargo-semver-checks` |
+| 7 | [Профили выпуска и размер двоичного файла](ch07-release-profiles-and-binary-size.md) | 🟡 | Устройство профиля выпуска, компромиссы LTO, `cargo-bloat`, `cargo-udeps` |
+| 8 | [Время компиляции и инструменты разработчика](ch08-compile-time-and-developer-tools.md) | 🟡 | `sccache`, `mold`, `cargo-nextest`, `cargo-expand`, `cargo-geiger`, проверки рабочего пространства, MSRV |
+| 9 | [`no_std` и проверка возможностей](ch09-no-std-and-feature-verification.md) | 🔴 | `cargo-hack`, слои `core`, `alloc` и `std`, свои обработчики паники, тестирование кода `no_std` |
+| 10 | [Windows и условная компиляция](ch10-windows-and-conditional-compilation.md) | 🟡 | Приёмы `#[cfg]`, крейты `windows-sys` и `windows`, `cargo-xwin`, абстракция платформы |
 
-### Part IV — Integrate
+### Часть IV — интеграция
 
-| # | Chapter | Difficulty | Description |
+| # | Глава | Сложность | Описание |
 |---|---------|:----------:|-------------|
-| 11 | [Putting It All Together — A Production CI/CD Pipeline](ch11-putting-it-all-together-a-production-cic.md) | 🟡 | GitHub Actions workflow, `cargo-make`, pre-commit hooks, `cargo-dist`, capstone |
-| 12 | [Tricks from the Trenches](ch12-tricks-from-the-trenches.md) | 🟡 | 10 battle-tested patterns: `deny(warnings)` trap, cache tuning, dep dedup, RUSTFLAGS, more |
-| 13 | [Quick Reference Card](ch13-quick-reference-card.md) | — | Commands at a glance, 60+ decision table entries, further reading links |
+| 11 | [Собираем всё вместе — рабочий конвейер CI/CD](ch11-putting-it-all-together-a-production-cic.md) | 🟡 | Рабочий процесс GitHub Actions, `cargo-make`, хуки перед фиксацией, `cargo-dist`, итоговое упражнение |
+| 12 | [Приёмы из практики](ch12-tricks-from-the-trenches.md) | 🟡 | 10 проверенных приёмов: ловушка `deny(warnings)`, настройка кэша, дедупликация зависимостей, RUSTFLAGS и другие |
+| 13 | [Справочная карточка](ch13-quick-reference-card.md) | — | Команды под рукой, таблица более чем из 60 решений, ссылки для дальнейшего чтения |
 
+***

@@ -1,51 +1,50 @@
-# Fourteen Tricks from the Trenches 🟡
+# Четырнадцать приёмов из практики 🟡
 
-> **What you'll learn:** Fourteen smaller correct-by-construction techniques — from sentinel elimination and sealed traits to session types, `Pin`, RAII, and `#[must_use]` — each eliminating a specific bug class for near-zero effort.
+> **Что вы изучите:** четырнадцать приёмов correct-by-construction поменьше: от устранения сигнальных значений и закрытых трейтов до типизации сессий, `Pin`, RAII и `#[must_use]`. Каждый устраняет свой класс ошибок почти без усилий.
 >
-> **Cross-references:** [ch02](ch02-typed-command-interfaces-request-determi.md) (sealed traits extend ch02), [ch05](ch05-protocol-state-machines-type-state-for-r.md) (typestate builder extends ch05), [ch07](ch07-validated-boundaries-parse-dont-validate.md) (FromStr extends ch07)
+> **Связанные главы:** [глава 2](ch02-typed-command-interfaces-request-determi.md) о закрытых трейтах как развитии главы 2, [глава 5](ch05-protocol-state-machines-type-state-for-r.md) о сборщике с типовым состоянием как развитии главы 5, [глава 7](ch07-validated-boundaries-parse-dont-validate.md) о `FromStr` как развитии главы 7
 
-## Fourteen Tricks from the Trenches
+## Четырнадцать приёмов из практики
 
-The eight core patterns (ch02–ch09) cover the major correct-by-construction
-techniques. This chapter collects fourteen **smaller but high-value tricks** that
-show up repeatedly in production Rust code — each one eliminates a specific
-class of bug for zero or near-zero effort.
+Восемь основных приёмов глав 2–9 покрывают крупные техники correct-by-construction.
+Эта глава собирает четырнадцать **меньших, но ценных приёмов**, которые постоянно
+встречаются в рабочем коде на Rust. Каждый устраняет свой класс ошибок без затрат
+или почти без затрат.
 
-### Trick 1 — Sentinel → `Option` at the Boundary
+### Приём 1. Сигнальное значение становится `Option` на границе
 
-Hardware protocols are full of sentinel values: IPMI uses `0xFF` for
-"sensor not present," PCI uses `0xFFFF` for "no device," and SMBIOS uses
-`0x00` for "unknown." If you carry these sentinels through your code as
-plain integers, every consumer must remember to check for the magic value.
-If even one comparison forgets, you get a phantom 255 °C reading or a
-spurious vendor-ID match.
+Протоколы оборудования полны сигнальных значений: IPMI применяет `0xFF` для
+«датчик отсутствует», PCI применяет `0xFFFF` для «устройства нет», SMBIOS применяет
+`0x00` для «неизвестно». Если тащить эти значения через код как обычные целые, каждый
+потребитель обязан помнить о магическом числе. Достаточно забыть одно сравнение,
+и вы получите призрачные 255 °C или ложное совпадение идентификатора изготовителя.
 
-**The rule:** Convert sentinels to `Option` at the very first parse boundary,
-and convert *back* to the sentinel only at the serialization boundary.
+**Правило:** переводите сигнальные значения в `Option` на первой же границе разбора,
+а обратно в сигнальное значение — только на границе сериализации.
 
-#### The anti-pattern (from `pcie_tree/src/lspci.rs`)
+#### Антиприём, из `pcie_tree/src/lspci.rs`
 
 ```rust,ignore
-// Sentinel carried internally — every comparison must remember
+// Сигнальное значение живёт внутри: каждое сравнение обязано помнить о нём
 let mut current_vendor_id: u16 = 0xFFFF;
 let mut current_device_id: u16 = 0xFFFF;
 
-// ... later, parsing fails silently ...
+// ... позже разбор молча не проходит ...
 current_vendor_id = u16::from_str_radix(hex, 16)
-    .unwrap_or(0xFFFF);  // sentinel hides the error
+    .unwrap_or(0xFFFF);  // сигнальное значение скрывает ошибку
 ```
 
-Every function that receives `current_vendor_id` must know that `0xFFFF` is
-special. If someone writes `if vendor_id == target_id` without checking
-for `0xFFFF` first, a missing device silently matches when the target also
-happens to be parsed from bad input as `0xFFFF`.
+Каждая функция, принимающая `current_vendor_id`, обязана знать, что `0xFFFF` особенное.
+Если кто-то напишет `if vendor_id == target_id` без проверки на `0xFFFF`, отсутствующее
+устройство молча совпадёт. Так будет, когда целевое значение тоже окажется `0xFFFF`
+из-за плохого ввода.
 
-#### The correct pattern (from `nic_sel/src/events.rs`)
+#### Правильный приём, из `nic_sel/src/events.rs`
 
 ```rust,ignore
 pub struct ThermalEvent {
     pub record_id: u16,
-    pub temperature: Option<u8>,  // None if sensor reports 0xFF
+    pub temperature: Option<u8>,  // None, когда датчик вернул 0xFF
 }
 
 impl ThermalEvent {
@@ -62,23 +61,23 @@ impl ThermalEvent {
 }
 ```
 
-Now every consumer *must* handle the `None` case — the compiler forces it:
+Теперь каждый потребитель **обязан** обработать `None`, и компилятор это требует:
 
 ```rust,ignore
-// Safe — compiler ensures we handle missing temps
+// Безопасно: компилятор следит, чтобы отсутствующая температура была обработана
 fn is_overtemp(temp: Option<u8>, threshold: u8) -> bool {
     temp.map_or(false, |t| t > threshold)
 }
 
-// Forgetting to handle None is a compile error:
+// Забыть про None нельзя, это ошибка компиляции:
 // fn bad_check(temp: Option<u8>, threshold: u8) -> bool {
-//     temp > threshold  // ERROR: can't compare Option<u8> with u8
+//     temp > threshold  // ОШИБКА: Option<u8> с u8 не сравнить
 // }
 ```
 
-#### Real-world impact
+#### Что это даёт на практике
 
-`inventory/src/events.rs` uses the same pattern for GPU thermal alerts:
+В `inventory/src/events.rs` тот же приём применён к тепловым тревогам GPU:
 ```rust,ignore
 temperature: if data[1] != 0xFF {
     Some(data[1] as i8)
@@ -87,38 +86,36 @@ temperature: if data[1] != 0xFF {
 },
 ```
 
-The refactoring for `pcie_tree/src/lspci.rs` is straightforward: change
-`current_vendor_id: u16` to `current_vendor_id: Option<u16>`, replace
-`0xFFFF` with `None`, and let the compiler find every site that needs
-updating.
+Переделка `pcie_tree/src/lspci.rs` проста: смените `current_vendor_id: u16` на
+`current_vendor_id: Option<u16>`, замените `0xFFFF` на `None` и дайте компилятору
+найти все места, которые нужно обновить.
 
-| Before | After |
+| Было | Стало |
 |--------|-------|
 | `let mut vendor_id: u16 = 0xFFFF` | `let mut vendor_id: Option<u16> = None` |
-| `.unwrap_or(0xFFFF)` | `.ok()` (already returns `Option`) |
+| `.unwrap_or(0xFFFF)` | `.ok()` (уже возвращает `Option`) |
 | `if vendor_id != 0xFFFF { ... }` | `if let Some(vid) = vendor_id { ... }` |
-| Serialization: `vendor_id` | `vendor_id.unwrap_or(0xFFFF)` |
+| Сериализация: `vendor_id` | `vendor_id.unwrap_or(0xFFFF)` |
 
 ***
 
-### Trick 2 — Sealed Traits
+### Приём 2. Закрытые трейты
 
-Chapter 2 introduced `IpmiCmd` with an associated type that binds each command
-to its response. But there's a loophole: if *any* code can implement `IpmiCmd`,
-someone could write a `MaliciousCmd` whose `parse_response` returns the wrong
-type or panics. The type safety of the entire system rests on every
-implementation being correct.
+Глава 2 ввела `IpmiCmd` с ассоциированным типом, связывающим команду с ответом.
+Но есть лазейка: реализовать `IpmiCmd` может **любой** код. Кто-то напишет
+`MaliciousCmd`, у которого `parse_response` возвращает не тот тип или паникует.
+Типовая безопасность всей системы опирается на корректность каждой реализации.
 
-A **sealed trait** closes this loophole. The idea is simple: make the trait
-require a *private* supertrait that only your crate can implement.
+**Закрытый трейт** закрывает эту лазейку. Идея проста: потребуйте у трейта
+*закрытый* надтрейт, который может реализовать только ваш крейт.
 
 ```rust,ignore
-// — Private module: not exported from the crate —
+// — Закрытый модуль: наружу из крейта не экспортируется —
 mod private {
     pub trait Sealed {}
 }
 
-// — Public trait: requires Sealed, which outsiders can't implement —
+// — Открытый трейт: требует Sealed, а его снаружи реализовать нельзя —
 pub trait IpmiCmd: private::Sealed {
     type Response;
     fn net_fn(&self) -> u8;
@@ -128,7 +125,7 @@ pub trait IpmiCmd: private::Sealed {
 }
 ```
 
-Inside your crate, you implement `Sealed` for each approved command type:
+Внутри крейта реализуйте `Sealed` для каждого одобренного вида команд:
 
 ```rust,ignore
 pub struct ReadTemp { pub sensor_id: u8 }
@@ -146,34 +143,34 @@ impl IpmiCmd for ReadTemp {
 }
 ```
 
-External code sees `IpmiCmd` and can call `execute()`, but cannot implement it:
+Внешний код видит `IpmiCmd` и может вызывать `execute()`, но реализовать его не может:
 
 ```rust,ignore
-// In another crate:
+// В другом крейте:
 struct EvilCmd;
-// impl private::Sealed for EvilCmd {}  // ERROR: module `private` is private
-// impl IpmiCmd for EvilCmd { ... }     // ERROR: `Sealed` is not satisfied
+// impl private::Sealed for EvilCmd {}  // ОШИБКА: модуль `private` закрыт
+// impl IpmiCmd for EvilCmd { ... }     // ОШИБКА: `Sealed` не реализован
 ```
 
-#### When to seal
+#### Когда закрывать
 
-| Seal when… | Don't seal when… |
+| Закрывайте, когда... | Не закрывайте, когда... |
 |-----------|-----------------|
-| Safety depends on correct implementation (IpmiCmd, DiagModule) | Users should extend the system (custom report formatters) |
-| Associated types must satisfy invariants | The trait is a simple capability marker (HasIpmi) |
-| You own the canonical set of implementations | Third-party plugins are a design goal |
+| Безопасность зависит от правильной реализации (`IpmiCmd`, `DiagModule`) | Пользователи должны расширять систему, например свои форматтеры отчётов |
+| Ассоциированные типы обязаны соблюдать инварианты | Трейт только маркер возможности (`HasIpmi`) |
+| Полный набор реализаций принадлежит вам | Сторонние расширения входят в замысел |
 
-#### Real-world candidates
+#### Кандидаты в рабочем коде
 
-- `IpmiCmd` — incorrect parse could corrupt typed responses
-- `DiagModule` — framework assumes `run()` returns valid DER records
-- `SelEventFilter` — broken filter could swallow critical SEL events
+- `IpmiCmd`: неверный разбор испортит типизированные ответы
+- `DiagModule`: среда предполагает, что `run()` возвращает годные записи DER
+- `SelEventFilter`: сломанный фильтр может проглотить критические события SEL
 
 ***
 
-### Trick 3 — `#[non_exhaustive]` for Evolving Enums
+### Приём 3. `#[non_exhaustive]` для развивающихся перечислений
 
-`SkuVariant` in `inventory/src/types.rs` today has five variants:
+У `SkuVariant` в `inventory/src/types.rs` сегодня пять вариантов:
 
 ```rust,ignore
 pub enum SkuVariant {
@@ -181,23 +178,22 @@ pub enum SkuVariant {
 }
 ```
 
-When the next generation ships and you add `S4001`, any external code that
-matches on `SkuVariant` and doesn't have a wildcard arm will **silently fail
-to compile** — which is the whole point. But what about internal code? Without
-`#[non_exhaustive]`, your `match` in the *same crate* compiles without a
-wildcard, and adding the new variant breaks your own build.
+Когда выйдет следующее поколение и вы добавите `S4001`, внешний код, который
+сопоставляет `SkuVariant` без ветви по умолчанию, **молча перестанет компилироваться**.
+В этом весь смысл. А что с внутренним кодом? Без `#[non_exhaustive]` ваш `match`
+в том же крейте компилируется без ветви по умолчанию, и новый вариант ломает вашу
+собственную сборку.
 
-Marking the enum `#[non_exhaustive]` forces **external crates** that match on
-it to include a wildcard arm. Within the defining crate, `#[non_exhaustive]`
-has no effect — you can still write exhaustive matches.
+Пометка `#[non_exhaustive]` обязывает **внешние крейты** добавлять ветвь по умолчанию.
+Внутри определяющего крейта пометка не действует: полные `match` писать можно.
 
-**Why this is useful:** When you publish `SkuVariant` from a library crate
-(or a shared sub-crate in a workspace), downstream code is forced to handle
-unknown future variants. When you add `S4001` next generation, downstream
-code already compiles — they have a wildcard arm.
+**Зачем это нужно:** когда вы публикуете `SkuVariant` из библиотечного крейта или
+общего подкрейта рабочего пространства, нижележащий код обязан обрабатывать будущие
+неизвестные варианты. Когда вы добавите `S4001` в следующем поколении, нижележащий
+код уже компилируется: у него есть ветвь по умолчанию.
 
 ```rust,ignore
-// In gpu_sel crate (the defining crate):
+// В крейте gpu_sel, определяющем тип:
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SkuVariant {
@@ -206,11 +202,11 @@ pub enum SkuVariant {
     S2002,
     S2003,
     S3001,
-    // When the next SKU ships, add it here.
-    // External consumers already have a wildcard — zero breakage for them.
+    // Новый SKU добавляется здесь.
+    // У внешних потребителей уже есть ветвь по умолчанию: их код не сломается.
 }
 
-// Within gpu_sel itself — exhaustive match is allowed (no wildcard needed):
+// Внутри самого gpu_sel полное сопоставление разрешено, ветвь по умолчанию не нужна:
 fn diag_path_internal(sku: SkuVariant) -> &'static str {
     match sku {
         SkuVariant::S1001 => "legacy_gen1",
@@ -218,15 +214,15 @@ fn diag_path_internal(sku: SkuVariant) -> &'static str {
         SkuVariant::S2002 => "gen2_alt_diag",
         SkuVariant::S2003 => "gen2_alt_hf_diag",
         SkuVariant::S3001 => "gen3_accel_diag",
-        // No wildcard needed inside the defining crate.
-        // Adding S4001 here will cause a compile error at this match,
-        // which is exactly what you want — it forces you to update it.
+        // В определяющем крейте ветвь по умолчанию не нужна.
+        // Добавление S4001 даст ошибку компиляции в этом match,
+        // и это именно то, что нужно: match придётся обновить.
     }
 }
 ```
 
 ```rust,ignore
-// In the binary crate (a downstream crate that depends on inventory):
+// В исполняемом крейте, который зависит от inventory:
 fn diag_path_external(sku: inventory::SkuVariant) -> &'static str {
     match sku {
         inventory::SkuVariant::S1001 => "legacy_gen1",
@@ -234,39 +230,40 @@ fn diag_path_external(sku: inventory::SkuVariant) -> &'static str {
         inventory::SkuVariant::S2002 => "gen2_alt_diag",
         inventory::SkuVariant::S2003 => "gen2_alt_hf_diag",
         inventory::SkuVariant::S3001 => "gen3_accel_diag",
-        _ => "generic_diag",  // REQUIRED by #[non_exhaustive] for external crates
+        _ => "generic_diag",  // ТРЕБУЕТСЯ из-за #[non_exhaustive] во внешнем крейте
     }
 }
 ```
 
-> **Workspace tip:** If all your code is in a single crate, `#[non_exhaustive]`
-> won't help — it only affects cross-crate boundaries. For the project's
-> large workspace, place evolving enums in a shared crate (`core_lib` or
-> `inventory`) so the attribute protects consumers in other workspace crates.
+> **Замечание о рабочем пространстве:** если весь ваш код в одном крейте,
+> `#[non_exhaustive]` не поможет: пометка действует только на границе между крейтами.
+> В большом рабочем пространстве проекта держите развивающиеся перечисления в общем
+> крейте, `core_lib` или `inventory`, чтобы пометка защищала потребителей в других
+> крейтах рабочего пространства.
 
-#### Candidates
+#### Кандидаты
 
-| Enum | Module | Why |
+| Перечисление | Модуль | Почему |
 |------|--------|-----|
-| `SkuVariant` | `inventory`, `net_inventory` | New SKUs every generation |
-| `SensorType` | `protocol_lib` | IPMI spec reserves 0xC0–0xFF for OEM |
-| `CompletionCode` | `protocol_lib` | Custom BMC vendors add codes |
-| `Component` | `event_handler` | New hardware categories (NewSoC was recently added) |
+| `SkuVariant` | `inventory`, `net_inventory` | Новые SKU каждое поколение |
+| `SensorType` | `protocol_lib` | Спецификация IPMI резервирует 0xC0–0xFF под OEM |
+| `CompletionCode` | `protocol_lib` | Производители BMC добавляют свои коды |
+| `Component` | `event_handler` | Новые категории оборудования, недавно добавлен NewSoC |
 
 ***
 
-### Trick 4 — Typestate Builder
+### Приём 4. Сборщик с типовым состоянием
 
-Chapter 5 showed type-state for *protocols* (session lifecycles, link training).
-The same idea applies to *builders* — structs whose `build()` / `finish()`
-can only be called when all required fields have been set.
+Глава 5 показала типовое состояние для **протоколов**: жизненные циклы сессий,
+обучение линии. Та же идея работает для **сборщиков**: структур, у которых `build()`
+или `finish()` вызывается только после задания всех обязательных полей.
 
-#### The problem with fluent builders
+#### Проблема текучих сборщиков
 
-`DerBuilder` in `diag_framework/src/der.rs` today looks like this (simplified):
+`DerBuilder` в `diag_framework/src/der.rs` сегодня выглядит так, упрощённо:
 
 ```rust,ignore
-// Current fluent builder — finish() always available
+// Текущий текучий сборщик: finish() доступен всегда
 pub struct DerBuilder {
     der: Der,
 }
@@ -275,18 +272,18 @@ impl DerBuilder {
     pub fn new(marker: &str, fault_code: u32) -> Self { ... }
     pub fn mnemonic(mut self, m: &str) -> Self { ... }
     pub fn fault_class(mut self, fc: &str) -> Self { ... }
-    pub fn finish(self) -> Der { self.der }  // ← always callable!
+    pub fn finish(self) -> Der { self.der }  // ← вызывается всегда!
 }
 ```
 
-This compiles without error, but produces an incomplete DER record:
+Это компилируется, но даёт неполную запись DER:
 
 ```rust,ignore
 let bad = DerBuilder::new("CSI_ERR", 62691)
-    .finish();  // oops — no mnemonic, no fault_class
+    .finish();  // ошибка: нет ни mnemonic, ни fault_class
 ```
 
-#### Typestate builder: `finish()` requires both fields
+#### Сборщик с типовым состоянием: `finish()` требует оба поля
 
 ```rust,ignore
 pub struct Missing;
@@ -300,7 +297,7 @@ pub struct DerBuilder<Mnemonic, FaultClass> {
     description: Option<String>,
 }
 
-// Constructor: starts with both required fields Missing
+// Конструктор: оба обязательных поля начинают в Missing
 impl DerBuilder<Missing, Missing> {
     pub fn new(marker: &str, fault_code: u32) -> Self {
         DerBuilder {
@@ -313,7 +310,7 @@ impl DerBuilder<Missing, Missing> {
     }
 }
 
-// Set mnemonic (works regardless of fault_class's state)
+// Задаём mnemonic: работает независимо от состояния fault_class
 impl<FC> DerBuilder<Missing, FC> {
     pub fn mnemonic(self, m: &str) -> DerBuilder<Set<String>, FC> {
         DerBuilder {
@@ -325,7 +322,7 @@ impl<FC> DerBuilder<Missing, FC> {
     }
 }
 
-// Set fault_class (works regardless of mnemonic's state)
+// Задаём fault_class: работает независимо от состояния mnemonic
 impl<MN> DerBuilder<MN, Missing> {
     pub fn fault_class(self, fc: &str) -> DerBuilder<MN, Set<String>> {
         DerBuilder {
@@ -337,7 +334,7 @@ impl<MN> DerBuilder<MN, Missing> {
     }
 }
 
-// Optional fields — available in ANY state
+// Необязательные поля доступны в ЛЮБОМ состоянии
 impl<MN, FC> DerBuilder<MN, FC> {
     pub fn description(mut self, desc: &str) -> Self {
         self.description = Some(desc.to_string());
@@ -345,7 +342,7 @@ impl<MN, FC> DerBuilder<MN, FC> {
     }
 }
 
-/// The fully-built DER record.
+/// Полностью собранная запись DER.
 pub struct Der {
     pub marker: String,
     pub fault_code: u32,
@@ -354,7 +351,7 @@ pub struct Der {
     pub description: Option<String>,
 }
 
-// finish() ONLY available when both required fields are Set
+// finish() доступен ТОЛЬКО когда оба обязательных поля в Set
 impl DerBuilder<Set<String>, Set<String>> {
     pub fn finish(self) -> Der {
         Der {
@@ -368,52 +365,52 @@ impl DerBuilder<Set<String>, Set<String>> {
 }
 ```
 
-Now the buggy call is a compile error:
+Теперь ошибочный вызов даёт ошибку компиляции:
 
 ```rust,ignore
-// ✅ Compiles — both required fields set (in any order)
+// ✅ Компилируется: оба обязательных поля заданы, порядок любой
 let der = DerBuilder::new("CSI_ERR", 62691)
-    .fault_class("GPU Module")   // order doesn't matter
+    .fault_class("GPU Module")   // порядок не важен
     .mnemonic("ACCEL_CARD_ER691")
     .description("Thermal throttle")
     .finish();
 
-// ❌ Compile error — finish() doesn't exist on DerBuilder<Set<String>, Missing>
+// ❌ Ошибка компиляции: у DerBuilder<Set<String>, Missing> нет finish()
 let bad = DerBuilder::new("CSI_ERR", 62691)
     .mnemonic("ACCEL_CARD_ER691")
-    .finish();  // ERROR: method `finish` not found
+    .finish();  // ОШИБКА: метод `finish` не найден
 ```
 
-#### When to use typestate builders
+#### Когда нужен сборщик с типовым состоянием
 
-| Use when… | Don't bother when… |
+| Нужен, когда... | Не нужен, когда... |
 |-----------|-------------------|
-| Omitting a field causes silent bugs (DER missing mnemonic) | All fields have sensible defaults |
-| The builder is part of a public API | The builder is test-only scaffolding |
-| More than 2–3 required fields | Single required field (just take it in `new()`) |
+| Пропуск поля даёт молчаливую ошибку, например DER без mnemonic | У всех полей есть разумные значения по умолчанию |
+| Сборщик входит в открытый API | Сборщик нужен только для тестов |
+| Обязательных полей больше двух или трёх | Обязательное поле одно, берите его в `new()` |
 
 ***
 
-### Trick 5 — `FromStr` as a Validation Boundary
+### Приём 5. `FromStr` как граница проверки
 
-Chapter 7 showed `TryFrom<&[u8]>` for binary data (FRU records, SEL entries).
-For **string** inputs — config files, CLI arguments, JSON fields — the
-analogous boundary is `FromStr`.
+Глава 7 показала `TryFrom<&[u8]>` для двоичных данных: записей FRU, событий SEL.
+Для **строковых** входов, файлов конфигурации, аргументов командной строки и полей
+JSON, аналог границы — `FromStr`.
 
-#### The problem
+#### Проблема
 
 ```rust,ignore
-// C++ / unvalidated Rust: silently falls through to a default
+// C++ или Rust без проверки: молча проваливается в значение по умолчанию
 fn route_diag(level: &str) -> DiagMode {
     if level == "quick" { ... }
     else if level == "standard" { ... }
-    else { QuickMode }  // typo in config?  ¯\_(ツ)_/¯
+    else { QuickMode }  // опечатка в конфигурации?  ¯\_(ツ)_/¯
 }
 ```
 
-A config file with `"diag_level": "extendedd"` (typo) silently gets `QuickMode`.
+Файл конфигурации с `"diag_level": "extendedd"` и опечаткой молча получает `QuickMode`.
 
-#### The pattern (from `config_loader/src/diag.rs`)
+#### Приём, из `config_loader/src/diag.rs`
 
 ```rust,ignore
 use std::str::FromStr;
@@ -440,145 +437,143 @@ impl FromStr for DiagLevel {
 }
 ```
 
-Now a typo is caught immediately:
+Теперь опечатка ловится сразу:
 
 ```rust,ignore
 let level: DiagLevel = "extendedd".parse()?;
 // Err("unknown diag level: 'extendedd'")
 ```
 
-#### The three benefits
+#### Три выгоды
 
-1. **Fail-fast:** Bad input is caught at the parsing boundary, not three
-   layers deep in diagnostic logic.
-2. **Aliases are explicit:** `"MEM"`, `"DIMM"`, and `"MEMORY"` all map to
-   `Component::Memory` — the match arms document the mapping.
-3. **`.parse()` is ergonomic:** Because `FromStr` integrates with `str::parse()`,
-   you get clean one-liners: `let level: DiagLevel = config["level"].parse()?;`
+1. **Быстрый отказ:** плохой ввод ловится на границе разбора, а не тремя слоями глубже в диагностике.
+2. **Синонимы явные:** `"MEM"`, `"DIMM"` и `"MEMORY"` дают `Component::Memory`, а ветви `match` документируют соответствие.
+3. **`.parse()` удобен:** `FromStr` работает с `str::parse()`, поэтому получается однострочник: `let level: DiagLevel = config["level"].parse()?;`
 
-#### Real codebase usage
+#### Где это уже применено в проекте
 
-The project already has 8 `FromStr` implementations:
+В проекте уже восемь реализаций `FromStr`:
 
-| Type | Module | Notable aliases |
+| Тип | Модуль | Заметные синонимы |
 |------|--------|----------------|
-| `DiagLevel` | `config_loader` | `"1"` = Quick, `"4"` = Stress |
-| `Component` | `event_handler` | `"MEM"` / `"DIMM"` = Memory, `"SSD"` / `"NVME"` = Disk |
-| `SkuVariant` | `net_inventory` | `"Accel-X1"` = S2001, `"Accel-M1"` = S2002, `"Accel-Z1"` = S3001 |
-| `SkuVariant` | `inventory` | Same aliases (separate module, same pattern) |
-| `FaultStatus` | `config_loader` | Fault lifecycle states |
-| `DiagAction` | `config_loader` | Remediation action types |
-| `ActionType` | `config_loader` | Action categories |
-| `DiagMode` | `cluster_diag` | Multi-node test modes |
+| `DiagLevel` | `config_loader` | `"1"` это Quick, `"4"` это Stress |
+| `Component` | `event_handler` | `"MEM"` и `"DIMM"` дают Memory, `"SSD"` и `"NVME"` дают Disk |
+| `SkuVariant` | `net_inventory` | `"Accel-X1"` это S2001, `"Accel-M1"` это S2002, `"Accel-Z1"` это S3001 |
+| `SkuVariant` | `inventory` | Те же синонимы: отдельный модуль, тот же приём |
+| `FaultStatus` | `config_loader` | Состояния жизненного цикла отказа |
+| `DiagAction` | `config_loader` | Виды действий исправления |
+| `ActionType` | `config_loader` | Категории действий |
+| `DiagMode` | `cluster_diag` | Режимы тестов нескольких узлов |
 
-The contrast with `TryFrom`:
+Сравнение с `TryFrom`:
 
 | | `TryFrom<&[u8]>` | `FromStr` |
 |---|---|---|
-| Input | Raw bytes (binary protocols) | Strings (configs, CLI, JSON) |
-| Typical source | IPMI, PCIe config space, FRU | JSON fields, env vars, user input |
-| Chapter | ch07 | ch11 |
-| Both use | `Result` — forcing the caller to handle invalid input |
+| Вход | Сырые байты, двоичные протоколы | Строки: конфигурации, командная строка, JSON |
+| Типичный источник | IPMI, пространство конфигурации PCIe, FRU | Поля JSON, переменные среды, ввод пользователя |
+| Глава | 7 | 11 |
+| Общее | `Result`: вызывающий обязан обработать неверный ввод | `Result`: вызывающий обязан обработать неверный ввод |
 
 ***
 
-### Trick 6 — Const Generics for Compile-Time Size Validation
+### Приём 6. Константные обобщённые параметры для проверки размеров
 
-When hardware buffers, register banks, or protocol frames have fixed sizes,
-const generics let the compiler enforce them:
+Когда у буферов оборудования, блоков регистров и кадров протоколов фиксированные
+размеры, константные обобщённые параметры дают компилятору их проверить:
 
 ```rust,ignore
-/// A fixed-size register bank. The size is part of the type.
-/// `RegisterBank<256>` and `RegisterBank<4096>` are different types.
+/// Блок регистров фиксированного размера. Размер входит в тип.
+/// `RegisterBank<256>` и `RegisterBank<4096>` это разные типы.
 pub struct RegisterBank<const N: usize> {
     data: [u8; N],
 }
 
 impl<const N: usize> RegisterBank<N> {
-    /// Read a register at the given offset.
-    /// Compile-time: N is known, so the array size is fixed.
-    /// Runtime: only the offset is checked.
+    /// Читает регистр по смещению.
+    /// При компиляции: N известен, размер массива фиксирован.
+    /// При работе: проверяется только смещение.
     pub fn read(&self, offset: usize) -> Option<u8> {
         self.data.get(offset).copied()
     }
 }
 
-// PCIe conventional config space: 256 bytes
+// Обычное пространство конфигурации PCIe: 256 байт
 type PciConfigSpace = RegisterBank<256>;
 
-// PCIe extended config space: 4096 bytes
+// Расширенное пространство конфигурации PCIe: 4096 байт
 type PcieExtConfigSpace = RegisterBank<4096>;
 
-// These are different types — can't accidentally pass one for the other:
+// Это разные типы: передать один вместо другого нельзя:
 fn read_extended_cap(config: &PcieExtConfigSpace, offset: usize) -> Option<u8> {
     config.read(offset)
 }
 // read_extended_cap(&pci_config, 0x100);
-//                   ^^^^^^^^^^^ expected RegisterBank<4096>, found RegisterBank<256> ❌
+//                   ^^^^^^^^^^^ нужен RegisterBank<4096>, получен RegisterBank<256> ❌
 ```
 
-**Compile-time assertions with const generics:**
+**Проверки при компиляции с константными параметрами:**
 
 ```rust,ignore
-/// NVMe admin commands use 4096-byte buffers. Enforce at compile time.
+/// Команды администрирования NVMe работают с буферами на 4096 байт.
+/// Проверяем при компиляции.
 pub struct NvmeBuffer<const N: usize> {
     data: Box<[u8; N]>,
 }
 
 impl<const N: usize> NvmeBuffer<N> {
     pub fn new() -> Self {
-        // Runtime assertion: only 512 or 4096 allowed
+        // Проверка при работе: допустимы только 512 или 4096
         assert!(N == 4096 || N == 512, "NVMe buffers must be 512 or 4096 bytes");
         NvmeBuffer { data: Box::new([0u8; N]) }
     }
 }
-// NvmeBuffer::<1024>::new();  // panics at runtime with this form
-// For true compile-time enforcement, see Trick 9 (const assertions).
+// NvmeBuffer::<1024>::new();  // в такой форме паникует при работе
+// Для настоящей проверки при компиляции см. приём 9, константные утверждения.
 ```
 
-> **When to use:** Fixed-size protocol buffers (NVMe, PCIe config space),
-> DMA descriptors, hardware FIFO depths. Anywhere the size is a hardware
-> constant that should never vary at runtime.
+> **Когда применять:** буферы протоколов фиксированного размера (NVMe, пространство
+> конфигурации PCIe), дескрипторы DMA, глубины аппаратных очередей FIFO. Везде, где
+> размер — константа оборудования, которая не должна меняться при работе.
 
 ***
 
-### Trick 7 — Safe Wrappers Around `unsafe`
+### Приём 7. Безопасные обёртки вокруг `unsafe`
 
-The project currently has zero `unsafe` blocks. But when you
-add MMIO register access, DMA, or FFI to accel-mgmt/accel-query, you'll need
-`unsafe`. The correct-by-construction approach: **wrap every `unsafe` block
-in a safe abstraction** so the unsafety is contained and auditable.
+Сейчас в проекте нет ни одного блока `unsafe`. Но когда вы добавите доступ к регистрам
+MMIO, DMA или FFI в accel-mgmt и accel-query, `unsafe` понадобится. Подход
+correct-by-construction: **оберните каждый блок `unsafe` в безопасную абстракцию**,
+чтобы небезопасность была ограничена и поддавалась проверке.
 
 ```rust,ignore
-/// MMIO-mapped register. The pointer is valid for the lifetime of the mapping.
-/// All unsafe is contained in this module — callers use safe methods.
+/// Регистр, отображённый в память. Указатель действителен всё время жизни отображения.
+/// Весь unsafe заперт в этом модуле, вызывающие применяют безопасные методы.
 pub struct MmioRegion {
     base: *mut u8,
     len: usize,
 }
 
 impl MmioRegion {
-    /// # Safety
-    /// - `base` must be a valid pointer to an MMIO-mapped region
-    /// - The region must remain mapped for the lifetime of this struct
-    /// - No other code may alias this region
+    /// # Безопасность
+    /// - `base` должен быть действительным указателем на область MMIO
+    /// - Область должна оставаться отображённой всё время жизни этой структуры
+    /// - Другой код не должен использовать эту область через другие ссылки
     pub unsafe fn new(base: *mut u8, len: usize) -> Self {
         MmioRegion { base, len }
     }
 
-    /// Safe read — bounds checking prevents out-of-bounds MMIO access.
+    /// Безопасное чтение: проверка границ не даёт выйти за область MMIO.
     pub fn read_u32(&self, offset: usize) -> Option<u32> {
         if offset + 4 > self.len { return None; }
-        // SAFETY: offset is bounds-checked above, base is valid per new() contract
+        // БЕЗОПАСНОСТЬ: offset проверен выше, base действителен по контракту new()
         Some(unsafe {
             core::ptr::read_volatile(self.base.add(offset) as *const u32)
         })
     }
 
-    /// Safe write — bounds checking prevents out-of-bounds MMIO access.
+    /// Безопасная запись: проверка границ не даёт выйти за область MMIO.
     pub fn write_u32(&self, offset: usize, value: u32) -> bool {
         if offset + 4 > self.len { return false; }
-        // SAFETY: offset is bounds-checked above, base is valid per new() contract
+        // БЕЗОПАСНОСТЬ: offset проверен выше, base действителен по контракту new()
         unsafe {
             core::ptr::write_volatile(self.base.add(offset) as *mut u32, value);
         }
@@ -587,7 +582,7 @@ impl MmioRegion {
 }
 ```
 
-**Combine with phantom types (ch09) for typed MMIO:**
+**Сочетание с фантомными типами из главы 9 для типизированного MMIO:**
 
 ```rust,ignore
 use std::marker::PhantomData;
@@ -604,7 +599,7 @@ impl TypedMmio<ReadOnly> {
     pub fn read_u32(&self, offset: usize) -> Option<u32> {
         self.region.read_u32(offset)
     }
-    // No write method — compile error if you try to write to a ReadOnly region
+    // Метода записи нет: попытка записать в область ReadOnly даёт ошибку компиляции
 }
 
 impl TypedMmio<ReadWrite> {
@@ -617,42 +612,43 @@ impl TypedMmio<ReadWrite> {
 }
 ```
 
-> **Guidelines for `unsafe` wrappers:**
+> **Правила для обёрток `unsafe`:**
 >
-> | Rule | Why |
+> | Правило | Зачем |
 > |------|-----|
-> | One `unsafe fn new()` with documented `# Safety` invariants | Caller takes responsibility once |
-> | All other methods are safe | Callers can't trigger UB |
-> | `# SAFETY:` comment on every `unsafe` block | Auditors can verify locally |
-> | Wrap in a module with `#[deny(unsafe_op_in_unsafe_fn)]` | Even inside `unsafe fn`, individual ops need `unsafe` |
-> | Run `cargo +nightly miri test` on the wrapper | Verify memory model compliance |
+> | Одна функция `unsafe fn new()` с документированными инвариантами в `# Safety` | Вызывающий берёт ответственность один раз |
+> | Все остальные методы безопасны | Вызывающий не может вызвать неопределённое поведение |
+> | Комментарий `# SAFETY:` у каждого блока `unsafe` | Проверяющий может убедиться локально |
+> | Модуль с `#[deny(unsafe_op_in_unsafe_fn)]` | Даже внутри `unsafe fn` отдельные операции требуют `unsafe` |
+> | Прогон `cargo +nightly miri test` по обёртке | Проверка соответствия модели памяти |
 
 ---
 
-### ✅ Checkpoint: Tricks 1–7
+### ✅ Контрольная точка: приёмы 1–7
 
-You now have seven everyday tricks. Here's a quick scorecard:
+У вас семь повседневных приёмов. Короткая сводка:
 
-| Trick | Bug class eliminated | Effort to adopt |
+| Приём | Устранённый класс ошибок | Усилия на внедрение |
 |:-----:|----------------------|:---------------:|
-| 1 | Sentinel confusion (0xFF) | Low — one `match` at the boundary |
-| 2 | Unauthorized trait impls | Low — add `Sealed` supertrait |
-| 3 | Broken consumers after enum growth | Low — one-line attribute |
-| 4 | Missing builder fields | Medium — extra type parameters |
-| 5 | Typos in string-typed config | Low — `impl FromStr` |
-| 6 | Wrong buffer sizes | Low — const generic parameter |
-| 7 | Unsafe scattered across codebase | Medium — wrapper module |
+| 1 | Путаница сигнальных значений, 0xFF | Малые: один `match` на границе |
+| 2 | Чужие реализации трейта | Малые: добавить надтрейт `Sealed` |
+| 3 | Сломанные потребители после роста перечисления | Малые: один атрибут |
+| 4 | Пропущенные поля сборщика | Средние: дополнительные параметры типа |
+| 5 | Опечатки в строковых значениях конфигурации | Малые: `impl FromStr` |
+| 6 | Неверные размеры буферов | Малые: константный параметр |
+| 7 | `unsafe`, разбросанный по коду | Средние: модуль-обёртка |
 
-Tricks 8–14 are **more advanced** — they touch async, const evaluation, session
-types, `Pin`, and `Drop`. Take a break here if you need one; the techniques
-above are already high-value, low-effort wins you can adopt tomorrow.
+Приёмы 8–14 **сложнее**: они касаются асинхронности, вычислений при компиляции,
+типизации сессий, `Pin` и `Drop`. Здесь можно сделать паузу: приёмы выше уже дают
+много пользы за малые усилия, и их можно внедрить завтра.
 
 ***
 
-### Trick 8 — Async Type-State Machines
+### Приём 8. Асинхронные автоматы с типовым состоянием
 
-When hardware drivers use `async` (e.g., async BMC communication, async NVMe
-I/O), type-state still works — but ownership across `.await` points needs care:
+Когда драйверы оборудования работают через `async`, типовое состояние тоже работает.
+Примеры: асинхронная связь с BMC или ввод-вывод NVMe. Но за владением через
+точки `.await` нужно следить:
 
 ```rust,ignore
 use std::marker::PhantomData;
@@ -671,21 +667,21 @@ impl AsyncSession<Idle> {
         AsyncSession { host: host.to_string(), _state: PhantomData }
     }
 
-    /// Transition Idle → Authenticating → Active.
-    /// The Session is consumed (moved into the future) across the .await.
+    /// Переход Idle → Authenticating → Active.
+    /// Сессия расходуется и перемещается во фьючер через .await.
     pub async fn authenticate(self, user: &str, pass: &str)
         -> Result<AsyncSession<Active>, String>
     {
-        // Phase 1: send credentials (consumes Idle session)
+        // Фаза 1. Отправляем учётные данные, расходуя сессию Idle
         let pending: AsyncSession<Authenticating> = AsyncSession {
             host: self.host,
             _state: PhantomData,
         };
 
-        // Simulate async BMC authentication
+        // Моделируем асинхронную аутентификацию BMC
         // tokio::time::sleep(Duration::from_secs(1)).await;
 
-        // Phase 2: return Active session
+        // Фаза 2. Возвращаем активную сессию
         Ok(AsyncSession {
             host: pending.host,
             _state: PhantomData,
@@ -695,47 +691,45 @@ impl AsyncSession<Idle> {
 
 impl AsyncSession<Active> {
     pub async fn send_command(&mut self, cmd: &[u8]) -> Vec<u8> {
-        // async I/O here...
+        // здесь асинхронный ввод-вывод...
         vec![0x00]
     }
 }
 
-// Usage:
+// Применение:
 // let session = AsyncSession::new("192.168.1.100");
 // let mut session = session.authenticate("admin", "pass").await?;
 // let resp = session.send_command(&[0x04, 0x2D]).await;
 ```
 
-**Key rules for async type-state:**
+**Главные правила для асинхронного типового состояния:**
 
-| Rule | Why |
+| Правило | Зачем |
 |------|-----|
-| Transition methods take `self` (by value), not `&mut self` | Ownership transfer works across `.await` |
-| Return `Result<NextState, (Error, PrevState)>` for recoverable errors | Caller can retry from the previous state |
-| Don't split state across multiple futures | One future owns one session |
-| Use `Send + 'static` bounds if using tokio::spawn | The session must be movable across threads |
+| Методы перехода принимают `self` по значению, а не `&mut self` | Передача владения работает через `.await` |
+| Возвращайте `Result<NextState, (Error, PrevState)>` для восстановимых ошибок | Вызывающий может повторить из предыдущего состояния |
+| Не разносите состояние по нескольким фьючерам | Одна сессия принадлежит одному фьючеру |
+| Требуйте `Send + 'static` при запуске через `tokio::spawn` | Сессию нужно переносить между потоками |
 
-> **Caveat:** If you need the *previous* state back on error (to retry),
-> return `Result<AsyncSession<Active>, (Error, AsyncSession<Idle>)>` so
-> the caller gets ownership back. Without this, a failed `.await` drops the
-> session permanently.
+> **Ограничение:** если на ошибке нужно вернуть *предыдущее* состояние, чтобы
+> повторить попытку, возвращайте `Result<AsyncSession<Active>, (Error, AsyncSession<Idle>)>`.
+> Без этого неудачный `.await` уничтожит сессию навсегда.
 
 ***
 
-### Trick 9 — Refinement Types via Const Assertions
+### Приём 9. Уточняющие типы через константные утверждения
 
-When a numeric constraint is a compile-time invariant (not runtime data),
-use `const` evaluation to enforce it. This differs from Trick 6 (which
-provides type-level size distinctions) — here we *reject invalid values*
-at compile time:
+Когда числовое ограничение является инвариантом компиляции, а не данными при работе,
+применяйте вычисление `const`. Это отличается от приёма 6, где различаются размеры
+типов: здесь мы **отклоняем недопустимые значения** при компиляции:
 
 ```rust,ignore
-/// A sensor ID that must be in the IPMI SDR range (0x01..=0xFE).
-/// The constraint is checked at compile time when `N` is const.
+/// Идентификатор датчика, который обязан быть в диапазоне SDR IPMI (0x01..=0xFE).
+/// Ограничение проверяется при компиляции, когда `N` константа.
 pub struct SdrSensorId<const N: u8>;
 
 impl<const N: u8> SdrSensorId<N> {
-    /// Compile-time validation: panics during compilation if N is out of range.
+    /// Проверка при компиляции: паника при компиляции, если N вне диапазона.
     pub const fn validate() {
         assert!(N >= 0x01, "Sensor ID must be >= 0x01");
         assert!(N <= 0xFE, "Sensor ID must be <= 0xFE (0xFF is reserved)");
@@ -746,19 +740,19 @@ impl<const N: u8> SdrSensorId<N> {
     pub const fn value() -> u8 { N }
 }
 
-// Usage:
+// Применение:
 fn read_sensor_const<const N: u8>() -> f64 {
-    let _ = SdrSensorId::<N>::VALIDATED;  // compile-time check
-    // read sensor N...
+    let _ = SdrSensorId::<N>::VALIDATED;  // проверка при компиляции
+    // читаем датчик N...
     42.0
 }
 
-// read_sensor_const::<0x20>();   // ✅ compiles — 0x20 is valid
-// read_sensor_const::<0x00>();   // ❌ compile error — "Sensor ID must be >= 0x01"
-// read_sensor_const::<0xFF>();   // ❌ compile error — 0xFF is reserved
+// read_sensor_const::<0x20>();   // ✅ компилируется: 0x20 допустим
+// read_sensor_const::<0x00>();   // ❌ ошибка компиляции: "Sensor ID must be >= 0x01"
+// read_sensor_const::<0xFF>();   // ❌ ошибка компиляции: 0xFF зарезервирован
 ```
 
-**Simpler form — bounded fan IDs:**
+**Простая форма: ограниченные идентификаторы вентиляторов:**
 
 ```rust,ignore
 pub struct BoundedFanId<const N: u8>;
@@ -773,59 +767,60 @@ impl<const N: u8> BoundedFanId<N> {
 }
 
 // BoundedFanId::<3>::id();   // ✅
-// BoundedFanId::<10>::id();  // ❌ compile error
+// BoundedFanId::<10>::id();  // ❌ ошибка компиляции
 ```
 
-> **When to use:** Hardware-defined fixed IDs (sensor IDs, fan slots, PCIe
-> slot numbers) known at compile time. When the value comes from runtime data
-> (config file, user input), use `TryFrom` / `FromStr` (ch07, Trick 5) instead.
+> **Когда применять:** фиксированные идентификаторы из документации оборудования
+> (идентификаторы датчиков, гнёзда вентиляторов, номера слотов PCIe), известные при
+> компиляции. Когда значение приходит из данных при работе, из файла конфигурации
+> или ввода пользователя, применяйте `TryFrom` или `FromStr` из главы 7 и приёма 5.
 
 ***
 
-### Trick 10 — Session Types for Channel Communication
+### Приём 10. Типизация сессий для обмена по каналу
 
-When two components communicate over a channel (e.g., diagnostic orchestrator ↔
-worker thread), **session types** encode the protocol in the type system:
+Когда два компонента общаются по каналу, например оркестратор диагностики с рабочим
+потоком, **типизация сессий** записывает протокол в систему типов:
 
 ```rust,ignore
 use std::marker::PhantomData;
 
-// Protocol: Client sends Request, Server sends Response, then done.
+// Протокол: клиент отправляет запрос, сервер отправляет ответ, затем конец.
 pub struct SendRequest;
 pub struct RecvResponse;
 pub struct Done;
 
-/// A typed channel endpoint. `S` is the current protocol state.
+/// Типизированный конец канала. `S` это текущее состояние протокола.
 pub struct Chan<S> {
-    // In real code: wraps a mpsc::Sender/Receiver pair
+    // В рабочем коде: обёртка над парой mpsc::Sender и mpsc::Receiver
     _state: PhantomData<S>,
 }
 
 impl Chan<SendRequest> {
-    /// Send a request — transitions to RecvResponse state.
+    /// Отправляет запрос и переходит в состояние RecvResponse.
     pub fn send(self, request: DiagRequest) -> Chan<RecvResponse> {
-        // ... send on channel ...
+        // ... отправка в канал ...
         Chan { _state: PhantomData }
     }
 }
 
 impl Chan<RecvResponse> {
-    /// Receive a response — transitions to Done state.
+    /// Принимает ответ и переходит в состояние Done.
     pub fn recv(self) -> (DiagResponse, Chan<Done>) {
-        // ... recv from channel ...
+        // ... приём из канала ...
         (DiagResponse { passed: true }, Chan { _state: PhantomData })
     }
 }
 
 impl Chan<Done> {
-    /// Closing the channel — only possible when the protocol is complete.
+    /// Закрыть канал можно только при завершённом протоколе.
     pub fn close(self) { /* drop */ }
 }
 
 pub struct DiagRequest { pub test_name: String }
 pub struct DiagResponse { pub passed: bool }
 
-// The protocol MUST be followed in order:
+// Протокол ОБЯЗАН соблюдаться по порядку:
 fn orchestrator(chan: Chan<SendRequest>) {
     let chan = chan.send(DiagRequest { test_name: "gpu_stress".into() });
     let (response, chan) = chan.recv();
@@ -833,37 +828,38 @@ fn orchestrator(chan: Chan<SendRequest>) {
     println!("Result: {}", if response.passed { "PASS" } else { "FAIL" });
 }
 
-// Can't recv before send:
+// Принять до отправки нельзя:
 // fn wrong_order(chan: Chan<SendRequest>) {
-//     chan.recv();  // ❌ no method `recv` on Chan<SendRequest>
+//     chan.recv();  // ❌ у Chan<SendRequest> нет метода `recv`
 // }
 ```
 
-> **When to use:** Inter-thread diagnostic protocols, BMC command sequences,
-> any request-response pattern where order matters. For complex multi-message
-> protocols, consider the [`session-types`](https://crates.io/crates/session-types)
-> or [`rumpsteak`](https://crates.io/crates/rumpsteak) crates.
+> **Когда применять:** протоколы диагностики между потоками, последовательности команд
+> BMC, любой шаблон запроса и ответа, где важен порядок. Для сложных многошаговых
+> протоколов возьмите крейты [`session-types`](https://crates.io/crates/session-types)
+> или [`rumpsteak`](https://crates.io/crates/rumpsteak).
 
 ***
 
-### Trick 11 — `Pin` for Self-Referential State Machines
+### Приём 11. `Pin` для автоматов со ссылками на себя
 
-Some type-state machines need to hold references into their own data (e.g., a
-parser that tracks a position within its owned buffer). Rust normally forbids
-this because moving the struct would invalidate the internal pointer. `Pin<T>`
-solves this by guaranteeing the value **will not be moved**:
+Часть автоматов с типовым состоянием должна держать ссылки внутрь своих данных:
+например, разборщик, который отслеживает позицию в собственном буфере. Обычно Rust
+это запрещает, потому что перемещение структуры сделает внутренний указатель
+недействительным. `Pin<T>` решает задачу, гарантируя, что значение **не будет
+перемещено**:
 
 ```rust,ignore
 use std::pin::Pin;
 use std::marker::PhantomPinned;
 
-/// A streaming parser that holds a reference into its own buffer.
-/// Once pinned, it cannot be moved — the internal reference stays valid.
+/// Потоковый разборщик, который держит ссылку внутрь своего буфера.
+/// После закрепления его нельзя переместить, и внутренняя ссылка остаётся действительной.
 pub struct StreamParser {
     buffer: Vec<u8>,
-    /// Points into `buffer`. Only valid while pinned.
+    /// Указывает внутрь `buffer`. Действителен только пока объект закреплён.
     cursor: *const u8,
-    _pin: PhantomPinned,  // opts out of Unpin — prevents accidental unpinning
+    _pin: PhantomPinned,  // отказывается от Unpin: не даёт случайно раскрепить
 }
 
 impl StreamParser {
@@ -875,9 +871,9 @@ impl StreamParser {
         };
         let mut boxed = Box::pin(parser);
 
-        // Set cursor to point into the pinned buffer
+        // Направляем cursor внутрь закреплённого буфера
         let cursor = boxed.buffer.as_ptr();
-        // SAFETY: we have exclusive access and the parser is pinned
+        // БЕЗОПАСНОСТЬ: у нас исключительный доступ, и разборщик закреплён
         unsafe {
             let mut_ref = Pin::as_mut(&mut boxed);
             Pin::get_unchecked_mut(mut_ref).cursor = cursor;
@@ -886,52 +882,52 @@ impl StreamParser {
         boxed
     }
 
-    /// Read the next byte — only callable through Pin<&mut Self>.
+    /// Читает следующий байт: вызывается только через Pin<&mut Self>.
     pub fn next_byte(self: Pin<&mut Self>) -> Option<u8> {
-        // The parser can't be moved, so cursor remains valid
+        // Разборщик нельзя переместить, поэтому cursor остаётся действительным
         if self.cursor.is_null() { return None; }
-        // ... advance cursor through buffer ...
-        Some(42) // stub
+        // ... двигаем cursor по буферу ...
+        Some(42) // заглушка
     }
 }
 
-// Usage:
+// Применение:
 // let mut parser = StreamParser::new(vec![0x01, 0x02, 0x03]);
 // let byte = parser.as_mut().next_byte();
 ```
 
-**Key insight:** `Pin` is the correct-by-construction solution to the
-self-referential struct problem. Without it, you'd need `unsafe` and manual
-lifetime tracking. With it, the compiler prevents moves and the internal
-pointer invariant is maintained.
+**Главная мысль:** `Pin` и есть решение задачи структуры со ссылкой на себя по принципу
+correct-by-construction. Без него нужны `unsafe` и ручное отслеживание времён жизни.
+С ним компилятор не даёт переместить значение, и инвариант внутреннего указателя
+сохраняется.
 
-| Use `Pin` when… | Don't use `Pin` when… |
+| Берите `Pin`, когда... | Не берите `Pin`, когда... |
 |-----------------|----------------------|
-| State machine holds intra-struct references | All fields are independently owned |
-| Async futures that borrow across `.await` | No self-referencing needed |
-| DMA descriptors that must not relocate in memory | Data can be freely moved |
-| Hardware ring buffers with internal cursor | Simple index-based iteration works |
+| Автомат держит ссылки внутрь себя | Все поля владеются независимо |
+| Асинхронные фьючеры занимают данные через `.await` | Ссылки на себя не нужны |
+| Дескрипторы DMA не должны переезжать в памяти | Данные можно свободно перемещать |
+| Кольцевые буферы оборудования с внутренним курсором | Хватает простого перебора по индексу |
 
 ***
 
-### Trick 12 — RAII / `Drop` as a Correctness Guarantee
+### Приём 12. RAII и `Drop` как гарантия корректности
 
-Rust's `Drop` trait is a correct-by-construction mechanism: cleanup code **cannot
-be forgotten** because the compiler inserts it automatically. This is especially
-valuable for hardware resources that must be released exactly once.
+Трейт `Drop` в Rust — механизм correct-by-construction: код очистки **невозможно
+забыть**, потому что компилятор вставляет его сам. Это особенно ценно для ресурсов
+оборудования, которые освобождаются ровно один раз.
 
 ```rust,ignore
 use std::io;
 
-/// An IPMI session that MUST be closed when done.
-/// The `Drop` impl guarantees cleanup even on panic or early `?` return.
+/// Сессия IPMI, которая ОБЯЗАНА быть закрыта по завершении.
+/// Реализация Drop гарантирует очистку даже при панике или раннем возврате `?`.
 pub struct IpmiSession {
     handle: u32,
 }
 
 impl IpmiSession {
     pub fn open(host: &str) -> io::Result<Self> {
-        // ... negotiate IPMI session ...
+        // ... согласуем сессию IPMI ...
         Ok(IpmiSession { handle: 42 })
     }
 
@@ -942,39 +938,39 @@ impl IpmiSession {
 
 impl Drop for IpmiSession {
     fn drop(&mut self) {
-        // Close Session command: always runs, even on panic/early-return.
-        // In C, forgetting CloseSession() leaks a BMC session slot.
+        // Команда Close Session: выполняется всегда, даже при панике и раннем возврате.
+        // В C забытая CloseSession() утекает слот сессии BMC.
         let _ = self.send_raw(&[0x06, 0x3C]);
         eprintln!("[RAII] session {} closed", self.handle);
     }
 }
-// Usage:
+// Применение:
 fn diagnose(host: &str) -> io::Result<()> {
     let session = IpmiSession::open(host)?;
     session.send_raw(&[0x04, 0x2D, 0x20])?;
-    // No explicit close needed — Drop runs here automatically
+    // Явно закрывать не нужно: Drop сработает здесь сам
     Ok(())
-    // Even if send_raw returns Err(...), the session is still closed.
+    // Даже если send_raw вернёт Err(...), сессия всё равно закрывается.
 }
 ```
 
-**The C/C++ failure mode that RAII eliminates:**
+**Отказ в C и C++, который устраняет RAII:**
 
 ```text
 C:     session = ipmi_open(host);
        ipmi_send(session, data);
-       if (error) return -1;        // 🐛 leaked session — forgot close()
+       if (error) return -1;        // 🐛 утечка сессии: забыли close()
        ipmi_close(session);
 
 Rust:  let session = IpmiSession::open(host)?;
-       session.send_raw(data)?;     // ✅ Drop runs on ? return
-       // Drop always runs — leak is impossible
+       session.send_raw(data)?;     // ✅ Drop сработает при возврате через ?
+       // Drop срабатывает всегда: утечка невозможна
 ```
 
-**Combine RAII with type-state (ch05) for ordered cleanup:**
+**Сочетание RAII с типовым состоянием из главы 5 для упорядоченной очистки:**
 
-You cannot specialize `Drop` on a generic parameter (Rust error E0366).
-Instead, use **separate wrapper types** per state:
+Специализировать `Drop` по обобщённому параметру нельзя, это ошибка Rust E0366.
+Вместо этого применяйте **отдельные типы-обёртки** на каждое состояние:
 
 ```rust,ignore
 use std::marker::PhantomData;
@@ -989,64 +985,64 @@ pub struct GpuContext<S> {
 
 impl GpuContext<Open> {
     pub fn lock_clocks(self) -> LockedGpu {
-        // ... lock GPU clocks for stable benchmarking ...
+        // ... фиксируем частоты GPU для стабильного замера ...
         LockedGpu { device_id: self.device_id }
     }
 }
 
-/// Separate type for the locked state — has its own Drop.
-/// We can't do `impl Drop for GpuContext<Locked>` (E0366),
-/// so we use a distinct wrapper that owns the locked resource.
+/// Отдельный тип для зафиксированного состояния: у него свой Drop.
+/// Написать `impl Drop for GpuContext<Locked>` нельзя, E0366,
+/// поэтому применяем отдельную обёртку, владеющую зафиксированным ресурсом.
 pub struct LockedGpu {
     device_id: u32,
 }
 
 impl LockedGpu {
     pub fn run_benchmark(&self) -> f64 {
-        // ... benchmark with locked clocks ...
+        // ... замер с зафиксированными частотами ...
         42.0
     }
 }
 
 impl Drop for LockedGpu {
     fn drop(&mut self) {
-        // Unlock clocks on drop — only fires for the locked wrapper.
+        // Снимаем фиксацию частот при уничтожении: срабатывает только у этой обёртки.
         eprintln!("[RAII] GPU {} clocks unlocked", self.device_id);
     }
 }
 
-// GpuContext<Open> has no special Drop — no clocks to unlock.
-// LockedGpu always unlocks on drop, even on panic or early return.
+// У GpuContext<Open> особого Drop нет: фиксацию снимать не нужно.
+// LockedGpu снимает фиксацию всегда, даже при панике и раннем возврате.
 ```
 
-> **Why not `impl Drop for GpuContext<Locked>`?** Rust requires `Drop` impls
-> to apply to *all* instantiations of a generic type. To get state-specific
-> cleanup, use one of:
+> **Почему не `impl Drop for GpuContext<Locked>`?** Rust требует, чтобы реализация
+> `Drop` действовала на *все* конкретизации обобщённого типа. Чтобы очистка зависела
+> от состояния, применяйте один из приёмов:
 >
-> | Approach | Pros | Cons |
+> | Подход | Плюсы | Минусы |
 > |----------|------|------|
-> | Separate wrapper type (above) | Clean, zero-cost | Extra type name |
-> | Generic `Drop` + runtime `TypeId` check | Single type | Requires `'static`, runtime cost |
-> | `enum` state with exhaustive match in `Drop` | Single generic type | Runtime dispatch, less type safety |
+> | Отдельная обёртка, как выше | Чисто, без затрат | Лишнее имя типа |
+> | Общий `Drop` и проверка `TypeId` при работе | Один тип | Требует `'static`, затраты при работе |
+> | Состояние в `enum` с полным `match` в `Drop` | Один обобщённый тип | Диспетчеризация при работе, меньше типовой безопасности |
 
-> **When to use:** BMC sessions, GPU clock locks, DMA buffer mappings, file
-> handles, mutex guards, any resource with a mandatory release step. If you
-> find yourself writing `fn close(&mut self)` or `fn cleanup()`, it should
-> almost certainly be `Drop` instead.
+> **Когда применять:** сессии BMC, фиксация частот GPU, отображения буферов DMA,
+> дескрипторы файлов, стражи мьютексов, любой ресурс с обязательным шагом освобождения.
+> Если вы пишете `fn close(&mut self)` или `fn cleanup()`, почти наверняка нужен `Drop`.
 
 ***
 
-### Trick 13 — Error Type Hierarchies as Correctness
+### Приём 13. Иерархия типов ошибок как корректность
 
-Well-designed error types prevent silent error swallowing and ensure callers
-handle each failure mode appropriately. Using `thiserror` for structured errors
-is a correct-by-construction pattern: the compiler forces exhaustive matching.
+Хорошо продуманные типы ошибок не дают молча проглатывать отказы и обязывают
+вызывающих обрабатывать каждый вид отказа подходящим образом. `thiserror` для
+структурированных ошибок — приём correct-by-construction: компилятор требует полного
+сопоставления.
 
 ```toml
 # Cargo.toml
 [dependencies]
 thiserror = "1"
-# For application-level error handling (optional):
+# Для обработки ошибок на уровне приложения, необязательно:
 # anyhow = "1"
 ```
 
@@ -1080,10 +1076,10 @@ pub enum IpmiError {
     CompletionCode(u8),
 }
 
-// Callers MUST handle each variant — no silent swallowing:
+// Вызывающие ОБЯЗАНЫ обработать каждый вариант: молча проглотить нельзя
 fn run_thermal_check() -> Result<(), DiagError> {
-    // If this returns IpmiError, it's automatically converted to DiagError::Ipmi
-    // via the #[from] attribute.
+    // Если здесь вернётся IpmiError, он автоматически станет DiagError::Ipmi
+    // благодаря атрибуту #[from].
     let temp = read_cpu_temp()?;
     if temp > 105.0 {
         return Err(DiagError::SensorRange {
@@ -1097,53 +1093,53 @@ fn run_thermal_check() -> Result<(), DiagError> {
 # fn read_cpu_temp() -> Result<f64, DiagError> { Ok(42.0) }
 ```
 
-**Why this is correct-by-construction:**
+**Почему это correct-by-construction:**
 
-| Without structured errors | With `thiserror` enums |
+| Без структурированных ошибок | С перечислениями `thiserror` |
 |--------------------------|----------------------|
 | `fn op() -> Result<T, String>` | `fn op() -> Result<T, DiagError>` |
-| Caller gets opaque string | Caller matches on specific variants |
-| Can't distinguish auth failure from timeout | `DiagError::Ipmi(IpmiError::AuthFailed)` vs `Timeout` |
-| Logging swallows the error | `match` forces handling each case |
-| New error variant → nobody notices | New variant → compiler warns unmatched arms |
+| Вызывающий получает непрозрачную строку | Вызывающий сопоставляет конкретные варианты |
+| Отказ аутентификации не отличить от тайм-аута | `DiagError::Ipmi(IpmiError::AuthFailed)` и `Timeout` |
+| Журналирование проглатывает ошибку | `match` обязывает обработать каждый случай |
+| Новый вариант ошибки никто не заметит | Новый вариант даёт предупреждение о неполном `match` |
 
-**The `anyhow` vs `thiserror` decision:**
+**Выбор между `anyhow` и `thiserror`:**
 
-| Use `thiserror` when… | Use `anyhow` when… |
+| `thiserror`, когда... | `anyhow`, когда... |
 |-----------------------|-------------------|
-| Writing a library/crate | Writing a binary/CLI |
-| Callers need to match on error variants | Callers just log and exit |
-| Error types are part of the public API | Internal error plumbing |
-| `protocol_lib`, `accel_diag`, `thermal_diag` | `diag_tool` main binary |
+| Пишете библиотеку или крейт | Пишете исполняемый файл или утилиту командной строки |
+| Вызывающим нужно сопоставлять варианты ошибок | Вызывающие только пишут в журнал и завершаются |
+| Типы ошибок входят в открытый API | Ошибки нужны только внутри |
+| `protocol_lib`, `accel_diag`, `thermal_diag` | Основной исполняемый файл `diag_tool` |
 
-> **When to use:** Every crate in the workspace should define its own error
-> enum with `thiserror`. The top-level binary crate can use `anyhow` to
-> aggregate them. This gives library callers compile-time error handling
-> guarantees while keeping the binary ergonomic.
+> **Когда применять:** каждому крейту рабочего пространства нужен свой тип ошибки
+> через `thiserror`. Верхний исполняемый крейт может собирать их через `anyhow`.
+> Так вызывающие библиотеку получают гарантии обработки ошибок при компиляции,
+> а утилита остаётся удобной.
 
 ***
 
-### Trick 14 — `#[must_use]` for Enforcing Consumption
+### Приём 14. `#[must_use]` для обязательного применения
 
-The `#[must_use]` attribute turns ignored return values into compiler warnings.
-This is a lightweight correct-by-construction tool that pairs with every pattern
-in this guide:
+Атрибут `#[must_use]` превращает проигнорированные возвращаемые значения
+в предупреждения компилятора. Это лёгкий инструмент correct-by-construction,
+который подходит ко всем приёмам руководства:
 
 ```rust,ignore
-/// A calibration token that MUST be used — dropping it silently is a bug.
+/// Токен калибровки, который ОБЯЗАН быть применён: молча его уничтожить значит ошибку.
 #[must_use = "calibration token must be passed to calibrate(), not dropped"]
 pub struct CalibrationToken {
     _private: (),
 }
 
-/// A diagnostic result that MUST be checked — ignoring failures is a bug.
+/// Результат диагностики, который ОБЯЗАН быть проверен: игнорировать отказы значит ошибку.
 #[must_use = "diagnostic result must be inspected for failures"]
 pub struct DiagResult {
     pub passed: bool,
     pub details: String,
 }
 
-/// Functions that return important values should be marked too:
+/// Функции, возвращающие важные значения, тоже помечают:
 #[must_use = "the authenticated session must be used or explicitly closed"]
 pub fn authenticate(user: &str, pass: &str) -> Result<Session, AuthError> {
     // ...
@@ -1154,7 +1150,7 @@ pub fn authenticate(user: &str, pass: &str) -> Result<Session, AuthError> {
 # pub struct AuthError;
 ```
 
-**What the compiler tells you:**
+**Что скажет компилятор:**
 
 ```text
 warning: unused `CalibrationToken` that must be used
@@ -1166,28 +1162,27 @@ warning: unused `CalibrationToken` that must be used
    = note: calibration token must be passed to calibrate(), not dropped
 ```
 
-**Apply `#[must_use]` to these patterns:**
+**Где ставить `#[must_use]`:**
 
-| Pattern | What to annotate | Why |
+| Приём | Что помечать | Зачем |
 |---------|-----------------|-----|
-| Single-Use Tokens (ch03) | `CalibrationToken`, `FusePayload` | Dropping without use = logic bug |
-| Capability Tokens (ch04) | `AdminToken` | Authenticating but ignoring the token |
-| Type-State transitions | Return type of `authenticate()`, `activate()` | Session created but never used |
-| Results | `DiagResult`, `SensorReading` | Silent failure swallowing |
-| RAII handles (Trick 12) | `IpmiSession`, `LockedGpu` | Opening but not using a resource |
+| Одноразовые типы, глава 3 | `CalibrationToken`, `FusePayload` | Уничтожение без применения это ошибка логики |
+| Токены полномочий, глава 4 | `AdminToken` | Аутентификация с игнорированием токена |
+| Переходы типового состояния | Тип возврата `authenticate()`, `activate()` | Сессия создана и не применена |
+| Результаты | `DiagResult`, `SensorReading` | Молчаливое проглатывание отказа |
+| Стражи RAII, приём 12 | `IpmiSession`, `LockedGpu` | Ресурс открыт и не применён |
 
-> **Rule of thumb:** If dropping a value without using it is always a bug,
-> add `#[must_use]`. If it's sometimes intentional (e.g., a `Vec`), don't.
-> The `_` prefix (`let _ = foo()`) explicitly acknowledges and silences the
-> warning — this is fine when the drop is intentional.
+> **Практическое правило:** если уничтожение значения без применения всегда ошибка,
+> ставьте `#[must_use]`. Если иногда это осознанно, например для `Vec`, не ставьте.
+> Префикс `_` в `let _ = foo()` явно подтверждает намерение и снимает предупреждение:
+> так и нужно, когда уничтожение осознанно.
 
-## Key Takeaways
+## Главное
 
-1. **Sentinel → Option at the boundary** — convert magic values to `Option` on parse; the compiler forces callers to handle `None`.
-2. **Sealed traits close the implementation loophole** — private supertrait means only your crate can implement the trait.
-3. **`#[non_exhaustive]` + `#[must_use]` are one-line, high-value annotations** — add them to evolving enums and consumed tokens.
-4. **Typestate builders enforce required fields** — `finish()` only exists when all required type parameters are `Set`.
-5. **Each trick targets a specific bug class** — adopt them incrementally; no trick requires rewriting your architecture.
+1. **Сигнальное значение становится `Option` на границе**: переводите магические значения в `Option` при разборе, и компилятор обяжет вызывающих обрабатывать `None`.
+2. **Закрытые трейты убирают лазейку с реализациями**: закрытый надтрейт означает, что реализовать трейт может только ваш крейт.
+3. **`#[non_exhaustive]` и `#[must_use]` дают много пользы за одну строку**. Ставьте их на развивающиеся перечисления и на значения, которые обязаны быть применены.
+4. **Сборщики с типовым состоянием требуют обязательные поля**: `finish()` существует только когда все обязательные параметры типа в состоянии `Set`.
+5. **Каждый приём бьёт по своему классу ошибок**: внедряйте их постепенно, ни один не требует переписывать архитектуру.
 
 ---
-

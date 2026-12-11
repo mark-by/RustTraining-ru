@@ -1,62 +1,62 @@
-## Essential Crates for C# Developers
+## Основные крейты для разработчиков на C#
 
-> **What you'll learn:** The Rust crate equivalents for common .NET libraries — serde (JSON.NET),
-> reqwest (HttpClient), tokio (Task/async), sqlx (Entity Framework), and a deep dive on serde's
-> attribute system compared to `System.Text.Json`.
+> **Что вы изучите:** крейты Rust, заменяющие частые библиотеки .NET: serde вместо JSON.NET,
+> reqwest вместо HttpClient, tokio вместо Task и async, sqlx вместо Entity Framework,
+> а также подробный разбор системы атрибутов serde в сравнении с `System.Text.Json`.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
-### Core Functionality Equivalents
+### Соответствие основных возможностей
 
 ```rust
-// Cargo.toml dependencies for C# developers
+// Зависимости Cargo.toml для разработчика на C#
 [dependencies]
-# Serialization (like Newtonsoft.Json or System.Text.Json)
+# Сериализация, как Newtonsoft.Json или System.Text.Json
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 
-# HTTP client (like HttpClient)
+# HTTP-клиент, как HttpClient
 reqwest = { version = "0.11", features = ["json"] }
 
-# Async runtime (like Task.Run, async/await)
+# Асинхронная среда выполнения, как Task.Run и async/await
 tokio = { version = "1.0", features = ["full"] }
 
-# Error handling (like custom exceptions)
+# Обработка ошибок, как свои исключения
 thiserror = "1.0"
 anyhow = "1.0"
 
-# Logging (like ILogger, Serilog)
+# Журналирование, как ILogger и Serilog
 log = "0.4"
 env_logger = "0.10"
 
-# Date/time (like DateTime)
+# Дата и время, как DateTime
 chrono = { version = "0.4", features = ["serde"] }
 
-# UUID (like System.Guid)
+# UUID, как System.Guid
 uuid = { version = "1.0", features = ["v4", "serde"] }
 
-# Collections (like List<T>, Dictionary<K,V>)
-# Built into std, but for advanced collections:
-indexmap = "2.0"  # Ordered HashMap
+# Коллекции, как List<T> и Dictionary<K,V>.
+# Базовые есть в std, для расширенных:
+indexmap = "2.0"  # HashMap с сохранением порядка
 
-# Configuration (like IConfiguration)
+# Конфигурация, как IConfiguration
 config = "0.13"
 
-# Database (like Entity Framework)
+# База данных, как Entity Framework
 sqlx = { version = "0.7", features = ["runtime-tokio-rustls", "postgres", "uuid", "chrono"] }
 
-# Testing (like xUnit, NUnit)
-# Built into std, but for more features:
-rstest = "0.18"  # Parameterized tests
+# Тестирование, как xUnit и NUnit.
+# Базовое есть в std, для расширенных возможностей:
+rstest = "0.18"  # Параметризованные тесты
 
-# Mocking (like Moq)
+# Подмена зависимостей, как Moq
 mockall = "0.11"
 
-# Parallel processing (like Parallel.ForEach)
+# Параллельная обработка, как Parallel.ForEach
 rayon = "1.7"
 ```
 
-### Example Usage Patterns
+### Примеры применения
 
 ```rust
 use serde::{Deserialize, Serialize};
@@ -66,7 +66,7 @@ use thiserror::Error;
 use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
-// Data models (like C# POCOs with attributes)
+// Модели данных, как POCO в C# с атрибутами
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct User {
     pub id: Uuid,
@@ -76,7 +76,7 @@ pub struct User {
     pub created_at: DateTime<Utc>,
 }
 
-// Custom error types (like custom exceptions)
+// Свои типы ошибок, как свои исключения
 #[derive(Error, Debug)]
 pub enum ApiError {
     #[error("HTTP request failed: {0}")]
@@ -92,7 +92,7 @@ pub enum ApiError {
     Validation { message: String },
 }
 
-// Service class equivalent
+// Аналог класса службы
 pub struct UserService {
     client: reqwest::Client,
     base_url: String,
@@ -108,7 +108,7 @@ impl UserService {
         UserService { client, base_url }
     }
     
-    // Async method (like C# async Task<User>)
+    // Асинхронный метод, как async Task<User> в C#
     pub async fn get_user(&self, id: Uuid) -> Result<User, ApiError> {
         let url = format!("{}/users/{}", self.base_url, id);
         
@@ -125,7 +125,7 @@ impl UserService {
         Ok(user)
     }
     
-    // Create user (like C# async Task<User>)
+    // Создание пользователя, как async Task<User> в C#
     pub async fn create_user(&self, name: String, email: String) -> Result<User, ApiError> {
         if name.trim().is_empty() {
             return Err(ApiError::Validation {
@@ -151,15 +151,15 @@ impl UserService {
     }
 }
 
-// Usage example (like C# Main method)
+// Пример применения, как метод Main в C#
 #[tokio::main]
 async fn main() -> Result<(), ApiError> {
-    // Initialize logging (like configuring ILogger)
+    // Настраиваем журналирование, как ILogger
     env_logger::init();
     
     let service = UserService::new("https://api.example.com".to_string());
     
-    // Create user
+    // Создаём пользователя
     let user = service.create_user(
         "John Doe".to_string(),
         "john@example.com".to_string(),
@@ -167,7 +167,7 @@ async fn main() -> Result<(), ApiError> {
     
     println!("Created user: {:?}", user);
     
-    // Get user
+    // Читаем пользователя
     let retrieved_user = service.get_user(user.id).await?;
     println!("Retrieved user: {:?}", retrieved_user);
     
@@ -178,7 +178,7 @@ async fn main() -> Result<(), ApiError> {
 mod tests {
     use super::*;
     
-    #[tokio::test]  // Like C# [Test] or [Fact]
+    #[tokio::test]  // Как [Test] или [Fact] в C#
     async fn test_user_creation() {
         let service = UserService::new("http://localhost:8080".to_string());
         
@@ -195,7 +195,7 @@ mod tests {
     
     #[test]
     fn test_validation() {
-        // Synchronous test
+        // Синхронный тест
         let error = ApiError::Validation {
             message: "Invalid input".to_string(),
         };
@@ -207,13 +207,14 @@ mod tests {
 
 ***
 
+<!-- ch15.1a: подробный разбор serde -->
+## Serde подробно: сериализация JSON для разработчика на C#
 
-<!-- ch15.1a: Serde Deep Dive for C# Developers -->
-## Serde Deep Dive: JSON Serialization for C# Developers
+Разработчик на C# активно применяет `System.Text.Json` или `Newtonsoft.Json`. В Rust
+универсальная среда это **serde**, от слов serialize и deserialize. Понимание системы её
+атрибутов открывает почти все задачи работы с данными.
 
-C# developers rely heavily on `System.Text.Json` or `Newtonsoft.Json`. In Rust, **serde** (serialize/deserialize) is the universal framework — understanding its attribute system unlocks most data-handling scenarios.
-
-### Basic Derive: The Starting Point
+### Базовый вывод: отправная точка
 ```rust
 use serde::{Deserialize, Serialize};
 
@@ -230,7 +231,7 @@ let parsed: User = serde_json::from_str(&json)?;
 ```
 
 ```csharp
-// C# equivalent
+// Аналог в C#
 public class User
 {
     public string Name { get; set; }
@@ -241,42 +242,42 @@ var json = JsonSerializer.Serialize(user, new JsonSerializerOptions { WriteInden
 var parsed = JsonSerializer.Deserialize<User>(json);
 ```
 
-### Field-Level Attributes (Like `[JsonProperty]`)
+### Атрибуты полей, как `[JsonProperty]`
 
 ```rust
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Debug)]
 struct ApiResponse {
-    // Rename field in JSON output (like [JsonPropertyName("user_id")])
+    // Переименование поля в JSON, как [JsonPropertyName("user_id")]
     #[serde(rename = "user_id")]
     id: u64,
 
-    // Use different names for serialize vs deserialize
+    // Разные имена для сериализации и разбора
     #[serde(rename(serialize = "userName", deserialize = "user_name"))]
     name: String,
 
-    // Skip this field entirely (like [JsonIgnore])
+    // Полностью пропустить поле, как [JsonIgnore]
     #[serde(skip)]
     internal_cache: Option<String>,
 
-    // Skip during serialization only
+    // Пропускать только при сериализации
     #[serde(skip_serializing)]
     password_hash: String,
 
-    // Default value if missing from JSON (like default constructor values)
+    // Значение по умолчанию, если в JSON поля нет
     #[serde(default)]
     is_active: bool,
 
-    // Custom default
+    // Своё значение по умолчанию
     #[serde(default = "default_role")]
     role: String,
 
-    // Flatten a nested struct into the parent (like [JsonExtensionData])
+    // Вложенная структура поднимается в родителя, как [JsonExtensionData]
     #[serde(flatten)]
     metadata: Metadata,
 
-    // Skip if the value is None (omit null fields)
+    // Пропускать при сериализации, если значение None: null в JSON не попадает
     #[serde(skip_serializing_if = "Option::is_none")]
     nickname: Option<String>,
 }
@@ -291,7 +292,7 @@ struct Metadata {
 ```
 
 ```csharp
-// C# equivalent attributes
+// Аналоги атрибутов в C#
 public class ApiResponse
 {
     [JsonPropertyName("user_id")]
@@ -305,25 +306,26 @@ public class ApiResponse
 }
 ```
 
-### Enum Representations (Critical Difference from C#)
+### Представления перечислений, важное отличие от C#
 
-Rust serde supports **four different JSON representations** for enums — a concept that has no direct C# equivalent because C# enums are always integers or strings.
+Serde поддерживает **четыре разных представления** перечисления в JSON. В C# прямого
+аналога нет, потому что перечисления C# всегда целые числа или строки.
 
 ```rust
 use serde::{Deserialize, Serialize};
 
-// 1. Externally tagged (DEFAULT) — most common
+// 1. Внешняя метка, вариант по умолчанию, самый частый
 #[derive(Serialize, Deserialize)]
 enum Message {
     Text(String),
     Image { url: String, width: u32 },
     Ping,
 }
-// Text variant:  {"Text": "hello"}
-// Image variant: {"Image": {"url": "...", "width": 100}}
-// Ping variant:  "Ping"
+// Вариант Text:  {"Text": "hello"}
+// Вариант Image: {"Image": {"url": "...", "width": 100}}
+// Вариант Ping:  "Ping"
 
-// 2. Internally tagged — like discriminated unions in other languages
+// 2. Внутренняя метка, как размеченные объединения в других языках
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "type")]
 enum Event {
@@ -334,7 +336,7 @@ enum Event {
 // {"type": "Created", "id": 1, "name": "Alice"}
 // {"type": "Deleted", "id": 1}
 
-// 3. Adjacently tagged — tag and content in separate fields
+// 3. Смежная метка: метка и содержимое в разных полях
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "t", content = "c")]
 enum ApiResult {
@@ -344,7 +346,7 @@ enum ApiResult {
 // {"t": "Success", "c": {"name": "Alice"}}
 // {"t": "Error", "c": "not found"}
 
-// 4. Untagged — serde tries each variant in order
+// 4. Без метки: serde пробует варианты по порядку
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 enum FlexibleValue {
@@ -353,14 +355,14 @@ enum FlexibleValue {
     Text(String),
     Bool(bool),
 }
-// 42, 3.14, "hello", true — serde auto-detects the variant
+// 42, 3.14, "hello", true: serde сам определяет вариант
 ```
 
-### Custom Serialization (Like `JsonConverter`)
+### Своя сериализация, как `JsonConverter`
 ```rust
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-// Custom serialization for a specific field
+// Своя сериализация отдельного поля
 #[derive(Serialize, Deserialize)]
 struct Config {
     #[serde(serialize_with = "serialize_duration", deserialize_with = "deserialize_duration")]
@@ -378,11 +380,11 @@ fn deserialize_duration<'de, D: Deserializer<'de>>(d: D) -> Result<std::time::Du
 // JSON: {"timeout": 5000}  ↔  Config { timeout: Duration::from_millis(5000) }
 ```
 
-### Container-Level Attributes
+### Атрибуты уровня контейнера
 
 ```rust
 #[derive(Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]  // All fields become camelCase in JSON
+#[serde(rename_all = "camelCase")]  // Все поля в JSON получают camelCase
 struct UserProfile {
     first_name: String,      // → "firstName"
     last_name: String,       // → "lastName"
@@ -390,44 +392,42 @@ struct UserProfile {
 }
 
 #[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]  // Reject JSON with extra fields (strict parsing)
+#[serde(deny_unknown_fields)]  // Отклонять JSON с лишними полями, строгий разбор
 struct StrictConfig {
     port: u16,
     host: String,
 }
 // serde_json::from_str::<StrictConfig>(r#"{"port":8080,"host":"localhost","extra":true}"#)
-// → Error: unknown field `extra`
+// → Ошибка: unknown field `extra`
 ```
 
-### Quick Reference: Serde Attributes
+### Краткий справочник атрибутов serde
 
-| Attribute | Level | C# Equivalent | Purpose |
+| Атрибут | Уровень | Аналог в C# | Назначение |
 |-----------|-------|---------------|---------|
-| `#[serde(rename = "...")]` | Field | `[JsonPropertyName]` | Rename in JSON |
-| `#[serde(skip)]` | Field | `[JsonIgnore]` | Omit entirely |
-| `#[serde(default)]` | Field | Default value | Use `Default::default()` if missing |
-| `#[serde(flatten)]` | Field | `[JsonExtensionData]` | Merge nested struct into parent |
-| `#[serde(skip_serializing_if = "...")]` | Field | `JsonIgnoreCondition` | Conditional skip |
-| `#[serde(rename_all = "camelCase")]` | Container | `JsonSerializerOptions.PropertyNamingPolicy` | Naming convention |
-| `#[serde(deny_unknown_fields)]` | Container | — | Strict deserialization |
-| `#[serde(tag = "type")]` | Enum | Discriminator pattern | Internal tagging |
-| `#[serde(untagged)]` | Enum | — | Try variants in order |
-| `#[serde(with = "...")]` | Field | `[JsonConverter]` | Custom ser/de |
+| `#[serde(rename = "...")]` | Поле | `[JsonPropertyName]` | Переименование в JSON |
+| `#[serde(skip)]` | Поле | `[JsonIgnore]` | Полностью пропустить |
+| `#[serde(default)]` | Поле | Значение по умолчанию | Применить `Default::default()`, если поля нет |
+| `#[serde(flatten)]` | Поле | `[JsonExtensionData]` | Поднять вложенную структуру в родителя |
+| `#[serde(skip_serializing_if = "...")]` | Поле | `JsonIgnoreCondition` | Условный пропуск |
+| `#[serde(rename_all = "camelCase")]` | Контейнер | `JsonSerializerOptions.PropertyNamingPolicy` | Соглашение об именах |
+| `#[serde(deny_unknown_fields)]` | Контейнер | Нет аналога | Строгий разбор |
+| `#[serde(tag = "type")]` | Перечисление | Шаблон дискриминатора | Внутренняя метка |
+| `#[serde(untagged)]` | Перечисление | Нет аналога | Пробовать варианты по порядку |
+| `#[serde(with = "...")]` | Поле | `[JsonConverter]` | Своя сериализация и разбор |
 
-### Beyond JSON: serde Works Everywhere
+### Не только JSON: serde работает везде
 ```rust
-// The SAME derive works for ALL formats — just change the crate
+// ОДИН и тот же вывод работает для ВСЕХ форматов: меняется только крейт
 let user = User { name: "Alice".into(), age: 30, email: "a@b.com".into() };
 
 let json  = serde_json::to_string(&user)?;        // JSON
-let toml  = toml::to_string(&user)?;               // TOML (config files)
+let toml  = toml::to_string(&user)?;               // TOML, файлы конфигурации
 let yaml  = serde_yaml::to_string(&user)?;          // YAML
-let cbor  = serde_cbor::to_vec(&user)?;             // CBOR (binary, compact)
-let msgpk = rmp_serde::to_vec(&user)?;              // MessagePack (binary)
+let cbor  = serde_cbor::to_vec(&user)?;             // CBOR, двоичный и компактный
+let msgpk = rmp_serde::to_vec(&user)?;              // MessagePack, двоичный
 
-// One #[derive(Serialize, Deserialize)] — every format for free
+// Один #[derive(Serialize, Deserialize)] даёт все форматы
 ```
 
 ***
-
-

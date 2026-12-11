@@ -1,32 +1,32 @@
-# 8. Tokio Deep Dive 🟡
+# 8. tokio подробно 🟡
 
-> **What you'll learn:**
-> - Runtime flavors: multi-thread vs current-thread and when to use each
-> - `tokio::spawn`, the `'static` requirement, and `JoinHandle`
-> - Task cancellation semantics (cancel-on-drop)
-> - Sync primitives: Mutex, RwLock, Semaphore, and all four channel types
+> **Что вы изучите:**
+> - Виды среды: многопоточная и однопоточная, когда какой вид применять
+> - `tokio::spawn`, требование `'static` и `JoinHandle`
+> - Семантику отмены задач: отмена при уничтожении
+> - Примитивы синхронизации: `Mutex`, `RwLock`, `Semaphore` и четыре вида каналов
 
-## Runtime Flavors: Multi-Thread vs Current-Thread
+## Виды среды исполнения
 
-Tokio offers two runtime configurations:
+Tokio даёт две конфигурации среды.
 
 ```rust
-// Multi-threaded (default with #[tokio::main])
-// Uses a work-stealing thread pool — tasks can move between threads
+// Многопоточная: по умолчанию для #[tokio::main].
+// Применяет пул потоков с перехватом работы. Задачи переходят между потоками.
 #[tokio::main]
 async fn main() {
-    // N worker threads (default = number of CPU cores)
-    // Tasks are Send + 'static
+    // N рабочих потоков; по умолчанию число ядер процессора.
+    // Задачи должны быть Send + 'static.
 }
 
-// Current-thread — everything runs on one thread
+// Однопоточная: всё работает в одном потоке.
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
-    // Single-threaded — tasks don't need to be Send
-    // Lighter weight, good for simple tools or WASM
+    // Задачам не нужен Send.
+    // Меньше накладных расходов. Подходит простым утилитам и WASM.
 }
 
-// Manual runtime construction:
+// Ручное создание среды:
 let rt = tokio::runtime::Builder::new_multi_thread()
     .worker_threads(4)
     .enable_all()
@@ -40,18 +40,18 @@ rt.block_on(async {
 
 ```mermaid
 graph TB
-    subgraph "Multi-Thread (default)"
-        MT_Q1["Thread 1<br/>Task A, Task D"]
-        MT_Q2["Thread 2<br/>Task B"]
-        MT_Q3["Thread 3<br/>Task C, Task E"]
-        STEAL["Work Stealing:<br/>idle threads steal from busy ones"]
+    subgraph "Многопоточная (по умолчанию)"
+        MT_Q1["Поток 1<br/>Задачи A и D"]
+        MT_Q2["Поток 2<br/>Задача B"]
+        MT_Q3["Поток 3<br/>Задачи C и E"]
+        STEAL["Перехват работы:<br/>свободные потоки забирают её у занятых"]
         MT_Q1 <--> STEAL
         MT_Q2 <--> STEAL
         MT_Q3 <--> STEAL
     end
 
-    subgraph "Current-Thread"
-        ST_Q["Single Thread<br/>Task A → Task B → Task C → Task D"]
+    subgraph "Однопоточная"
+        ST_Q["Один поток<br/>Задачи A → B → C → D"]
     end
 
     style MT_Q1 fill:#c8e6c9,color:#000
@@ -60,9 +60,9 @@ graph TB
     style ST_Q fill:#bbdefb,color:#000
 ```
 
-### tokio::spawn and the 'static Requirement
+### tokio::spawn и требование 'static
 
-`tokio::spawn` puts a future onto the runtime's task queue. Because it might run on *any* worker thread at *any* time, the future must be `Send + 'static`:
+`tokio::spawn` помещает фьючер в очередь задач среды. Фьючер может выполниться в *любом* рабочем потоке в *любой* момент. Поэтому он должен быть `Send + 'static`:
 
 ```rust
 use tokio::task;
@@ -70,7 +70,7 @@ use tokio::task;
 async fn example() {
     let data = String::from("hello");
 
-    // ✅ Works: move ownership into the task
+    // ✅ Работает: передаём владение в задачу
     let handle = task::spawn(async move {
         println!("{data}");
         data.len()
@@ -83,36 +83,36 @@ async fn example() {
 async fn problem() {
     let data = String::from("hello");
 
-    // ❌ FAILS: data is borrowed, not 'static
+    // ❌ Ошибка: data заимствована, а нужен 'static
     // task::spawn(async {
-    //     println!("{data}"); // borrows `data` — not 'static
+    //     println!("{data}"); // заимствует data, а нужен 'static
     // });
 
-    // ❌ FAILS: Rc is not Send
+    // ❌ Ошибка: Rc не реализует Send
     // let rc = std::rc::Rc::new(42);
     // task::spawn(async move {
-    //     println!("{rc}"); // Rc is !Send — can't cross thread boundary
+    //     println!("{rc}"); // Rc имеет !Send и не переходит между потоками
     // });
 }
 ```
 
-**Why `'static`?** The spawned task runs independently — it might outlive the scope that created it. The compiler can't prove the references will remain valid, so it requires owned data.
+**Зачем `'static`?** Запущенная задача работает независимо и может пережить область, где её создали. Компилятор не может доказать, что ссылки останутся действительными. Поэтому он требует владения данными.
 
-**Why `Send`?** The task might be resumed on a different thread than where it was suspended. All data held across `.await` points must be safe to send between threads.
+**Зачем `Send`?** Задачу могут продолжить в другом потоке, не в том, где её приостановили. Все данные, которые живут через точки `.await`, должны безопасно передаваться между потоками.
 
 ```rust
-// Common pattern: clone shared data into the task
+// Частый приём: клонируем общие данные в задачу
 let shared = Arc::new(config);
 
 for i in 0..10 {
-    let shared = Arc::clone(&shared); // Clone the Arc, not the data
+    let shared = Arc::clone(&shared); // Клонируем Arc, а не данные
     tokio::spawn(async move {
         process_item(i, &shared).await;
     });
 }
 ```
 
-### JoinHandle and Task Cancellation
+### JoinHandle и отмена задачи
 
 ```rust
 use tokio::task::JoinHandle;
@@ -124,13 +124,13 @@ async fn cancellation_example() {
         "completed".to_string()
     });
 
-    // Cancel the task by dropping the handle? NO — task keeps running!
-    // drop(handle); // Task continues in the background
+    // Отменить задачу через уничтожение дескриптора? Нет: задача продолжает работу.
+    // drop(handle); // Задача продолжает работу в фоне
 
-    // To actually cancel, call abort():
+    // Для настоящей отмены вызовите abort():
     handle.abort();
 
-    // Awaiting an aborted task returns JoinError
+    // Ожидание отменённой задачи возвращает JoinError
     match handle.await {
         Ok(val) => println!("Got: {val}"),
         Err(e) if e.is_cancelled() => println!("Task was cancelled"),
@@ -139,29 +139,26 @@ async fn cancellation_example() {
 }
 ```
 
-> **Important**: Dropping a `JoinHandle` does NOT cancel the task in tokio.
-> The task becomes *detached* and keeps running. You must explicitly call
-> `.abort()` to cancel it. This is different from dropping a `Future` directly,
-> which does cancel/drop the underlying computation.
+> **Важно:** уничтожение `JoinHandle` в tokio **не** отменяет задачу. Задача становится *отделённой* и продолжает работу. Для отмены нужен явный вызов `.abort()`. Уничтожение самого `Future` ведёт себя иначе: вычисление действительно отменяют и уничтожают.
 
-### Tokio Sync Primitives
+### Примитивы синхронизации tokio
 
-Tokio provides async-aware synchronization primitives. The key principle: **don't use `std::sync::Mutex` across `.await` points**.
+Tokio даёт примитивы синхронизации, рассчитанные на асинхронный код. Главное правило: **не применяйте `std::sync::Mutex` через точки `.await`**.
 
 ```rust
 use tokio::sync::{Mutex, RwLock, Semaphore, mpsc, oneshot, broadcast, watch};
 
 // --- Mutex ---
-// Async mutex: the lock() method is async and won't block the thread
+// Асинхронный мьютекс: метод lock() асинхронный и не блокирует поток
 let data = Arc::new(Mutex::new(vec![1, 2, 3]));
 {
-    let mut guard = data.lock().await; // Non-blocking lock
+    let mut guard = data.lock().await; // Блокировка без блокирования потока
     guard.push(4);
-} // Guard dropped here — lock released
+} // Здесь guard уничтожают, блокировка снимается
 
-// --- Channels ---
-// mpsc: Multiple producer, single consumer
-let (tx, mut rx) = mpsc::channel::<String>(100); // Bounded buffer
+// --- Каналы ---
+// mpsc: много отправителей, один получатель
+let (tx, mut rx) = mpsc::channel::<String>(100); // Ограниченный буфер
 
 tokio::spawn(async move {
     tx.send("hello".into()).await.unwrap();
@@ -169,76 +166,75 @@ tokio::spawn(async move {
 
 let msg = rx.recv().await.unwrap();
 
-// oneshot: Single value, single consumer
+// oneshot: одно значение, один получатель
 let (tx, rx) = oneshot::channel::<i32>();
-tx.send(42).unwrap(); // No await needed — either sends or fails
+tx.send(42).unwrap(); // await не нужен: отправка либо проходит, либо нет
 let val = rx.await.unwrap();
 
-// broadcast: Multiple producers, multiple consumers (all get every message)
+// broadcast: много отправителей и много получателей; каждый получает все сообщения
 let (tx, _) = broadcast::channel::<String>(100);
 let mut rx1 = tx.subscribe();
 let mut rx2 = tx.subscribe();
 
-// watch: Single value, multiple consumers (only latest value)
+// watch: одно значение, много получателей; доступно только последнее значение
 let (tx, rx) = watch::channel(0u64);
 tx.send(42).unwrap();
 println!("Latest: {}", *rx.borrow());
 ```
 
-> **Note:** `.unwrap()` is used for brevity throughout these channel examples.
-> In production, handle send/receive errors gracefully — a failed `.send()` means
-> the receiver was dropped, and a failed `.recv()` means the channel is closed.
+> **Примечание:** в примерах с каналами `.unwrap()` применён для краткости. В рабочем коде обрабатывайте ошибки отправки и приёма. Ошибка `.send()` означает, что получатель уничтожен. Ошибка `.recv()` означает, что канал закрыт.
 
 ```mermaid
 graph LR
-    subgraph "Channel Types"
+    subgraph "Виды каналов"
         direction TB
-        MPSC["mpsc<br/>N→1<br/>Buffered queue"]
-        ONESHOT["oneshot<br/>1→1<br/>Single value"]
-        BROADCAST["broadcast<br/>N→N<br/>All receivers get all"]
-        WATCH["watch<br/>1→N<br/>Latest value only"]
+        MPSC["mpsc<br/>N→1<br/>Очередь с буфером"]
+        ONESHOT["oneshot<br/>1→1<br/>Одно значение"]
+        BROADCAST["broadcast<br/>N→N<br/>Все получатели получают всё"]
+        WATCH["watch<br/>1→N<br/>Только последнее значение"]
     end
 
-    P1["Producer 1"] --> MPSC
-    P2["Producer 2"] --> MPSC
-    MPSC --> C1["Consumer"]
+    P1["Отправитель 1"] --> MPSC
+    P2["Отправитель 2"] --> MPSC
+    MPSC --> C1["Получатель"]
 
-    P3["Producer"] --> ONESHOT
-    ONESHOT --> C2["Consumer"]
+    P3["Отправитель"] --> ONESHOT
+    ONESHOT --> C2["Получатель"]
 
-    P4["Producer"] --> BROADCAST
-    BROADCAST --> C3["Consumer 1"]
-    BROADCAST --> C4["Consumer 2"]
+    P4["Отправитель"] --> BROADCAST
+    BROADCAST --> C3["Получатель 1"]
+    BROADCAST --> C4["Получатель 2"]
 
-    P5["Producer"] --> WATCH
-    WATCH --> C5["Consumer 1"]
-    WATCH --> C6["Consumer 2"]
+    P5["Отправитель"] --> WATCH
+    WATCH --> C5["Получатель 1"]
+    WATCH --> C6["Получатель 2"]
 ```
 
-## Case Study: Choosing the Right Channel for a Notification Service
+## Разбор: выбор каналов для сервиса уведомлений
 
-You're building a notification service where:
-- Multiple API handlers produce events
-- A single background task batches and sends them
-- A config watcher updates rate limits at runtime
-- A shutdown signal must reach all components
+Вы строите сервис уведомлений. Условия:
 
-**Which channels for each?**
+- Обработчики API порождают события
+- Одна фоновая задача объединяет события в пакеты и отправляет их
+- Наблюдатель конфигурации обновляет ограничения частоты во время работы
+- Сигнал завершения должен дойти до всех компонентов
 
-| Requirement | Channel | Why |
+**Какой канал выбрать для каждой задачи?**
+
+| Требование | Канал | Причина |
 |-------------|---------|-----|
-| API handlers → Batcher | `mpsc` (bounded) | N producers, 1 consumer. Bounded for backpressure — if the batcher falls behind, API handlers slow down instead of OOM |
-| Config watcher → Rate limiter | `watch` | Only the latest config matters. Multiple readers (each worker) see the current value |
-| Shutdown signal → All components | `broadcast` | Every component must receive the shutdown notification independently |
-| Single health-check response | `oneshot` | Request/response pattern — one value, then done |
+| Обработчики API → пакетировщик | `mpsc` с ограничением | N отправителей, 1 получатель. Ограничение даёт обратное давление: при отставании пакетировщика обработчики замедляются, а память не исчерпывается |
+| Наблюдатель конфигурации → ограничитель частоты | `watch` | Важна только последняя конфигурация. Несколько читателей видят текущее значение |
+| Сигнал завершения → все компоненты | `broadcast` | Каждый компонент должен получить уведомление независимо |
+| Ответ на одну проверку работоспособности | `oneshot` | Схема «запрос — ответ»: одно значение, затем конец |
 
 ```mermaid
 graph LR
-    subgraph "Notification Service"
+    subgraph "Сервис уведомлений"
         direction TB
-        API1["API Handler 1"] -->|mpsc| BATCH["Batcher"]
-        API2["API Handler 2"] -->|mpsc| BATCH
-        CONFIG["Config Watcher"] -->|watch| RATE["Rate Limiter"]
+        API1["Обработчик API 1"] -->|mpsc| BATCH["Пакетировщик"]
+        API2["Обработчик API 2"] -->|mpsc| BATCH
+        CONFIG["Наблюдатель конфигурации"] -->|watch| RATE["Ограничитель частоты"]
         CTRL["Ctrl+C"] -->|broadcast| API1
         CTRL -->|broadcast| BATCH
         CTRL -->|broadcast| RATE
@@ -253,12 +249,12 @@ graph LR
 ```
 
 <details>
-<summary><strong>🏋️ Exercise: Build a Task Pool</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: пул задач</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Build a function `run_with_limit` that accepts a list of async closures and a concurrency limit, executing at most N tasks simultaneously. Use `tokio::sync::Semaphore`.
+**Задача:** напишите функцию `run_with_limit`. Она принимает список асинхронных замыканий и предел одновременности и выполняет не более N задач одновременно. Примените `tokio::sync::Semaphore`.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::future::Future;
@@ -278,7 +274,7 @@ where
         let permit = Arc::clone(&semaphore);
         let handle = tokio::spawn(async move {
             let _permit = permit.acquire().await.unwrap();
-            // Permit is held while task runs, then dropped
+            // Разрешение удерживается во время работы задачи, затем освобождается
             task().await
         });
         handles.push(handle);
@@ -291,26 +287,24 @@ where
     results
 }
 
-// Usage:
+// Применение:
 // let tasks: Vec<_> = urls.into_iter().map(|url| {
 //     move || async move { fetch(url).await }
 // }).collect();
-// let results = run_with_limit(tasks, 10).await; // Max 10 concurrent
+// let results = run_with_limit(tasks, 10).await; // Не более 10 одновременно
 ```
 
-**Key takeaway**: `Semaphore` is the standard way to limit concurrency in tokio. Each task acquires a permit before starting work. When the semaphore is full, new tasks wait asynchronously (non-blocking) until a slot opens.
+**Главное:** `Semaphore` — стандартный способ ограничить одновременность в tokio. Перед началом работы задача запрашивает разрешение. Когда разрешений нет, новые задачи ждут асинхронно, без блокировки потока, до освобождения места.
 
 </details>
 </details>
 
-> **Key Takeaways — Tokio Deep Dive**
-> - Use `multi_thread` for servers (default); `current_thread` for CLI tools, tests, or `!Send` types
-> - `tokio::spawn` requires `'static` futures — use `Arc` or channels to share data
-> - Dropping a `JoinHandle` does **not** cancel the task — call `.abort()` explicitly
-> - Choose sync primitives by need: `Mutex` for shared state, `Semaphore` for concurrency limits, `mpsc`/`oneshot`/`broadcast`/`watch` for communication
+> **Главное — tokio подробно**
+> - `multi_thread` — для серверов, это режим по умолчанию. `current_thread` — для утилит командной строки, тестов и типов `!Send`
+> - `tokio::spawn` требует фьючеры `'static`. Для общих данных применяйте `Arc` или каналы
+> - Уничтожение `JoinHandle` **не** отменяет задачу. Вызывайте `.abort()` явно
+> - Выбирайте примитивы по задаче: `Mutex` для общих данных, `Semaphore` для ограничения одновременности, `mpsc`, `oneshot`, `broadcast` и `watch` для обмена сообщениями
 
-> **See also:** [Ch 9 — When Tokio Isn't the Right Fit](ch09-when-tokio-isnt-the-right-fit.md) for alternatives to spawn, [Ch 12 — Common Pitfalls](ch12-common-pitfalls.md) for MutexGuard-across-await bugs
+> **См. также:** [глава 9 — когда tokio не подходит](ch09-when-tokio-isnt-the-right-fit.md) показывает замены `spawn`. [Глава 12 — типичные ошибки](ch12-common-pitfalls.md) разбирает ошибки с `MutexGuard` через `.await`.
 
 ***
-
-

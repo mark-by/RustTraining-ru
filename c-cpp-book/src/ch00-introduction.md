@@ -1,216 +1,217 @@
-# Rust Bootstrap Course for C/C++ Programmers
+# Начальный курс Rust для программистов на C и C++
 
-## Course Overview
-- Course overview
-    - The case for Rust (from both C and C++ perspectives)
-    - Local installation
-    - Types, functions, control flow, pattern matching
-    - Modules, cargo
-    - Traits, generics
-    - Collections, error handling
-    - Closures, memory management, lifetimes, smart pointers
-    - Concurrency
-    - Unsafe Rust, including Foreign Function Interface (FFI)
-    - `no_std` and embedded Rust essentials for firmware teams
-    - Case studies: real-world C++ to Rust translation patterns
-- We'll not cover `async` Rust in this course — see the companion [Async Rust Training](../async-book/) for a full treatment of futures, executors, `Pin`, tokio, and production async patterns
+## Обзор курса
+- Обзор курса
+    - Зачем нужен Rust, с точек зрения C и C++
+    - Локальная установка
+    - Типы, функции, управляющие конструкции, сопоставление с образцом
+    - Модули, cargo
+    - Трейты, обобщённые типы
+    - Коллекции, обработка ошибок
+    - Замыкания, управление памятью, времена жизни, умные указатели
+    - Параллелизм
+    - Небезопасный Rust, в том числе интерфейс внешних функций (FFI)
+    - Основы `no_std` и Rust для встроенных систем для команд, работающих с прошивками
+    - Разборы случаев: приёмы переноса настоящего кода с C++ на Rust
+- Асинхронный Rust в этом курсе не рассматривается: полный разбор фьючеров, исполнителей, `Pin`, tokio и рабочих асинхронных приёмов смотрите в парном курсе [Async Rust Training](../async-book/)
 
 
 ---
 
-# Self-Study Guide
+# Руководство для самостоятельного изучения
 
-This material works both as an instructor-led course and for self-study. If you're working through it on your own, here's how to get the most out of it:
+Материал годится и для занятий с преподавателем, и для самостоятельной работы. Если вы
+проходите курс сами, вот как извлечь из него больше пользы.
 
-**Pacing recommendations:**
+**Рекомендации по темпу:**
 
-| Chapters | Topic | Suggested Time | Checkpoint |
+| Главы | Тема | Ориентировочное время | Контрольная точка |
 |----------|-------|---------------|------------|
-| 1–4 | Setup, types, control flow | 1 day | You can write a CLI temperature converter |
-| 5–7 | Data structures, ownership | 1–2 days | You can explain *why* `let s2 = s1` invalidates `s1` |
-| 8–9 | Modules, error handling | 1 day | You can create a multi-file project that propagates errors with `?` |
-| 10–12 | Traits, generics, closures | 1–2 days | You can write a generic function with trait bounds |
-| 13–14 | Concurrency, unsafe/FFI | 1 day | You can write a thread-safe counter with `Arc<Mutex<T>>` |
-| 15–16 | Deep dives | At your own pace | Reference material — read when relevant |
-| 17–19 | Best practices & reference | At your own pace | Consult as you write real code |
+| 1–4 | Установка, типы, управляющие конструкции | 1 день | Вы можете написать конвертер температур в командной строке |
+| 5–7 | Структуры данных, владение | 1–2 дня | Вы можете объяснить, *почему* `let s2 = s1` делает `s1` недействительным |
+| 8–9 | Модули, обработка ошибок | 1 день | Вы можете создать проект из нескольких файлов, передающий ошибки через `?` |
+| 10–12 | Трейты, обобщённые типы, замыкания | 1–2 дня | Вы можете написать обобщённую функцию с границами трейтов |
+| 13–14 | Параллелизм, unsafe и FFI | 1 день | Вы можете написать потокобезопасный счётчик на `Arc<Mutex<T>>` |
+| 15–16 | Подробные разборы | В своём темпе | Справочный материал: читайте по необходимости |
+| 17–19 | Лучшие практики и справочник | В своём темпе | Обращайтесь, когда пишете рабочий код |
 
-**How to use the exercises:**
-- Every chapter has hands-on exercises marked with difficulty: 🟢 Starter, 🟡 Intermediate, 🔴 Challenge
-- **Always try the exercise before expanding the solution.** Struggling with the borrow checker is part of learning — the compiler's error messages are your teacher
-- If you're stuck for more than 15 minutes, expand the solution, study it, then close it and try again from scratch
-- The [Rust Playground](https://play.rust-lang.org/) lets you run code without a local install
+**Как работать с упражнениями:**
+- В каждой главе есть практические упражнения с отметкой сложности: 🟢 для начала, 🟡 средний, 🔴 сложный
+- **Всегда пробуйте решить упражнение до раскрытия решения.** Борьба с проверкой заимствований — часть обучения, а сообщения компилятора учат вас
+- Если застряли больше чем на 15 минут, раскройте решение, разберите его, закройте и попробуйте заново с чистого листа
+- [Rust Playground](https://play.rust-lang.org/) позволяет запускать код без локальной установки
 
-**When you hit a wall:**
-- Read the compiler error message carefully — Rust's errors are exceptionally helpful
-- Re-read the relevant section; concepts like ownership (ch7) often click on the second pass
-- The [Rust standard library docs](https://doc.rust-lang.org/std/) are excellent — search for any type or method
-- For async patterns, see the companion [Async Rust Training](../async-book/)
+**Если упёрлись в стену:**
+- Читайте сообщение компилятора внимательно: ошибки Rust очень подробны
+- Перечитайте нужный раздел: понятия вроде владения из главы 7 часто понимаются при втором проходе
+- [Документация стандартной библиотеки Rust](https://doc.rust-lang.org/std/) отличная: ищите в ней любой тип или метод
+- Для асинхронных приёмов смотрите парный курс [Async Rust Training](../async-book/)
 
 ---
 
-# Table of Contents
+# Содержание
 
-## Part I — Foundations
+## Часть I. Основы
 
-### 1. Introduction and Motivation
-- [Speaker intro and general approach](ch01-introduction-and-motivation.md#speaker-intro-and-general-approach)
-- [The case for Rust](ch01-introduction-and-motivation.md#the-case-for-rust)
-- [How does Rust address these issues?](ch01-introduction-and-motivation.md#how-does-rust-address-these-issues)
-- [Other Rust USPs and features](ch01-introduction-and-motivation.md#other-rust-usps-and-features)
-- [Quick Reference: Rust vs C/C++](ch01-introduction-and-motivation.md#quick-reference-rust-vs-cc)
-- [Why C/C++ Developers Need Rust](ch01-1-why-c-cpp-developers-need-rust.md)
-  - [What Rust Eliminates — The Complete List](ch01-1-why-c-cpp-developers-need-rust.md#what-rust-eliminates--the-complete-list)
-  - [The Problems Shared by C and C++](ch01-1-why-c-cpp-developers-need-rust.md#the-problems-shared-by-c-and-c)
-  - [C++ Adds More Problems on Top](ch01-1-why-c-cpp-developers-need-rust.md#c-adds-more-problems-on-top)
-  - [How Rust Addresses All of This](ch01-1-why-c-cpp-developers-need-rust.md#how-rust-addresses-all-of-this)
+### 1. Введение и мотивация
+- [О докладчике и общий подход](ch01-introduction-and-motivation.md#о-докладчике-и-общий-подход)
+- [Зачем нужен Rust](ch01-introduction-and-motivation.md#зачем-нужен-rust)
+- [Как Rust решает эти задачи](ch01-introduction-and-motivation.md#как-rust-решает-эти-задачи)
+- [Другие особенности Rust](ch01-introduction-and-motivation.md#другие-особенности-rust)
+- [Краткий справочник: Rust и C с C++](ch01-introduction-and-motivation.md#краткий-справочник-rust-и-c-с-c)
+- [Зачем разработчику на C и C++ нужен Rust](ch01-1-why-c-cpp-developers-need-rust.md)
+  - [Что Rust устраняет: полный перечень](ch01-1-why-c-cpp-developers-need-rust.md#что-rust-устраняет-полный-перечень)
+  - [Проблемы, общие для C и C++](ch01-1-why-c-cpp-developers-need-rust.md#проблемы-общие-для-c-и-c)
+  - [C++ добавляет ещё проблемы](ch01-1-why-c-cpp-developers-need-rust.md#c-добавляет-ещё-проблемы)
+  - [Как Rust справляется со всем этим](ch01-1-why-c-cpp-developers-need-rust.md#как-rust-справляется-со-всем-этим)
 
-### 2. Getting Started
-- [Enough talk already: Show me some code](ch02-getting-started.md#enough-talk-already-show-me-some-code)
-- [Rust Local installation](ch02-getting-started.md#rust-local-installation)
-- [Rust packages (crates)](ch02-getting-started.md#rust-packages-crates)
-- [Example: cargo and crates](ch02-getting-started.md#example-cargo-and-crates)
+### 2. Первые шаги
+- [Хватит слов: покажите код](ch02-getting-started.md#хватит-слов-покажите-код)
+- [Локальная установка Rust](ch02-getting-started.md#локальная-установка-rust)
+- [Пакеты Rust, то есть крейты](ch02-getting-started.md#пакеты-rust-то-есть-крейты)
+- [Пример: cargo и крейты](ch02-getting-started.md#пример-cargo-и-крейты)
 
-### 3. Basic Types and Variables
-- [Built-in Rust types](ch03-built-in-types.md#built-in-rust-types)
-- [Rust type specification and assignment](ch03-built-in-types.md#rust-type-specification-and-assignment)
-- [Rust type specification and inference](ch03-built-in-types.md#rust-type-specification-and-inference)
-- [Rust variables and mutability](ch03-built-in-types.md#rust-variables-and-mutability)
+### 3. Базовые типы и переменные
+- [Встроенные типы Rust](ch03-built-in-types.md#встроенные-типы-rust)
+- [Указание типа и присваивание в Rust](ch03-built-in-types.md#указание-типа-и-присваивание-в-rust)
+- [Указание типа и вывод типов в Rust](ch03-built-in-types.md#указание-типа-и-вывод-типов-в-rust)
+- [Переменные и изменяемость в Rust](ch03-built-in-types.md#переменные-и-изменяемость-в-rust)
 
-### 4. Control Flow
-- [Rust if keyword](ch04-control-flow.md#rust-if-keyword)
-- [Rust loops using while and for](ch04-control-flow.md#rust-loops-using-while-and-for)
-- [Rust loops using loop](ch04-control-flow.md#rust-loops-using-loop)
-- [Rust expression blocks](ch04-control-flow.md#rust-expression-blocks)
+### 4. Управляющие конструкции
+- [Ключевое слово if в Rust](ch04-control-flow.md#ключевое-слово-if-в-rust)
+- [Циклы while и for в Rust](ch04-control-flow.md#циклы-while-и-for-в-rust)
+- [Цикл loop в Rust](ch04-control-flow.md#цикл-loop-в-rust)
+- [Блоки-выражения в Rust](ch04-control-flow.md#блоки-выражения-в-rust)
 
-### 5. Data Structures and Collections
-- [Rust array type](ch05-data-structures.md#rust-array-type)
-- [Rust tuples](ch05-data-structures.md#rust-tuples)
-- [Rust references](ch05-data-structures.md#rust-references)
-- [C++ References vs Rust References — Key Differences](ch05-data-structures.md#c-references-vs-rust-references--key-differences)
-- [Rust slices](ch05-data-structures.md#rust-slices)
-- [Rust constants and statics](ch05-data-structures.md#rust-constants-and-statics)
-- [Rust strings: String vs &str](ch05-data-structures.md#rust-strings-string-vs-str)
-- [Rust structs](ch05-data-structures.md#rust-structs)
-- [Rust Vec\<T\>](ch05-data-structures.md#rust-vec-type)
-- [Rust HashMap](ch05-data-structures.md#rust-hashmap-type)
-- [Exercise: Vec and HashMap](ch05-data-structures.md#exercise-vec-and-hashmap)
+### 5. Структуры данных и коллекции
+- [Тип массива в Rust](ch05-data-structures.md#тип-массива-в-rust)
+- [Кортежи в Rust](ch05-data-structures.md#кортежи-в-rust)
+- [Ссылки в Rust](ch05-data-structures.md#ссылки-в-rust)
+- [Ссылки C++ и ссылки Rust: главные отличия](ch05-data-structures.md#подробный-разбор-ссылки-c-и-ссылки-rust)
+- [Срезы в Rust](ch05-data-structures.md#срезы-в-rust)
+- [Константы и статические переменные в Rust](ch05-data-structures.md#константы-и-статические-переменные-в-rust)
+- [Строки в Rust: String и &str](ch05-data-structures.md#строки-в-rust-string-и-str)
+- [Структуры в Rust](ch05-data-structures.md#структуры-в-rust)
+- [Тип Vec\<T\> в Rust](ch05-data-structures.md#тип-vec-в-rust)
+- [HashMap в Rust](ch05-data-structures.md#тип-hashmap-в-rust)
+- [Упражнение: Vec и HashMap](ch05-data-structures.md#упражнение-vec-и-hashmap)
 
-### 6. Pattern Matching and Enums
-- [Rust enum types](ch06-enums-and-pattern-matching.md#rust-enum-types)
-- [Rust match statement](ch06-enums-and-pattern-matching.md#rust-match-statement)
-- [Exercise: Implement add and subtract using match and enum](ch06-enums-and-pattern-matching.md#exercise-implement-add-and-subtract-using-match-and-enum)
+### 6. Сопоставление с образцом и перечисления
+- [Типы перечислений в Rust](ch06-enums-and-pattern-matching.md#типы-перечислений-в-rust)
+- [Оператор match в Rust](ch06-enums-and-pattern-matching.md#оператор-match-в-rust)
+- [Упражнение: сложение и вычитание через match и enum](ch06-enums-and-pattern-matching.md#упражнение-сложение-и-вычитание-через-match-и-enum)
 
-### 7. Ownership and Memory Management
-- [Rust memory management](ch07-ownership-and-borrowing.md#rust-memory-management)
-- [Rust ownership, borrowing and lifetimes](ch07-ownership-and-borrowing.md#rust-ownership-borrowing-and-lifetimes)
-- [Rust move semantics](ch07-ownership-and-borrowing.md#rust-move-semantics)
-- [Rust Clone](ch07-ownership-and-borrowing.md#rust-clone)
-- [Rust Copy trait](ch07-ownership-and-borrowing.md#rust-copy-trait)
-- [Rust Drop trait](ch07-ownership-and-borrowing.md#rust-drop-trait)
-- [Exercise: Move, Copy and Drop](ch07-ownership-and-borrowing.md#exercise-move-copy-and-drop)
-- [Rust lifetime and borrowing](ch07-1-lifetimes-and-borrowing-deep-dive.md#rust-lifetime-and-borrowing)
-- [Rust lifetime annotations](ch07-1-lifetimes-and-borrowing-deep-dive.md#rust-lifetime-annotations)
-- [Exercise: Slice storage with lifetimes](ch07-1-lifetimes-and-borrowing-deep-dive.md#exercise-slice-storage-with-lifetimes)
-- [Lifetime Elision Rules Deep Dive](ch07-1-lifetimes-and-borrowing-deep-dive.md#lifetime-elision-rules-deep-dive)
-- [Rust Box\<T\>](ch07-2-smart-pointers-and-interior-mutability.md#rust-boxt)
-- [Interior Mutability: Cell\<T\> and RefCell\<T\>](ch07-2-smart-pointers-and-interior-mutability.md#interior-mutability-cellt-and-refcellt)
-- [Shared Ownership: Rc\<T\>](ch07-2-smart-pointers-and-interior-mutability.md#shared-ownership-rct)
-- [Exercise: Shared ownership and interior mutability](ch07-2-smart-pointers-and-interior-mutability.md#exercise-shared-ownership-and-interior-mutability)
+### 7. Владение и управление памятью
+- [Управление памятью в Rust](ch07-ownership-and-borrowing.md#управление-памятью-в-rust)
+- [Владение, заимствование и времена жизни в Rust](ch07-ownership-and-borrowing.md#владение-заимствование-и-времена-жизни-в-rust)
+- [Семантика перемещения в Rust](ch07-ownership-and-borrowing.md#семантика-перемещения-в-rust)
+- [Clone в Rust](ch07-ownership-and-borrowing.md#clone-в-rust)
+- [Трейт Copy в Rust](ch07-ownership-and-borrowing.md#трейт-copy-в-rust)
+- [Трейт Drop в Rust](ch07-ownership-and-borrowing.md#трейт-drop-в-rust)
+- [Упражнение: перемещение, Copy и Drop](ch07-ownership-and-borrowing.md#упражнение-перемещение-copy-и-drop)
+- [Времена жизни и заимствование в Rust](ch07-1-lifetimes-and-borrowing-deep-dive.md#времена-жизни-и-заимствование-в-rust)
+- [Аннотации времён жизни в Rust](ch07-1-lifetimes-and-borrowing-deep-dive.md#аннотации-времён-жизни-в-rust)
+- [Упражнение: хранение среза с временами жизни](ch07-1-lifetimes-and-borrowing-deep-dive.md#упражнение-хранение-среза-с-временами-жизни)
+- [Правила вывода времён жизни: подробный разбор](ch07-1-lifetimes-and-borrowing-deep-dive.md#правила-вывода-времён-жизни-подробный-разбор)
+- [Box\<T\> в Rust](ch07-2-smart-pointers-and-interior-mutability.md#тип-boxt-в-rust)
+- [Внутренняя изменяемость: Cell\<T\> и RefCell\<T\>](ch07-2-smart-pointers-and-interior-mutability.md#внутренняя-изменяемость-cellt-и-refcellt)
+- [Общее владение: Rc\<T\>](ch07-2-smart-pointers-and-interior-mutability.md#общее-владение-rct)
+- [Упражнение: общее владение и внутренняя изменяемость](ch07-2-smart-pointers-and-interior-mutability.md#упражнение-общее-владение-и-внутренняя-изменяемость)
 
-### 8. Modules and Crates
-- [Rust crates and modules](ch08-crates-and-modules.md#rust-crates-and-modules)
-- [Exercise: Modules and functions](ch08-crates-and-modules.md#exercise-modules-and-functions)
-- [Workspaces and crates (packages)](ch08-crates-and-modules.md#workspaces-and-crates-packages)
-- [Exercise: Using workspaces and package dependencies](ch08-crates-and-modules.md#exercise-using-workspaces-and-package-dependencies)
-- [Using community crates from crates.io](ch08-crates-and-modules.md#using-community-crates-from-cratesio)
-- [Crates dependencies and SemVer](ch08-crates-and-modules.md#crates-dependencies-and-semver)
-- [Exercise: Using the rand crate](ch08-crates-and-modules.md#exercise-using-the-rand-crate)
-- [Cargo.toml and Cargo.lock](ch08-crates-and-modules.md#cargotoml-and-cargolock)
-- [Cargo test feature](ch08-crates-and-modules.md#cargo-test-feature)
-- [Other Cargo features](ch08-crates-and-modules.md#other-cargo-features)
-- [Testing Patterns](ch08-1-testing-patterns.md)
+### 8. Модули и крейты
+- [Крейты и модули в Rust](ch08-crates-and-modules.md#крейты-и-модули-в-rust)
+- [Упражнение: модули и функции](ch08-crates-and-modules.md#упражнение-модули-и-функции)
+- [Рабочие пространства и крейты, то есть пакеты](ch08-crates-and-modules.md#рабочие-пространства-и-крейты-то-есть-пакеты)
+- [Упражнение: рабочие пространства и зависимости пакетов](ch08-crates-and-modules.md#упражнение-рабочее-пространство-и-зависимости-пакетов)
+- [Крейты сообщества с crates.io](ch08-crates-and-modules.md#крейты-сообщества-с-cratesio)
+- [Зависимости крейтов и SemVer](ch08-crates-and-modules.md#зависимости-крейтов-и-semver)
+- [Упражнение: крейт rand](ch08-crates-and-modules.md#упражнение-крейт-rand)
+- [Cargo.toml и Cargo.lock](ch08-crates-and-modules.md#cargotoml-и-cargolock)
+- [Возможность cargo test](ch08-crates-and-modules.md#возможность-cargo-test)
+- [Другие возможности cargo](ch08-crates-and-modules.md#другие-возможности-cargo)
+- [Приёмы тестирования](ch08-1-testing-patterns.md)
 
-### 9. Error Handling
-- [Connecting enums to Option and Result](ch09-error-handling.md#connecting-enums-to-option-and-result)
-- [Rust Option type](ch09-error-handling.md#rust-option-type)
-- [Rust Result type](ch09-error-handling.md#rust-result-type)
-- [Exercise: log() function implementation with Option](ch09-error-handling.md#exercise-log-function-implementation-with-option)
-- [Rust error handling](ch09-error-handling.md#rust-error-handling)
-- [Exercise: error handling](ch09-error-handling.md#exercise-error-handling)
-- [Error Handling Best Practices](ch09-1-error-handling-best-practices.md)
+### 9. Обработка ошибок
+- [Связь перечислений с Option и Result](ch09-error-handling.md#связь-перечислений-с-option-и-result)
+- [Тип Option в Rust](ch09-error-handling.md#тип-option-в-rust)
+- [Тип Result в Rust](ch09-error-handling.md#тип-result-в-rust)
+- [Упражнение: функция log() через Option](ch09-error-handling.md#упражнение-функция-log-через-option)
+- [Обработка ошибок в Rust](ch09-error-handling.md#обработка-ошибок-в-rust)
+- [Упражнение: обработка ошибок](ch09-error-handling.md#упражнение-обработка-ошибок)
+- [Лучшие практики обработки ошибок](ch09-1-error-handling-best-practices.md)
 
-### 10. Traits and Generics
-- [Rust traits](ch10-traits.md#rust-traits)
-- [C++ Operator Overloading → Rust std::ops Traits](ch10-traits.md#c-operator-overloading--rust-stdops-traits)
-- [Exercise: Logger trait implementation](ch10-traits.md#exercise-logger-trait-implementation)
-- [When to use enum vs dyn Trait](ch10-traits.md#when-to-use-enum-vs-dyn-trait)
-- [Exercise: Think Before You Translate](ch10-traits.md#exercise-think-before-you-translate)
-- [Rust generics](ch10-1-generics.md#rust-generics)
-- [Exercise: Generics](ch10-1-generics.md#exercise-generics)
-- [Combining Rust traits and generics](ch10-1-generics.md#combining-rust-traits-and-generics)
-- [Rust traits constraints in data types](ch10-1-generics.md#rust-traits-constraints-in-data-types)
-- [Exercise: Trait constraints and generics](ch10-1-generics.md#exercise-traits-constraints-and-generics)
-- [Rust type state pattern and generics](ch10-1-generics.md#rust-type-state-pattern-and-generics)
-- [Rust builder pattern](ch10-1-generics.md#rust-builder-pattern)
+### 10. Трейты и обобщённые типы
+- [Трейты в Rust](ch10-traits.md#трейты-в-rust)
+- [Перегрузка операторов в C++ и трейты std::ops в Rust](ch10-traits.md#перегрузка-операторов-в-c-и-трейты-stdops-в-rust)
+- [Упражнение: реализация трейта Logger](ch10-traits.md#упражнение-реализация-трейта-logger)
+- [Когда enum, а когда dyn Trait](ch10-traits.md#что-выбирать-impl-trait-dyn-trait-или-перечисление)
+- [Упражнение: подумайте до переноса](ch16-cases-3-5-lifetime-borrowing.md#упражнение-подумайте-до-переноса)
+- [Обобщённые типы в Rust](ch10-1-generics.md#обобщённые-типы-в-rust)
+- [Упражнение: обобщённые типы](ch10-1-generics.md#упражнение-обобщённые-типы)
+- [Сочетание трейтов и обобщённых типов в Rust](ch10-1-generics.md#сочетание-трейтов-и-обобщённых-типов)
+- [Ограничения трейтов в типах данных](ch10-1-generics.md#ограничения-трейтов-в-типах-данных)
+- [Упражнение: ограничения трейтов и обобщённые типы](ch10-1-generics.md#упражнение-ограничения-трейтов-и-обобщённые-типы)
+- [Типовое состояние и обобщённые типы в Rust](ch10-1-generics.md#типовое-состояние-и-обобщённые-типы-в-rust)
+- [Приём сборщика в Rust](ch10-1-generics.md#приём-сборщика-в-rust)
 
-### 11. Type System Advanced Features
-- [Rust From and Into traits](ch11-from-and-into-traits.md#rust-from-and-into-traits)
-- [Exercise: From and Into](ch11-from-and-into-traits.md#exercise-from-and-into)
-- [Rust Default trait](ch11-from-and-into-traits.md#rust-default-trait)
-- [Other Rust type conversions](ch11-from-and-into-traits.md#other-rust-type-conversions)
+### 11. Продвинутые возможности системы типов
+- [Трейты From и Into в Rust](ch11-from-and-into-traits.md#трейты-from-и-into-в-rust)
+- [Упражнение: From и Into](ch11-from-and-into-traits.md#упражнение-from-и-into)
+- [Трейт Default в Rust](ch11-from-and-into-traits.md#трейт-default-в-rust)
+- [Другие преобразования типов в Rust](ch11-from-and-into-traits.md#другие-преобразования-типов-в-rust)
 
-### 12. Functional Programming
-- [Rust closures](ch12-closures.md#rust-closures)
-- [Exercise: Closures and capturing](ch12-closures.md#exercise-closures-and-capturing)
-- [Rust iterators](ch12-closures.md#rust-iterators)
-- [Exercise: Rust iterators](ch12-closures.md#exercise-rust-iterators)
-- [Iterator Power Tools Reference](ch12-1-iterator-power-tools.md#iterator-power-tools-reference)
+### 12. Функциональное программирование
+- [Замыкания в Rust](ch12-closures.md#замыкания-в-rust)
+- [Упражнение: замыкания и захват](ch12-closures.md#упражнение-замыкания-и-захват)
+- [Итераторы в Rust](ch12-closures.md#итераторы-в-rust)
+- [Упражнение: итераторы Rust](ch12-closures.md#упражнение-итераторы-rust)
+- [Справочник по мощным средствам итераторов](ch12-1-iterator-power-tools.md#справочник-по-мощным-средствам-итераторов)
 
-### 13. Concurrency
-- [Rust concurrency](ch13-concurrency.md#rust-concurrency)
-- [Why Rust prevents data races: Send and Sync](ch13-concurrency.md#why-rust-prevents-data-races-send-and-sync)
-- [Exercise: Multi-threaded word count](ch13-concurrency.md#exercise-multi-threaded-word-count)
+### 13. Параллелизм
+- [Параллелизм в Rust](ch13-concurrency.md#параллелизм-в-rust)
+- [Почему Rust не допускает гонок данных: Send и Sync](ch13-concurrency.md#почему-rust-не-допускает-гонок-данных-send-и-sync)
+- [Упражнение: подсчёт слов в нескольких потоках](ch13-concurrency.md#упражнение-подсчёт-слов-в-нескольких-потоках)
 
-### 14. Unsafe Rust and FFI
-- [Unsafe Rust](ch14-unsafe-rust-and-ffi.md#unsafe-rust)
-- [Simple FFI example](ch14-unsafe-rust-and-ffi.md#simple-ffi-example-rust-library-function-consumed-by-c)
-- [Complex FFI example](ch14-unsafe-rust-and-ffi.md#complex-ffi-example)
-- [Ensuring correctness of unsafe code](ch14-unsafe-rust-and-ffi.md#ensuring-correctness-of-unsafe-code)
-- [Exercise: Writing a safe FFI wrapper](ch14-unsafe-rust-and-ffi.md#exercise-writing-a-safe-ffi-wrapper)
+### 14. Небезопасный Rust и FFI
+- [Небезопасный Rust](ch14-unsafe-rust-and-ffi.md#небезопасный-rust)
+- [Простой пример FFI](ch14-unsafe-rust-and-ffi.md#простой-пример-ffi-функция-библиотеки-rust-которую-вызывает-c)
+- [Сложный пример FFI](ch14-unsafe-rust-and-ffi.md#сложный-пример-ffi)
+- [Как обеспечить корректность небезопасного кода](ch14-unsafe-rust-and-ffi.md#как-обеспечить-корректность-небезопасного-кода)
+- [Упражнение: безопасная обёртка над FFI](ch14-unsafe-rust-and-ffi.md#упражнение-безопасная-обёртка-над-ffi)
 
-## Part II — Deep Dives
+## Часть II. Подробные разборы
 
-### 15. no_std — Rust for Bare Metal
-- [What is no_std?](ch15-no_std-rust-without-the-standard-library.md#what-is-no_std)
-- [When to use no_std vs std](ch15-no_std-rust-without-the-standard-library.md#when-to-use-no_std-vs-std)
-- [Exercise: no_std ring buffer](ch15-no_std-rust-without-the-standard-library.md#exercise-no_std-ring-buffer)
-- [Embedded Deep Dive](ch15-1-embedded-deep-dive.md)
+### 15. no_std: Rust без операционной системы
+- [Что такое no_std](ch15-no_std-rust-without-the-standard-library.md#что-такое-no_std)
+- [Когда нужен no_std, а когда std](ch15-no_std-rust-without-the-standard-library.md#когда-no_std-а-когда-std)
+- [Упражнение: кольцевой буфер в no_std](ch15-no_std-rust-without-the-standard-library.md#упражнение-кольцевой-буфер-в-no_std)
+- [Встроенные системы: подробный разбор](ch15-1-embedded-deep-dive.md)
 
-### 16. Case Studies: Real-World C++ to Rust Translation
-- [Case Study 1: Inheritance hierarchy → Enum dispatch](ch16-case-studies.md#case-study-1-inheritance-hierarchy--enum-dispatch)
-- [Case Study 2: shared_ptr tree → Arena/index pattern](ch16-case-studies.md#case-study-2-shared_ptr-tree--arenaindex-pattern)
-- [Case Study 3: Framework communication → Lifetime borrowing](ch16-1-case-study-lifetime-borrowing.md#case-study-3-framework-communication--lifetime-borrowing)
-- [Case Study 4: God object → Composable state](ch16-1-case-study-lifetime-borrowing.md#case-study-4-god-object--composable-state)
-- [Case Study 5: Trait objects — when they ARE right](ch16-1-case-study-lifetime-borrowing.md#case-study-5-trait-objects--when-they-are-right)
+### 16. Разборы случаев: перенос настоящего кода с C++ на Rust
+- [Случай 1. Иерархия наследования превращается в диспетчеризацию перечислением](ch16-case-studies.md#случай-1-иерархия-наследования-превращается-в-диспетчеризацию-перечислением)
+- [Случай 2. Дерево shared_ptr превращается в арену с индексами](ch16-case-studies.md#случай-2-дерево-на-shared_ptr-превращается-в-арену-с-индексами)
+- [Случай 3. Связь с платформой превращается в заимствование с временами жизни](ch16-cases-3-5-lifetime-borrowing.md#случай-3-связь-с-платформой-превращается-в-заимствование-по-времени-жизни)
+- [Случай 4. Объект на всё превращается в составное состояние](ch16-cases-3-5-lifetime-borrowing.md#случай-4-объект-на-всё-превращается-в-составное-состояние)
+- [Случай 5. Объекты трейтов: когда они действительно уместны](ch16-cases-3-5-lifetime-borrowing.md#случай-5-объекты-трейтов-когда-они-действительно-уместны)
 
-## Part III — Best Practices & Reference
+## Часть III. Лучшие практики и справочник
 
-### 17. Best Practices
-- [Rust Best Practices Summary](ch17-best-practices.md#rust-best-practices-summary)
-- [Avoiding excessive clone()](ch17-1-avoiding-excessive-clone.md#avoiding-excessive-clone)
-- [Avoiding unchecked indexing](ch17-2-avoiding-unchecked-indexing.md#avoiding-unchecked-indexing)
-- [Collapsing assignment pyramids](ch17-3-collapsing-assignment-pyramids.md#collapsing-assignment-pyramids)
-- [Capstone Exercise: Diagnostic Event Pipeline](ch17-3-collapsing-assignment-pyramids.md#capstone-exercise-diagnostic-event-pipeline)
-- [Logging and Tracing Ecosystem](ch17-4-logging-and-tracing-ecosystem.md#logging-and-tracing-ecosystem)
+### 17. Лучшие практики
+- [Сводка лучших практик Rust](ch17-best-practices.md#сводка-лучших-практик-rust)
+- [Как избегать лишних вызовов clone()](ch17-1-avoiding-excessive-clone.md#как-избегать-лишних-вызовов-clone)
+- [Как избегать индексации без проверки](ch17-2-avoiding-unchecked-indexing.md#как-избегать-индексации-без-проверки)
+- [Как разбирать пирамиды проверок](ch17-3-collapsing-assignment-pyramids.md#как-разбирать-пирамиды-проверок-через-замыкания)
+- [Итоговое упражнение: конвейер диагностических событий](ch17-3-collapsing-assignment-pyramids.md#итоговое-упражнение-конвейер-диагностических-событий)
+- [Экосистема журналирования и трассировки](ch17-4-logging-and-tracing-ecosystem.md#журналирование-и-трассировка-syslog-и-printf-превращаются-в-log-и-tracing)
 
-### 18. C++ → Rust Semantic Deep Dives
-- [Casting, Preprocessor, Modules, volatile, static, constexpr, SFINAE, and more](ch18-cpp-rust-semantic-deep-dives.md)
+### 18. C++ и Rust: подробный разбор семантики
+- [Приведение типов, препроцессор, модули, volatile, static, constexpr, SFINAE и не только](ch18-cpp-rust-semantic-deep-dives.md)
 
-### 19. Rust Macros
-- [Declarative macros (`macro_rules!`)](ch19-macros.md#declarative-macros-with-macro_rules)
-- [Common standard library macros](ch19-macros.md#common-standard-library-macros)
-- [Derive macros](ch19-macros.md#derive-macros)
-- [Attribute macros](ch19-macros.md#attribute-macros)
-- [Procedural macros](ch19-macros.md#procedural-macros-conceptual-overview)
-- [When to use what: macros vs functions vs generics](ch19-macros.md#when-to-use-what-macros-vs-functions-vs-generics)
-- [Exercises](ch19-macros.md#exercises)
+### 19. Макросы Rust
+- [Декларативные макросы, `macro_rules!`](ch19-macros.md#декларативные-макросы-macro_rules)
+- [Частые макросы стандартной библиотеки](ch19-macros.md#частые-макросы-стандартной-библиотеки)
+- [Выводимые макросы](ch19-macros.md#макросы-вывода-derive)
+- [Атрибутные макросы](ch19-macros.md#макросы-атрибуты)
+- [Процедурные макросы](ch19-macros.md#процедурные-макросы-общий-обзор)
+- [Что когда применять: макросы, функции, обобщённые типы](ch19-macros.md#что-выбирать-макросы-функции-или-обобщения)
+- [Упражнения](ch19-macros.md#упражнения)

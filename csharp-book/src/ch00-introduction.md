@@ -1,180 +1,181 @@
-# Rust for C# Programmers: Complete Training Guide
+# Rust для разработчиков на C#: полный учебный курс
 
-A comprehensive guide to learning Rust for developers with C# experience. This guide covers everything from basic syntax to advanced patterns, focusing on the conceptual shifts and practical differences between the two languages.
+Подробное руководство по изучению Rust для разработчиков с опытом в C#. Материал охватывает
+всё от базового синтаксиса до продвинутых приёмов и сосредоточен на смене понятий
+и практических различиях двух языков.
 
-## Course Overview
-- **The case for Rust** — Why Rust matters for C# developers: performance, safety, and correctness
-- **Getting started** — Installation, tooling, and your first program
-- **Basic building blocks** — Types, variables, control flow
-- **Data structures** — Arrays, tuples, structs, collections
-- **Pattern matching and enums** — Algebraic data types and exhaustive matching
-- **Ownership and borrowing** — Rust's memory management model
-- **Modules and crates** — Code organization and dependencies
-- **Error handling** — Result-based error propagation
-- **Traits and generics** — Rust's type system
-- **Closures and iterators** — Functional programming patterns
-- **Concurrency** — Fearless concurrency with type-system guarantees, async/await deep dive
-- **Unsafe Rust and FFI** — When and how to go beyond safe Rust
-- **Migration patterns** — Real-world C# to Rust patterns and incremental adoption
-- **Best practices** — Idiomatic Rust for C# developers
+## Обзор курса
+- **Зачем нужен Rust**: почему Rust важен для разработчиков на C#: производительность, безопасность и корректность
+- **Первые шаги**: установка, инструменты и первая программа
+- **Базовые строительные блоки**: типы, переменные, управляющие конструкции
+- **Структуры данных**: массивы, кортежи, структуры, коллекции
+- **Сопоставление с образцом и перечисления**: алгебраические типы данных и полное сопоставление
+- **Владение и заимствование**: модель управления памятью в Rust
+- **Модули и крейты**: организация кода и зависимости
+- **Обработка ошибок**: передача ошибок через Result
+- **Трейты и обобщённые типы**: система типов Rust
+- **Замыкания и итераторы**: приёмы функционального программирования
+- **Параллелизм**: параллелизм без страха с гарантиями системы типов, подробный разбор async/await
+- **Небезопасный Rust и FFI**: когда и как выходить за пределы безопасного Rust
+- **Приёмы перехода**: рабочие приёмы переноса кода с C# на Rust и постепенное внедрение
+- **Лучшие практики**: идиоматичный Rust для разработчиков на C#
 
 ---
 
-# Self-Study Guide
+# Руководство для самостоятельного изучения
 
-This material works both as an instructor-led course and for self-study. If you're working through it on your own, here's how to get the most out of it.
+Материал годится и для занятий с преподавателем, и для самостоятельной работы. Если вы
+проходите курс сами, вот как извлечь из него больше пользы.
 
-**Pacing recommendations:**
+**Рекомендации по темпу:**
 
-| Chapters | Topic | Suggested Time | Checkpoint |
+| Главы | Тема | Ориентировочное время | Контрольная точка |
 |----------|-------|---------------|------------|
-| 1–4 | Setup, types, control flow | 1 day | You can write a CLI temperature converter in Rust |
-| 5–6 | Data structures, enums, pattern matching | 1–2 days | You can define an enum with data and `match` exhaustively on it |
-| 7 | Ownership and borrowing | 1–2 days | You can explain *why* `let s2 = s1` invalidates `s1` |
-| 8–9 | Modules, error handling | 1 day | You can create a multi-file project that propagates errors with `?` |
-| 10–12 | Traits, generics, closures, iterators | 1–2 days | You can translate a LINQ chain to Rust iterators |
-| 13 | Concurrency and async | 1 day | You can write a thread-safe counter with `Arc<Mutex<T>>` |
-| 14 | Unsafe Rust, FFI, testing | 1 day | You can call a Rust function from C# via P/Invoke |
-| 15–16 | Migration, best practices, tooling | At your own pace | Reference material — consult as you write real code |
-| 17 | Capstone project | 1–2 days | You have a working CLI tool that fetches weather data |
+| 1–4 | Установка, типы, управляющие конструкции | 1 день | Вы можете написать на Rust конвертер температур в командной строке |
+| 5–6 | Структуры данных, перечисления, сопоставление с образцом | 1–2 дня | Вы можете объявить перечисление с данными и полностью сопоставить его через `match` |
+| 7 | Владение и заимствование | 1–2 дня | Вы можете объяснить, *почему* `let s2 = s1` делает `s1` недействительным |
+| 8–9 | Модули, обработка ошибок | 1 день | Вы можете создать проект из нескольких файлов, передающий ошибки через `?` |
+| 10–12 | Трейты, обобщённые типы, замыкания, итераторы | 1–2 дня | Вы можете перевести цепочку LINQ в итераторы Rust |
+| 13 | Параллелизм и async | 1 день | Вы можете написать потокобезопасный счётчик на `Arc<Mutex<T>>` |
+| 14 | Небезопасный Rust, FFI, тестирование | 1 день | Вы можете вызвать функцию Rust из C# через P/Invoke |
+| 15–16 | Переход, лучшие практики, инструменты | В своём темпе | Справочный материал: обращайтесь к нему, когда пишете рабочий код |
+| 17 | Итоговый проект | 1–2 дня | У вас есть работающая утилита командной строки, получающая данные о погоде |
 
-**How to use the exercises:**
-- Chapters include hands-on exercises in collapsible `<details>` blocks with solutions
-- **Always try the exercise before expanding the solution.** Struggling with the borrow checker is part of learning — the compiler's error messages are your teacher
-- If you're stuck for more than 15 minutes, expand the solution, study it, then close it and try again from scratch
-- The [Rust Playground](https://play.rust-lang.org/) lets you run code without a local install
+**Как работать с упражнениями:**
+- В главах есть практические упражнения в раскрывающихся блоках `<details>` с решениями
+- **Всегда пробуйте решить упражнение до раскрытия решения.** Борьба с проверкой заимствований — часть обучения, а сообщения компилятора учат вас
+- Если застряли больше чем на 15 минут, раскройте решение, разберите его, закройте и попробуйте заново с чистого листа
+- [Rust Playground](https://play.rust-lang.org/) позволяет запускать код без локальной установки
 
-**Difficulty indicators:**
-- 🟢 **Beginner** — Direct translation from C# concepts
-- 🟡 **Intermediate** — Requires understanding ownership or traits
-- 🔴 **Advanced** — Lifetimes, async internals, or unsafe code
+**Обозначения сложности:**
+- 🟢 **Начальный уровень**: прямой перенос понятий из C#
+- 🟡 **Средний уровень**: нужно понимать владение или трейты
+- 🔴 **Продвинутый уровень**: времена жизни, внутреннее устройство async или небезопасный код
 
-**When you hit a wall:**
-- Read the compiler error message carefully — Rust's errors are exceptionally helpful
-- Re-read the relevant section; concepts like ownership (ch7) often click on the second pass
-- The [Rust standard library docs](https://doc.rust-lang.org/std/) are excellent — search for any type or method
-- For deeper async patterns, see the companion [Async Rust Training](../async-book/)
-
----
-
-# Table of Contents
-
-## Part I — Foundations
-
-### 1. Introduction and Motivation 🟢
-- [The Case for Rust for C# Developers](ch01-introduction-and-motivation.md#the-case-for-rust-for-c-developers)
-- [Common C# Pain Points That Rust Addresses](ch01-introduction-and-motivation.md#common-c-pain-points-that-rust-addresses)
-- [When to Choose Rust Over C#](ch01-introduction-and-motivation.md#when-to-choose-rust-over-c)
-- [Language Philosophy Comparison](ch01-introduction-and-motivation.md#language-philosophy-comparison)
-- [Quick Reference: Rust vs C#](ch01-introduction-and-motivation.md#quick-reference-rust-vs-c)
-
-### 2. Getting Started 🟢
-- [Installation and Setup](ch02-getting-started.md#installation-and-setup)
-- [Your First Rust Program](ch02-getting-started.md#your-first-rust-program)
-- [Cargo vs NuGet/MSBuild](ch02-getting-started.md#cargo-vs-nugetmsbuild)
-- [Reading Input and CLI Arguments](ch02-getting-started.md#reading-input-and-cli-arguments)
-- [Essential Rust Keywords *(optional reference — consult as needed)*](ch02-1-essential-keywords-reference.md#essential-rust-keywords-for-c-developers)
-
-### 3. Built-in Types and Variables 🟢
-- [Variables and Mutability](ch03-built-in-types-and-variables.md#variables-and-mutability)
-- [Primitive Types Comparison](ch03-built-in-types-and-variables.md#primitive-types)
-- [String Types: String vs &str](ch03-built-in-types-and-variables.md#string-types-string-vs-str)
-- [Printing and String Formatting](ch03-built-in-types-and-variables.md#printing-and-string-formatting)
-- [Type Casting and Conversions](ch03-built-in-types-and-variables.md#type-casting-and-conversions)
-- [True Immutability vs Record Illusions](ch03-1-true-immutability-vs-record-illusions.md#true-immutability-vs-record-illusions)
-
-### 4. Control Flow 🟢
-- [Functions vs Methods](ch04-control-flow.md#functions-vs-methods)
-- [Expression vs Statement (Important!)](ch04-control-flow.md#expression-vs-statement-important)
-- [Conditional Statements](ch04-control-flow.md#conditional-statements)
-- [Loops and Iteration](ch04-control-flow.md#loops)
-
-### 5. Data Structures and Collections 🟢
-- [Tuples and Destructuring](ch05-data-structures-and-collections.md#tuples-and-destructuring)
-- [Arrays and Slices](ch05-data-structures-and-collections.md#arrays-and-slices)
-- [Structs vs Classes](ch05-data-structures-and-collections.md#structs-vs-classes)
-- [Constructor Patterns](ch05-1-constructor-patterns.md#constructor-patterns)
-- [`Vec<T>` vs `List<T>`](ch05-2-collections-vec-hashmap-and-iterators.md#vect-vs-listt)
-- [HashMap vs Dictionary](ch05-2-collections-vec-hashmap-and-iterators.md#hashmap-vs-dictionary)
-
-### 6. Enums and Pattern Matching 🟡
-- [Algebraic Data Types vs C# Unions](ch06-enums-and-pattern-matching.md#algebraic-data-types-vs-c-unions)
-- [Exhaustive Pattern Matching](ch06-1-exhaustive-matching-and-null-safety.md#exhaustive-pattern-matching-compiler-guarantees-vs-runtime-errors)
-- [`Option<T>` for Null Safety](ch06-1-exhaustive-matching-and-null-safety.md#null-safety-nullablet-vs-optiont)
-- [Guards and Advanced Patterns](ch06-enums-and-pattern-matching.md#guards-and-advanced-patterns)
-
-### 7. Ownership and Borrowing 🟡
-- [Understanding Ownership](ch07-ownership-and-borrowing.md#understanding-ownership)
-- [Move Semantics vs Reference Semantics](ch07-ownership-and-borrowing.md#move-semantics)
-- [Borrowing and References](ch07-ownership-and-borrowing.md#borrowing-basics)
-- [Memory Safety Deep Dive](ch07-1-memory-safety-deep-dive.md#references-vs-pointers)
-- [Lifetimes Deep Dive](ch07-2-lifetimes-deep-dive.md#lifetimes-telling-the-compiler-how-long-references-live) 🔴
-- [Smart Pointers, Drop, and Deref](ch07-3-smart-pointers-beyond-single-ownership.md#smart-pointers-when-single-ownership-isnt-enough) 🔴
-
-### 8. Crates and Modules 🟢
-- [Rust Modules vs C# Namespaces](ch08-crates-and-modules.md#rust-modules-vs-c-namespaces)
-- [Crates vs .NET Assemblies](ch08-crates-and-modules.md#crates-vs-net-assemblies)
-- [Package Management: Cargo vs NuGet](ch08-1-package-management-cargo-vs-nuget.md#package-management-cargo-vs-nuget)
-
-### 9. Error Handling 🟡
-- [Exceptions vs `Result<T, E>`](ch09-error-handling.md#exceptions-vs-resultt-e)
-- [The ? Operator](ch09-error-handling.md#the--operator-propagating-errors-concisely)
-- [Custom Error Types](ch06-1-exhaustive-matching-and-null-safety.md#custom-error-types)
-- [Crate-Level Error Types and Result Aliases](ch09-1-crate-level-error-types-and-result-alias.md#crate-level-error-types-and-result-aliases)
-- [Error Recovery Patterns](ch09-1-crate-level-error-types-and-result-alias.md#error-recovery-patterns)
-
-### 10. Traits and Generics 🟡
-- [Traits vs Interfaces](ch10-traits-and-generics.md#traits---rusts-interfaces)
-- [Inheritance vs Composition](ch10-2-inheritance-vs-composition.md#inheritance-vs-composition)
-- [Generic Constraints: where vs trait bounds](ch10-1-generic-constraints.md#generic-constraints-where-vs-trait-bounds)
-- [Common Standard Library Traits](ch10-traits-and-generics.md#common-standard-library-traits)
-
-### 11. From and Into Traits 🟡
-- [Type Conversions in Rust](ch11-from-and-into-traits.md#type-conversions-in-rust)
-- [Implementing From for Custom Types](ch11-from-and-into-traits.md#rust-from-and-into)
-
-### 12. Closures and Iterators 🟡
-- [Rust Closures](ch12-closures-and-iterators.md#rust-closures)
-- [LINQ vs Rust Iterators](ch12-closures-and-iterators.md#linq-vs-rust-iterators)
-- [Macros Primer](ch12-1-macros-primer.md#macros-code-that-writes-code)
+**Если упёрлись в стену:**
+- Читайте сообщение компилятора внимательно: ошибки Rust очень подробны
+- Перечитайте нужный раздел: понятия вроде владения из главы 7 часто понимаются при втором проходе
+- [Документация стандартной библиотеки Rust](https://doc.rust-lang.org/std/) отличная: ищите в ней любой тип или метод
+- Для более глубокого разбора async смотрите парный курс [Async Rust Training](../async-book/)
 
 ---
 
-## Part II — Concurrency & Systems
+# Содержание
 
-### 13. Concurrency 🔴
-- [Thread Safety: Convention vs Type System Guarantees](ch13-concurrency.md#thread-safety-convention-vs-type-system-guarantees)
-- [async/await: C# Task vs Rust Future](ch13-1-asyncawait-deep-dive.md#async-programming-c-task-vs-rust-future)
-- [Cancellation Patterns](ch13-1-asyncawait-deep-dive.md#cancellation-cancellationtoken-vs-drop--select)
-- [Pin and tokio::spawn](ch13-1-asyncawait-deep-dive.md#pin-why-rust-async-has-a-concept-c-doesnt)
+## Часть I. Основы
 
-### 14. Unsafe Rust, FFI, and Testing 🟡
-- [When and Why to Use Unsafe](ch14-unsafe-rust-and-ffi.md#when-you-need-unsafe)
-- [Interop with C# via FFI](ch14-unsafe-rust-and-ffi.md#interop-with-c-via-ffi)
-- [Testing in Rust vs C#](ch14-1-testing.md#testing-in-rust-vs-c)
-- [Property Testing and Mocking](ch14-1-testing.md#property-testing-proving-correctness-at-scale)
+### 1. Введение и мотивация 🟢
+- [Зачем Rust разработчику на C#](ch01-introduction-and-motivation.md#зачем-rust-разработчику-на-c)
+- [Частые проблемы C#, которые решает Rust](ch01-introduction-and-motivation.md#частые-проблемы-c-которые-решает-rust)
+- [Когда выбирать Rust вместо C#](ch01-introduction-and-motivation.md#когда-выбирать-rust-вместо-c)
+- [Сравнение философии языков](ch01-introduction-and-motivation.md#сравнение-философии-языков)
+- [Краткий справочник: Rust и C#](ch01-introduction-and-motivation.md#краткий-справочник-rust-и-c)
+
+### 2. Первые шаги 🟢
+- [Установка и настройка](ch02-getting-started.md#установка-и-настройка)
+- [Ваша первая программа на Rust](ch02-getting-started.md#ваша-первая-программа-на-rust)
+- [Cargo и NuGet/MSBuild](ch02-getting-started.md#cargo-в-сравнении-с-nuget-и-msbuild)
+- [Чтение ввода и аргументов командной строки](ch02-getting-started.md#чтение-ввода-и-аргументов-командной-строки)
+- [Ключевые слова Rust *(необязательный справочник, смотрите по необходимости)*](ch02-1-essential-keywords-reference.md#ключевые-слова-rust-для-разработчиков-на-c)
+
+### 3. Встроенные типы и переменные 🟢
+- [Переменные и изменяемость](ch03-built-in-types-and-variables.md#переменные-и-изменяемость)
+- [Сравнение примитивных типов](ch03-built-in-types-and-variables.md#примитивные-типы)
+- [Строковые типы: String и &str](ch03-built-in-types-and-variables.md#строковые-типы-string-и-str)
+- [Вывод и форматирование строк](ch03-built-in-types-and-variables.md#вывод-и-форматирование-строк)
+- [Приведение и преобразование типов](ch03-built-in-types-and-variables.md#приведение-и-преобразование-типов)
+- [Настоящая неизменяемость и иллюзии записей](ch03-1-true-immutability-vs-record-illusions.md#настоящая-неизменяемость-и-иллюзии-записей)
+
+### 4. Управляющие конструкции 🟢
+- [Функции и методы](ch04-control-flow.md#функции-и-методы)
+- [Выражение и оператор: это важно](ch04-control-flow.md#выражение-и-оператор-это-важно)
+- [Условные конструкции](ch04-control-flow.md#условные-конструкции)
+- [Циклы и перебор](ch04-control-flow.md#циклы)
+
+### 5. Структуры данных и коллекции 🟢
+- [Кортежи и деструктуризация](ch05-data-structures-and-collections.md#кортежи-и-деструктуризация)
+- [Массивы и срезы](ch05-data-structures-and-collections.md#массивы-и-срезы)
+- [Структуры и классы](ch05-data-structures-and-collections.md#структуры-и-классы)
+- [Приёмы конструкторов](ch05-1-constructor-patterns.md#приёмы-конструкторов)
+- [`Vec<T>` и `List<T>`](ch05-2-collections-vec-hashmap-and-iterators.md#vect-и-listt)
+- [HashMap и Dictionary](ch05-2-collections-vec-hashmap-and-iterators.md#hashmap-и-dictionary)
+
+### 6. Перечисления и сопоставление с образцом 🟡
+- [Алгебраические типы данных и объединения в C#](ch06-enums-and-pattern-matching.md#алгебраические-типы-данных-и-объединения-в-c)
+- [Полное сопоставление с образцом](ch06-1-exhaustive-matching-and-null-safety.md#полное-сопоставление-с-образцом-гарантии-компилятора-и-ошибки-при-работе)
+- [`Option<T>` вместо null](ch06-1-exhaustive-matching-and-null-safety.md#безопасность-при-null-nullablet-и-optiont)
+- [Условия и продвинутые образцы](ch06-enums-and-pattern-matching.md#условия-и-продвинутые-образцы)
+
+### 7. Владение и заимствование 🟡
+- [Как устроено владение](ch07-ownership-and-borrowing.md#как-устроено-владение)
+- [Семантика перемещения и семантика ссылок](ch07-ownership-and-borrowing.md#семантика-перемещения)
+- [Заимствование и ссылки](ch07-ownership-and-borrowing.md#основы-заимствования)
+- [Безопасность памяти: подробный разбор](ch07-1-memory-safety-deep-dive.md#ссылки-и-указатели)
+- [Времена жизни: подробный разбор](ch07-2-lifetimes-deep-dive.md#времена-жизни-как-объяснить-компилятору-сколько-живут-ссылки) 🔴
+- [Умные указатели, Drop и Deref](ch07-3-smart-pointers-beyond-single-ownership.md#умные-указатели-когда-одного-владельца-мало) 🔴
+
+### 8. Крейты и модули 🟢
+- [Модули Rust и пространства имён C#](ch08-crates-and-modules.md#модули-rust-и-пространства-имён-c)
+- [Крейты и сборки .NET](ch08-crates-and-modules.md#крейты-и-сборки-net)
+- [Управление пакетами: Cargo и NuGet](ch08-1-package-management-cargo-vs-nuget.md#управление-пакетами-cargo-и-nuget)
+
+### 9. Обработка ошибок 🟡
+- [Исключения и `Result<T, E>`](ch09-error-handling.md#исключения-и-resultt-e)
+- [Оператор ?](ch09-error-handling.md#оператор--короткая-передача-ошибок)
+- [Свои типы ошибок](ch06-1-exhaustive-matching-and-null-safety.md#свои-типы-ошибок)
+- [Типы ошибок уровня крейта и псевдонимы Result](ch09-1-crate-level-error-types-and-result-alias.md#типы-ошибок-уровня-крейта-и-псевдонимы-result)
+- [Приёмы восстановления после ошибок](ch09-1-crate-level-error-types-and-result-alias.md#приёмы-восстановления-после-ошибок)
+
+### 10. Трейты и обобщённые типы 🟡
+- [Трейты и интерфейсы](ch10-traits-and-generics.md#трейты-интерфейсы-rust)
+- [Наследование и композиция](ch10-2-inheritance-vs-composition.md#наследование-и-композиция)
+- [Границы обобщённых типов: where и границы трейтов](ch10-1-generic-constraints.md#границы-обобщённых-типов-where-и-границы-трейтов)
+- [Основные трейты стандартной библиотеки](ch10-traits-and-generics.md#основные-трейты-стандартной-библиотеки)
+
+### 11. Трейты From и Into 🟡
+- [Преобразование типов в Rust](ch11-from-and-into-traits.md#преобразование-типов-в-rust)
+- [Реализация From для своих типов](ch11-from-and-into-traits.md#from-и-into-в-rust)
+
+### 12. Замыкания и итераторы 🟡
+- [Замыкания в Rust](ch12-closures-and-iterators.md#замыкания-в-rust)
+- [LINQ и итераторы Rust](ch12-closures-and-iterators.md#linq-и-итераторы-rust)
+- [Начало работы с макросами](ch12-1-macros-primer.md#макросы-код-который-пишет-код)
 
 ---
 
-## Part III — Migration & Best Practices
+## Часть II. Параллелизм и системный уровень
 
-### 15. Migration Patterns and Case Studies 🟡
-- [Common C# Patterns in Rust](ch15-migration-patterns-and-case-studies.md#common-c-patterns-in-rust)
-- [Essential Crates for C# Developers](ch15-1-essential-crates-for-c-developers.md#essential-crates-for-c-developers)
-- [Incremental Adoption Strategy](ch15-2-incremental-adoption-strategy.md#incremental-adoption-strategy)
+### 13. Параллелизм 🔴
+- [Потокобезопасность: соглашение и гарантии системы типов](ch13-concurrency.md#потокобезопасность-соглашение-и-гарантии-системы-типов)
+- [async/await: Task в C# и Future в Rust](ch13-1-asyncawait-deep-dive.md#асинхронное-программирование-task-в-c-и-future-в-rust)
+- [Приёмы отмены](ch13-1-asyncawait-deep-dive.md#отмена-cancellationtoken-и-drop-с-select)
+- [Pin и tokio::spawn](ch13-1-asyncawait-deep-dive.md#pin-зачем-в-асинхронном-rust-есть-понятие-которого-нет-в-c)
 
-### 16. Best Practices and Reference 🟡
-- [Idiomatic Rust for C# Developers](ch16-best-practices.md#best-practices-for-c-developers)
-- [Performance Comparison: Managed vs Native](ch16-1-performance-comparison-and-migration.md#performance-comparison-managed-vs-native)
-- [Common Pitfalls and Solutions](ch16-2-learning-path-and-resources.md#common-pitfalls-for-c-developers)
-- [Learning Path and Resources](ch16-2-learning-path-and-resources.md#learning-path-and-next-steps)
-- [Rust Tooling Ecosystem](ch16-3-rust-tooling-ecosystem.md#essential-rust-tooling-for-c-developers)
+### 14. Небезопасный Rust, FFI и тестирование 🟡
+- [Когда и зачем нужен unsafe](ch14-unsafe-rust-and-ffi.md#когда-нужен-unsafe)
+- [Взаимодействие с C# через FFI](ch14-unsafe-rust-and-ffi.md#взаимодействие-с-c-через-ffi)
+- [Тестирование в Rust и C#](ch14-1-testing.md#тестирование-в-rust-и-c)
+- [Тестирование свойств и подмена зависимостей](ch14-1-testing.md#тестирование-свойств-доказательство-корректности-на-масштабе)
 
 ---
 
-## Capstone
+## Часть III. Переход и лучшие практики
 
-### 17. Capstone Project 🟡
-- [Build a CLI Weather Tool](ch17-capstone-project.md#capstone-project-build-a-cli-weather-tool) — combines structs, traits, error handling, async, modules, serde, and testing into a working application
+### 15. Приёмы перехода и разборы случаев 🟡
+- [Частые приёмы C# в Rust](ch15-migration-patterns-and-case-studies.md#частые-приёмы-c-в-rust)
+- [Основные крейты для разработчиков на C#](ch15-1-essential-crates-for-c-developers.md#основные-крейты-для-разработчиков-на-c)
+- [Стратегия постепенного перехода](ch15-2-incremental-adoption-strategy.md#стратегия-постепенного-перехода)
 
+### 16. Лучшие практики и справочник 🟡
+- [Идиоматичный Rust для разработчиков на C#](ch16-best-practices.md#лучшие-практики-для-разработчиков-на-c)
+- [Сравнение производительности управляемого и машинного кода](ch16-1-performance-comparison-and-migration.md#сравнение-производительности-управляемый-и-машинный-код)
+- [Частые ошибки и их решения](ch16-2-learning-path-and-resources.md#частые-ошибки-разработчиков-на-c)
+- [Путь обучения и материалы](ch16-2-learning-path-and-resources.md#путь-обучения-и-следующие-шаги)
+- [Среда инструментов Rust](ch16-3-rust-tooling-ecosystem.md#основные-инструменты-rust-для-разработчика-на-c)
 
+---
+
+## Итоговый проект
+
+### 17. Итоговый проект 🟡
+- [Утилита погоды в командной строке](ch17-capstone-project.md#итоговый-проект-утилита-погоды-в-командной-строке): соединяет структуры, трейты, обработку ошибок, async, модули, serde и тестирование в работающее приложение

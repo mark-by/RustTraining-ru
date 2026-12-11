@@ -1,24 +1,24 @@
-# Testing Type-Level Guarantees 🟡
+# Тестирование гарантий уровня типов 🟡
 
-> **What you'll learn:** How to test that invalid code *fails to compile* (trybuild), fuzz validated boundaries (proptest), verify RAII invariants, and prove zero-cost abstraction via `cargo-show-asm`.
+> **Что вы изучите:** как тестировать, что некорректный код *не компилируется* (trybuild); как фаззить проверенные границы (proptest); как проверять инварианты RAII; как доказать отсутствие затрат через `cargo-show-asm`.
 >
-> **Cross-references:** [ch03](ch03-single-use-types-cryptographic-guarantee.md) (compile-fail for nonces), [ch07](ch07-validated-boundaries-parse-dont-validate.md) (proptest for boundaries), [ch05](ch05-protocol-state-machines-type-state-for-r.md) (RAII for sessions)
+> **Связанные главы:** [глава 3](ch03-single-use-types-cryptographic-guarantee.md) о compile-fail тестах для nonce, [глава 7](ch07-validated-boundaries-parse-dont-validate.md) о proptest для границ, [глава 5](ch05-protocol-state-machines-type-state-for-r.md) о RAII для сессий
 
-## Testing Type-Level Guarantees
+## Тестирование гарантий уровня типов
 
-Correct-by-construction patterns shift bugs from runtime to compile time. But
-how do you **test** that invalid code actually fails to compile? And how do you
-ensure validated boundaries hold under fuzzing? This chapter covers the testing
-tools that complement type-level correctness.
+Приёмы correct-by-construction переносят ошибки из времени работы в компиляцию.
+Но как **проверить**, что некорректный код действительно не компилируется? И как убедиться,
+что проверенные границы выдерживают фаззинг? Глава описывает инструменты тестирования,
+дополняющие корректность уровня типов.
 
-### Compile-Fail Tests with `trybuild`
+### Тесты compile-fail через trybuild
 
-The [`trybuild`](https://crates.io/crates/trybuild) crate lets you assert that
-certain code **should not compile**. This is essential for maintaining type-level
-invariants across refactors — if someone accidentally adds `Clone` to your
-single-use `Nonce`, the compile-fail test catches it.
+Крейт [`trybuild`](https://crates.io/crates/trybuild) позволяет утверждать, что
+некоторый код **не должен компилироваться**. Это нужно, чтобы сохранять инварианты уровня
+типов при перестройке кода: если кто-то случайно выведет `Clone` для одноразового `Nonce`,
+тест compile-fail это поймает.
 
-**Setup:**
+**Настройка:**
 
 ```toml
 # Cargo.toml
@@ -26,7 +26,7 @@ single-use `Nonce`, the compile-fail test catches it.
 trybuild = "1"
 ```
 
-**Test file (`tests/compile_fail.rs`):**
+**Файл тестов (`tests/compile_fail.rs`):**
 
 ```rust,ignore
 #[test]
@@ -36,7 +36,7 @@ fn type_safety_tests() {
 }
 ```
 
-**Test case: Nonce reuse must not compile (`tests/ui/nonce_reuse.rs`):**
+**Тест: повторное использование nonce не должно компилироваться (`tests/ui/nonce_reuse.rs`):**
 
 ```rust,ignore
 // tests/ui/nonce_reuse.rs
@@ -45,13 +45,13 @@ use my_crate::Nonce;
 fn main() {
     let nonce = Nonce::new();
     encrypt(nonce);
-    encrypt(nonce); // should fail: use of moved value
+    encrypt(nonce); // должно упасть: значение уже перемещено
 }
 
 fn encrypt(_n: Nonce) {}
 ```
 
-**Expected error (`tests/ui/nonce_reuse.stderr`):**
+**Ожидаемая ошибка (`tests/ui/nonce_reuse.stderr`):**
 
 ```text
 error[E0382]: use of moved value: `nonce`
@@ -65,18 +65,18 @@ error[E0382]: use of moved value: `nonce`
   |             ^^^^^ value used here after move
 ```
 
-**More compile-fail test cases per chapter:**
+**Другие тесты compile-fail по главам:**
 
-| Pattern (Chapter) | Test assertion | File |
+| Приём, глава | Что утверждает тест | Файл |
 |-------------------|---------------|------|
-| Single-Use Nonce (ch03) | Can't use nonce twice | `nonce_reuse.rs` |
-| Capability Token (ch04) | Can't call `admin_op()` without token | `missing_token.rs` |
-| Type-State (ch05) | Can't `send_command()` on `Session<Idle>` | `wrong_state.rs` |
-| Dimensional (ch06) | Can't add `Celsius + Rpm` | `unit_mismatch.rs` |
-| Sealed Trait (Trick 2) | External crate can't impl sealed trait | `unseal_attempt.rs` |
-| Non-Exhaustive (Trick 3) | External match without wildcard fails | `missing_wildcard.rs` |
+| Одноразовый nonce, глава 3 | Nonce нельзя применить дважды | `nonce_reuse.rs` |
+| Токен полномочий, глава 4 | `admin_op()` без токена не вызывается | `missing_token.rs` |
+| Типовое состояние, глава 5 | `send_command()` у `Session<Idle>` нет | `wrong_state.rs` |
+| Размерности, глава 6 | `Celsius + Rpm` не складывается | `unit_mismatch.rs` |
+| Закрытый трейт, приём 2 | Внешний крейт не может реализовать закрытый трейт | `unseal_attempt.rs` |
+| Неполное перечисление, приём 3 | Внешний `match` без ветви по умолчанию не компилируется | `missing_wildcard.rs` |
 
-**CI integration:**
+**Интеграция в CI:**
 
 ```yaml
 # .github/workflows/ci.yml
@@ -84,12 +84,12 @@ error[E0382]: use of moved value: `nonce`
   run: cargo test --test compile_fail
 ```
 
-### Property-Based Testing of Validated Boundaries
+### Тестирование свойств для проверенных границ
 
-Validated boundaries (ch07) parse data once and reject invalid input. But
-how do you know your validation catches **all** invalid inputs? Property-based
-testing with [`proptest`](https://crates.io/crates/proptest) generates
-thousands of random inputs to stress the boundary:
+Проверенные границы из главы 7 разбирают данные один раз и отклоняют некорректный ввод.
+Но как узнать, что проверка ловит **весь** некорректный ввод? Тестирование свойств
+через [`proptest`](https://crates.io/crates/proptest) порождает тысячи случайных входов
+и нагружает границу:
 
 ```toml
 # Cargo.toml
@@ -100,42 +100,42 @@ proptest = "1"
 ```rust,ignore
 use proptest::prelude::*;
 
-/// From ch07: ValidFru wraps a spec-compliant FRU payload.
-/// These tests use the full ch07 ValidFru with board_area(),
-/// product_area(), and format_version() methods.
-/// Note: ch07 defines TryFrom<RawFruData>, so we wrap raw bytes first.
+/// Из главы 7: ValidFru оборачивает полезную нагрузку FRU по спецификации.
+/// Здесь применяется полный ValidFru из главы 7 с методами board_area(),
+/// product_area() и format_version().
+/// В главе 7 определён TryFrom<RawFruData>, поэтому сначала оборачиваем байты.
 
 proptest! {
-    /// Any byte sequence that passes validation must be usable without panic.
+    /// Любая последовательность байт, прошедшая проверку, применяется без паники.
     #[test]
     fn valid_fru_never_panics(data in proptest::collection::vec(any::<u8>(), 0..1024)) {
         if let Ok(fru) = ValidFru::try_from(RawFruData(data)) {
-            // These must never panic on a validated FRU
-            // (methods from ch07's ValidFru impl):
+            // На проверенной FRU эти вызовы паниковать не должны
+            // (методы из реализации ValidFru главы 7):
             let _ = fru.format_version();
             let _ = fru.board_area();
             let _ = fru.product_area();
         }
     }
 
-    /// Round-trip: format_version is preserved through reparsing.
+    /// Круговой тест: format_version сохраняется при повторном разборе.
     #[test]
     fn fru_round_trip(data in valid_fru_strategy()) {
         let raw = RawFruData(data.clone());
         let fru = ValidFru::try_from(raw).unwrap();
         let version = fru.format_version();
-        // Re-parse the same bytes — version must be identical
+        // Заново разбираем те же байты: версия должна совпасть
         let reparsed = ValidFru::try_from(RawFruData(data)).unwrap();
         prop_assert_eq!(version, reparsed.format_version());
     }
 }
 
-/// Custom strategy: generates byte vectors that satisfy the FRU spec header.
-/// The header format matches ch07's `TryFrom<RawFruData>` validation:
-///   - Byte 0: version = 0x01
-///   - Bytes 1-6: area offsets (×8 = actual byte offset)
-///   - Byte 7: checksum (sum of bytes 0-7 = 0 mod 256)
-/// The body is random but large enough for the offsets to be in-bounds.
+/// Своя стратегия: порождает байты, удовлетворяющие заголовку спецификации FRU.
+/// Формат заголовка совпадает с проверкой в TryFrom<RawFruData> главы 7:
+///   - байт 0: версия = 0x01
+///   - байты 1–6: смещения областей (×8 даёт байтовое смещение)
+///   - байт 7: контрольная сумма, сумма байтов 0–7 по модулю 256 равна 0
+/// Тело случайное, но достаточно длинное, чтобы смещения были в границах.
 fn valid_fru_strategy() -> impl Strategy<Value = Vec<u8>> {
     let header = vec![0x01, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00];
     proptest::collection::vec(any::<u8>(), 64..256)
@@ -149,32 +149,33 @@ fn valid_fru_strategy() -> impl Strategy<Value = Vec<u8>> {
 }
 ```
 
-**The testing pyramid for correct-by-construction code:**
+**Пирамида тестирования кода correct-by-construction:**
 
 ```text
 ┌───────────────────────────────────┐
-│    Compile-Fail Tests (trybuild)  │ ← "Invalid code must not compile"
+│    Тесты compile-fail (trybuild)  │ ← «некорректный код не компилируется»
 ├───────────────────────────────────┤
-│  Property Tests (proptest/quickcheck) │ ← "Valid inputs never panic"
+│  Тесты свойств (proptest, quickcheck) │ ← «корректный ввод не даёт паники»
 ├───────────────────────────────────┤
-│    Unit Tests (#[test])           │ ← "Specific inputs produce expected outputs"
+│    Модульные тесты (#[test])      │ ← «конкретный ввод даёт ожидаемый вывод»
 ├───────────────────────────────────┤
-│    Type System (patterns ch02–13) │ ← "Entire classes of bugs can't exist"
+│    Система типов (приёмы глав 2–13) │ ← «целых классов ошибок не существует»
 └───────────────────────────────────┘
 ```
 
-### RAII Verification
+### Проверка RAII
 
-RAII (Trick 12) guarantees cleanup. To test this, verify that the `Drop` impl
-actually fires:
+RAII, приём 12, гарантирует очистку. Чтобы это проверить, убедитесь, что реализация
+`Drop` действительно срабатывает:
 
 ```rust,ignore
 use std::sync::atomic::{AtomicBool, Ordering};
 
-// NOTE: These tests use a global AtomicBool, so they must not run in
-// parallel with each other. Use `#[serial_test::serial]` or run with
-// `cargo test -- --test-threads=1`. Alternatively, use a per-test
-// `Arc<AtomicBool>` passed via closure to avoid the global entirely.
+// Примечание: тесты применяют глобальную AtomicBool, поэтому не должны
+// идти параллельно. Применяйте #[serial_test::serial] или запускайте
+// с `cargo test -- --test-threads=1`. Либо заведите свою AtomicBool на тест
+// в Arc и передавайте её в замыкание, чтобы глобальная переменная не нужна была.
+
 static DROPPED: AtomicBool = AtomicBool::new(false);
 
 struct TestSession;
@@ -208,35 +209,34 @@ fn session_drops_on_panic() {
 }
 ```
 
-### Applying to Your Codebase
+### Применение в своём коде
 
-Here's a prioritized plan for adding type-level tests to the
-workspace:
+Порядок добавления тестов уровня типов в рабочее пространство по приоритету:
 
-| Crate | Test type | What to test |
+| Крейт | Вид теста | Что проверять |
 |-------|-----------|-------------|
-| `protocol_lib` | Compile-fail | `Session<Idle>` can't `send_command()` |
-| `protocol_lib` | Property | Any byte seq → `TryFrom` either succeeds or returns Err (no panic) |
-| `thermal_diag` | Compile-fail | Can't construct `FanReading` without `HasSpi` mixin |
-| `accel_diag` | Property | GPU sensor parsing: random bytes → validated-or-rejected |
-| `config_loader` | Property | Random strings → `FromStr` for `DiagLevel` never panics |
-| `pci_topology` | Compile-fail | `Register<Width16>` can't be passed where `Width32` expected |
-| `event_handler` | Compile-fail | Audit token can't be cloned |
-| `diag_framework` | Compile-fail | `DerBuilder<Missing, _>` can't call `finish()` |
+| `protocol_lib` | compile-fail | У `Session<Idle>` нет `send_command()` |
+| `protocol_lib` | свойство | Любая последовательность байт: `TryFrom` даёт либо Ok, либо Err, но не панику |
+| `thermal_diag` | compile-fail | `FanReading` без примеси `HasSpi` не создаётся |
+| `accel_diag` | свойство | Разбор датчиков GPU: случайные байты дают проверенный результат или отказ |
+| `config_loader` | свойство | Случайные строки в `FromStr` для `DiagLevel` не дают паники |
+| `pci_topology` | compile-fail | `Register<Width16>` не передать туда, где нужен `Width32` |
+| `event_handler` | compile-fail | Токен аудита не клонируется |
+| `diag_framework` | compile-fail | `DerBuilder<Missing, _>` не вызывает `finish()` |
 
-### Zero-Cost Abstraction: Proof by Assembly
+### Отсутствие затрат: доказательство по ассемблеру
 
-A common concern: "Do newtypes and phantom types add runtime overhead?"
-The answer is **no** — they compile to identical assembly as raw primitives.
-Here's how to verify:
+Частое опасение: «добавят ли newtype и фантомные типы затраты при работе?»
+Ответ: **нет**, они компилируются в тот же ассемблер, что и сырые примитивы.
+Как это проверить:
 
-**Setup:**
+**Настройка:**
 
 ```bash
 cargo install cargo-show-asm
 ```
 
-**Example: Newtype vs raw u32:**
+**Пример: newtype и сырой u32:**
 
 ```rust,ignore
 // src/lib.rs
@@ -246,62 +246,61 @@ pub struct Rpm(pub u32);
 #[derive(Clone, Copy)]
 pub struct Celsius(pub f64);
 
-// Newtype arithmetic
+// Арифметика newtype
 #[inline(never)]
 pub fn add_rpm(a: Rpm, b: Rpm) -> Rpm {
     Rpm(a.0 + b.0)
 }
 
-// Raw arithmetic (for comparison)
+// Сырая арифметика для сравнения
 #[inline(never)]
 pub fn add_raw(a: u32, b: u32) -> u32 {
     a + b
 }
 ```
 
-**Run:**
+**Запуск:**
 
 ```bash
 cargo asm my_crate::add_rpm
 cargo asm my_crate::add_raw
 ```
 
-**Result — identical assembly:**
+**Результат: одинаковый ассемблер:**
 
 ```asm
-; add_rpm (newtype)           ; add_raw (raw u32)
+; add_rpm (newtype)           ; add_raw (сырой u32)
 my_crate::add_rpm:            my_crate::add_raw:
   lea eax, [rdi + rsi]         lea eax, [rdi + rsi]
   ret                          ret
 ```
 
-The `Rpm` wrapper is completely erased at compile time. The same holds for
-`PhantomData<S>` (zero bytes), `ZST` tokens (zero bytes), and all other
-type-level markers used throughout this guide.
+Обёртка `Rpm` полностью стирается при компиляции. То же верно для `PhantomData<S>`
+с нулевым размером, токенов нулевого размера и всех остальных маркеров уровня типов
+из этого руководства.
 
-**Verify for your own types:**
+**Проверка своих типов:**
 
 ```bash
-# Show assembly for a specific function
+# Ассемблер конкретной функции
 cargo asm --lib ipmi_lib::session::execute
 
-# Show that PhantomData adds zero bytes
+# Доказательство, что PhantomData не добавляет байт
 cargo asm --lib --rust ipmi_lib::session::IpmiSession
 ```
 
-> **Key takeaway:** Every pattern in this guide has **zero runtime cost**.
-> The type system does all the work and is erased completely during compilation.
-> You get the safety of Haskell with the performance of C.
+> **Главное:** у каждого приёма из руководства **нет затрат при работе**.
+> Всю работу делает система типов, и при компиляции она стирается полностью.
+> Вы получаете безопасность Haskell при быстродействии C.
 
-## Key Takeaways
+## Главное
 
-1. **trybuild tests that invalid code won't compile** — essential for maintaining type-level invariants across refactors.
-2. **proptest fuzzes validation boundaries** — generates thousands of random inputs to stress `TryFrom` implementations.
-3. **RAII verification tests that Drop runs** — Arc counters or mock flags prove cleanup happened.
-4. **cargo-show-asm proves zero-cost** — phantom types, ZSTs, and newtypes produce the same assembly as raw C.
-5. **Add compile-fail tests for every "impossible" state** — if someone accidentally derives `Clone` on a single-use type, the test catches it.
+1. **trybuild проверяет, что некорректный код не компилируется**: это нужно для сохранения инвариантов уровня типов при перестройке.
+2. **proptest фаззит границы проверки**: тысячи случайных входов нагружают реализации `TryFrom`.
+3. **Тесты RAII проверяют, что Drop срабатывает**: счётчики Arc или флаги-подмены доказывают очистку.
+4. **cargo-show-asm доказывает отсутствие затрат**: фантомные типы, типы нулевого размера и newtype дают тот же ассемблер, что сырой C.
+5. **Добавляйте тест compile-fail для каждого «невозможного» состояния**: если кто-то случайно выведет `Clone` для одноразового типа, тест это поймает.
 
 ---
 
-*End of Type-Driven Correctness in Rust*
-
+*Конец книги «Корректность через типы в Rust»*

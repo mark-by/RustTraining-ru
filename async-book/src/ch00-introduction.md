@@ -1,96 +1,97 @@
-# Async Rust: From Futures to Production
+# Асинхронный Rust: от фьючеров до промышленной эксплуатации
 
-## Speaker Intro
+## Об авторе
 
-- Principal Firmware Architect in Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) team
-- Industry veteran with expertise in security, systems programming (firmware, operating systems, hypervisors), CPU and platform architecture, and C++ systems
-- Started programming in Rust in 2017 (@AWS EC2), and have been in love with the language ever since
+- Ведущий архитектор встроенного программного обеспечения в команде Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering)
+- Опытный специалист в области безопасности, системного программирования (встроенное программное обеспечение, операционные системы, гипервизоры), архитектуры процессоров и платформ, систем на C++
+- Программирует на Rust с 2017 года (AWS EC2) и с тех пор любит этот язык
 
 ---
 
-A deep-dive guide to asynchronous programming in Rust. Unlike most async tutorials that start with `tokio::main` and hand-wave the internals, this guide builds understanding from first principles — the `Future` trait, polling, state machines — then progresses to real-world patterns, runtime selection, and production pitfalls.
+Подробное руководство по асинхронному программированию на Rust. Большинство руководств начинают с `tokio::main` и не объясняют внутреннее устройство. Это руководство строит понимание с основ: трейт `Future`, опрос, конечные автоматы. Затем оно переходит к практическим приёмам, выбору среды исполнения и ошибкам промышленного кода.
 
-## Who This Is For
-- Rust developers who can write synchronous Rust but find async confusing
-- Developers from C#, Go, Python, or JavaScript who know `async/await` but not Rust's model
-- Anyone who's been bitten by `Future is not Send`, `Pin<Box<dyn Future>>`, or "why does my program hang?"
+## Кому подходит
 
-## Prerequisites
+- Разработчикам на Rust, которые пишут синхронный код, но путаются в асинхронности
+- Разработчикам на C#, Go, Python или JavaScript, которые знают `async/await`, но не модель Rust
+- Всем, кто сталкивался с ошибками `Future is not Send`, `Pin<Box<dyn Future>>` или зависанием программы
 
-You should be comfortable with:
-- Ownership, borrowing, and lifetimes
-- Traits and generics (including `impl Trait`)
-- Using `Result<T, E>` and the `?` operator
-- Basic multi-threading (`std::thread::spawn`, `Arc`, `Mutex`)
+## Требования
 
-No prior async Rust experience is needed.
+Вы должны уверенно владеть темами:
 
-## How to Use This Book
+- Владение, заимствование и времена жизни
+- Трейты и обобщения, включая `impl Trait`
+- `Result<T, E>` и оператор `?`
+- Базовая многопоточность: `std::thread::spawn`, `Arc`, `Mutex`
 
-**Read linearly the first time.** Parts I–III build on each other. Each chapter has:
+Опыт асинхронного Rust не нужен.
 
-| Symbol | Meaning |
+## Как читать книгу
+
+**Первый раз читайте последовательно.** Части I–III опираются друг на друга. В каждой главе есть:
+
+| Символ | Значение |
 |--------|---------|
-| 🟢 | Beginner — foundational concept |
-| 🟡 | Intermediate — requires earlier chapters |
-| 🔴 | Advanced — deep internals or production patterns |
+| 🟢 | Начальный уровень, базовое понятие |
+| 🟡 | Средний уровень, нужны предыдущие главы |
+| 🔴 | Продвинутый уровень, внутреннее устройство или промышленные приёмы |
 
-Each chapter includes:
-- A **"What you'll learn"** block at the top
-- **Mermaid diagrams** for visual learners
-- An **inline exercise** with a hidden solution
-- **Key Takeaways** summarizing the core ideas
-- **Cross-references** to related chapters
+Каждая глава содержит:
 
-## Pacing Guide
+- Блок **«Что вы изучите»** в начале
+- **Диаграммы Mermaid** для визуального восприятия
+- **Упражнение** со скрытым решением
+- Раздел **«Главное»** с основными идеями
+- **Ссылки** на связанные главы
 
-| Chapters | Topic | Suggested Time | Checkpoint |
+## План обучения
+
+| Главы | Тема | Рекомендуемое время | Контрольная точка |
 |----------|-------|----------------|------------|
-| 1–5 | How Async Works | 6–8 hours | You can explain `Future`, `Poll`, `Pin`, and why Rust has no built-in runtime |
-| 6–10 | The Ecosystem | 6–8 hours | You can build futures by hand, choose a runtime, and use tokio's API |
-| 11–13 | Production Async | 6–8 hours | You can write production-grade async code with streams, proper error handling, and graceful shutdown |
-| Capstone | Chat Server | 4–6 hours | You've built a real async application integrating all concepts |
+| 1–5 | Как работает асинхронность | 6–8 часов | Вы объясняете `Future`, `Poll`, `Pin` и отсутствие встроенной среды исполнения |
+| 6–10 | Экосистема | 6–8 часов | Вы пишете фьючеры вручную, выбираете среду и применяете API tokio |
+| 11–13 | Промышленная асинхронность | 6–8 часов | Вы пишете рабочий асинхронный код с потоками данных, обработкой ошибок и корректным завершением |
+| Итоговый проект | Чат-сервер | 4–6 часов | Вы построили приложение, которое объединяет все понятия |
 
-**Total estimated time: 22–30 hours**
+**Общее время: 22–30 часов**
 
-## Working Through Exercises
+## Работа с упражнениями
 
-Every content chapter has an inline exercise. The capstone (Ch 16) integrates everything into a single project. For maximum learning:
+В каждой главе с материалом есть упражнение. Итоговый проект (глава 16) объединяет всё в один проект. Для лучшего результата:
 
-1. **Try the exercise before expanding the solution** — struggling is where learning happens
-2. **Type the code, don't copy-paste** — muscle memory matters for Rust's syntax
-3. **Run every example** — `cargo new async-exercises` and test as you go
+1. **Сначала попробуйте упражнение, потом открывайте решение.** Трудность и даёт обучение
+2. **Набирайте код руками, не копируйте.** Мышечная память важна для синтаксиса Rust
+3. **Запускайте каждый пример.** Создайте проект командой `cargo new async-exercises` и проверяйте по ходу
 
-## Table of Contents
+## Содержание
 
-### Part I: How Async Works
+### Часть I: как работает асинхронность
 
-- [1. Why Async is Different in Rust](ch01-why-async-is-different-in-rust.md) 🟢 — The fundamental difference: Rust has no built-in runtime
-- [2. The Future Trait](ch02-the-future-trait.md) 🟡 — `poll()`, `Waker`, and the contract that makes it all work
-- [3. How Poll Works](ch03-how-poll-works.md) 🟡 — The polling state machine and a minimal executor
-- [4. Pin and Unpin](ch04-pin-and-unpin.md) 🔴 — Why self-referential structs need pinning
-- [5. The State Machine Reveal](ch05-the-state-machine-reveal.md) 🟢 — What the compiler actually generates from `async fn`
+- [1. Чем асинхронность в Rust отличается от других языков](ch01-why-async-is-different-in-rust.md) 🟢 — Принципиальное отличие: в Rust нет встроенной среды исполнения
+- [2. Трейт Future](ch02-the-future-trait.md) 🟡 — `poll()`, `Waker` и контракт, на котором всё держится
+- [3. Как работает опрос](ch03-how-poll-works.md) 🟡 — Конечный автомат опроса и простейший исполнитель
+- [4. Pin и Unpin](ch04-pin-and-unpin.md) 🔴 — Почему самоссылающиеся структуры требуют закрепления
+- [5. Что скрывает конечный автомат](ch05-the-state-machine-reveal.md) 🟢 — Что компилятор на самом деле порождает из `async fn`
 
-### Part II: The Ecosystem
+### Часть II: экосистема
 
-- [6. Building Futures by Hand](ch06-building-futures-by-hand.md) 🟡 — TimerFuture, Join, Select from scratch
-- [7. Executors and Runtimes](ch07-executors-and-runtimes.md) 🟡 — tokio, smol, async-std, embassy — how to choose
-- [8. Tokio Deep Dive](ch08-tokio-deep-dive.md) 🟡 — Runtime flavors, spawn, channels, sync primitives
-- [9. When Tokio Isn't the Right Fit](ch09-when-tokio-isnt-the-right-fit.md) 🟡 — LocalSet, FuturesUnordered, runtime-agnostic design
-- [10. Async Traits](ch10-async-traits.md) 🟡 — RPITIT, dyn dispatch, trait_variant, async closures
+- [6. Фьючеры вручную](ch06-building-futures-by-hand.md) 🟡 — TimerFuture, Join и Select с нуля
+- [7. Исполнители и среды исполнения](ch07-executors-and-runtimes.md) 🟡 — tokio, smol, async-std, embassy: как выбрать
+- [8. tokio подробно](ch08-tokio-deep-dive.md) 🟡 — Виды среды, spawn, каналы, примитивы синхронизации
+- [9. Когда tokio не подходит](ch09-when-tokio-isnt-the-right-fit.md) 🟡 — LocalSet, FuturesUnordered, код без привязки к среде
+- [10. Асинхронные трейты](ch10-async-traits.md) 🟡 — RPITIT, динамическая диспетчеризация, trait_variant, асинхронные замыкания
 
-### Part III: Production Async
+### Часть III: промышленная асинхронность
 
-- [11. Streams and AsyncIterator](ch11-streams-and-asynciterator.md) 🟡 — Async iteration, AsyncRead/Write, stream combinators
-- [12. Common Pitfalls](ch12-common-pitfalls.md) 🔴 — 9 production bugs and how to avoid them
-- [13. Production Patterns](ch13-production-patterns.md) 🔴 — Graceful shutdown, backpressure, Tower middleware
-- [14. Async Is an Optimization, Not an Architecture](ch14-async-is-an-optimization-not-an-architecture.md) 🔴 — Sync core / async shell, the function coloring tax
+- [11. Потоки данных и AsyncIterator](ch11-streams-and-asynciterator.md) 🟡 — Асинхронная итерация, AsyncRead/Write, комбинаторы потоков
+- [12. Типичные ошибки](ch12-common-pitfalls.md) 🔴 — 9 ошибок промышленного кода и способы их избежать
+- [13. Промышленные приёмы](ch13-production-patterns.md) 🔴 — Корректное завершение, обратное давление, промежуточные слои Tower
+- [14. Асинхронность — оптимизация, а не архитектура](ch14-async-is-an-optimization-not-an-architecture.md) 🔴 — Синхронное ядро и асинхронная оболочка, цена раскраски функций
 
-### Appendices
+### Приложения
 
-- [Summary and Reference Card](ch16-summary-and-reference-card.md) — Quick-lookup tables and decision trees
-- [Capstone Project: Async Chat Server](ch17-capstone-project.md) — Build a complete async application
+- [Главное и справочная карточка](ch16-summary-and-reference-card.md) — Таблицы быстрого поиска и схемы решений
+- [Итоговый проект: асинхронный чат-сервер](ch17-capstone-project.md) — Постройте полное асинхронное приложение
 
 ***
-
-

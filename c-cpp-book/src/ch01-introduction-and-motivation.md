@@ -1,87 +1,88 @@
-# Speaker intro and general approach
+# О докладчике и общий подход
 
-> **What you'll learn:** Course structure, the interactive format, and how familiar C/C++ concepts map to Rust equivalents. This chapter sets expectations and gives you a roadmap for the rest of the book.
+> **Что вы изучите:** структуру курса, интерактивный формат и то, как знакомые понятия C и C++ соотносятся с аналогами в Rust. Глава задаёт ожидания и даёт план на всю книгу.
 
-- Speaker intro
-    - Principal Firmware Architect in Microsoft SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) team
-    - Industry veteran with expertise in security, systems programming (firmware, operating systems, hypervisors), CPU and platform architecture, and C++ systems
-    - Started programming in Rust in 2017 (@AWS EC2), and have been in love with the language ever since
-- This course is intended to be as interactive as possible
-    - Assumption: You know C, C++, or both
-    - Examples are deliberately designed to map familiar concepts to Rust equivalents
-    - **Please feel free to ask clarifying questions at any point of time**
-- Speaker is looking forward to continued engagement with teams
+- О докладчике
+    - Ведущий архитектор встроенного программного обеспечения в команде SCHIE (Silicon and Cloud Hardware Infrastructure Engineering) компании Microsoft
+    - Опытный специалист с экспертизой в безопасности, системном программировании (встроенное программное обеспечение, операционные системы, гипервизоры), архитектуре процессоров и платформ, а также в системах на C++
+    - Начал программировать на Rust в 2017 году в @AWS EC2 и с тех пор любит этот язык
+- Курс рассчитан на максимальное взаимодействие
+    - Предположение: вы знаете C, C++ или оба языка
+    - Примеры намеренно сопоставляют знакомые понятия с их аналогами в Rust
+    - **Задавайте уточняющие вопросы в любой момент**
+- Докладчик рассчитывает на дальнейшую работу с командами
 
-# The case for Rust
-> **Want to skip straight to code?** Jump to [Show me some code](ch02-getting-started.md#enough-talk-already-show-me-some-code)
+# Зачем нужен Rust
+> **Хотите сразу перейти к коду?** Смотрите раздел [Покажите код](ch02-getting-started.md#хватит-слов-покажите-код)
 
-Whether you're coming from C or C++, the core pain points are the same: memory safety bugs that compile cleanly but crash, corrupt, or leak at runtime.
+Приходите ли вы из C или из C++, главные проблемы одинаковы. Ошибки безопасности памяти
+компилируются без ошибок, но при работе дают падение, порчу данных или утечку.
 
-- Over **70% of CVEs** are caused by memory safety issues — buffer overflows, dangling pointers, use-after-free
-- C++ `shared_ptr`, `unique_ptr`, RAII, and move semantics are steps in the right direction, but they are **bandaids, not cures** — they leave use-after-move, reference cycles, iterator invalidation, and exception safety gaps wide open
-- Rust provides the performance you rely on from C/C++, but with **compile-time guarantees** for safety
+- Более **70% уязвимостей CVE** вызваны проблемами безопасности памяти: переполнение буфера, висячие указатели, использование после освобождения
+- `shared_ptr`, `unique_ptr`, RAII и семантика перемещения в C++ это шаг в верном направлении, но это **временные заплатки, а не решение**: они оставляют открытыми использование после перемещения, циклические ссылки, инвалидацию итераторов и пробелы в безопасности исключений
+- Rust даёт ту же производительность, что вы привыкли получать от C и C++, но с **гарантиями безопасности при компиляции**
 
-> **📖 Deep dive:** See [Why C/C++ Developers Need Rust](ch01-1-why-c-cpp-developers-need-rust.md) for concrete vulnerability examples, the complete list of what Rust eliminates, and why C++ smart pointers aren't enough
+> **📖 Подробный разбор:** смотрите [Зачем разработчику на C и C++ нужен Rust](ch01-1-why-c-cpp-developers-need-rust.md): конкретные примеры уязвимостей, полный перечень того, что устраняет Rust, и объяснение, почему умных указателей C++ недостаточно
 
 ----
 
-# How does Rust address these issues?
+# Как Rust решает эти задачи?
 
-## Buffer overflows and bounds violations
-- All Rust arrays, slices, and strings have explicit bounds associated with them. The compiler inserts checks to ensure that any bounds violation results in a **runtime crash** (panic in Rust terms) — never undefined behavior
+## Переполнение буфера и выход за границы
+- У всех массивов, срезов и строк Rust есть явные границы. Компилятор вставляет проверки, поэтому выход за границы даёт **падение при работе**, то есть панику в терминах Rust, и никогда не даёт неопределённого поведения
 
-## Dangling pointers and references
-- Rust introduces lifetimes and borrow checking to eliminate dangling references at **compile time**
-- No dangling pointers, no use-after-free — the compiler simply won't let you
+## Висячие указатели и ссылки
+- Rust вводит времена жизни и проверку заимствований, чтобы устранить висячие ссылки на этапе **компиляции**
+- Ни висячих указателей, ни использования после освобождения: компилятор просто не позволит
 
-## Use-after-move
-- Rust's ownership system makes moves **destructive** — once you move a value, the compiler **refuses** to let you use the original. No zombie objects, no "valid but unspecified state"
+## Использование после перемещения
+- Система владения Rust делает перемещение **разрушающим**: после перемещения значения компилятор **запрещает** обращаться к исходному. Ни объектов-зомби, ни «годного, но неопределённого состояния»
 
-## Resource management
-- Rust's `Drop` trait is RAII done right — the compiler automatically frees resources when they go out of scope, and **prevents use-after-move** which C++ RAII cannot
-- No Rule of Five needed (no copy ctor, move ctor, copy assign, move assign, destructor to define)
+## Управление ресурсами
+- Трейт `Drop` в Rust это правильная реализация RAII: компилятор освобождает ресурсы при выходе из области видимости и **не даёт применить значение после перемещения**, чего RAII в C++ обеспечить не может
+- Правило пяти не нужно: не нужно определять ни конструктор копирования, ни конструктор перемещения, ни оператор копирующего присваивания, ни оператор перемещающего присваивания, ни деструктор
 
-## Error handling
-- Rust has no exceptions. All errors are values (`Result<T, E>`), making error handling explicit and visible in the type signature
+## Обработка ошибок
+- В Rust нет исключений. Все ошибки это значения `Result<T, E>`, поэтому обработка ошибок явная и видна в сигнатуре функции
 
-## Iterator invalidation
-- Rust's borrow checker **forbids modifying a collection while iterating over it**. You simply cannot write the bugs that plague C++ codebases:
+## Инвалидация итераторов
+- Проверка заимствований **не даёт изменять коллекцию во время перебора**. Ошибки, которые мучают код на C++, просто не написать:
 ```rust
-// Rust equivalent of erase-during-iteration: retain()
+// Аналог удаления во время перебора в Rust: retain()
 pending_faults.retain(|f| f.id != fault_to_remove.id);
 
-// Or: collect into a new Vec (functional style)
+// Или сбор в новый Vec, функциональный стиль
 let remaining: Vec<_> = pending_faults
     .into_iter()
     .filter(|f| f.id != fault_to_remove.id)
     .collect();
 ```
 
-## Data races
-- The type system prevents data races at **compile time** through the `Send` and `Sync` traits
+## Гонки данных
+- Система типов не даёт появиться гонкам данных на этапе **компиляции** через трейты `Send` и `Sync`
 
-## Memory Safety Visualization
+## Схема безопасности памяти
 
-### Rust Ownership — Safe by Design
+### Владение в Rust: безопасность по устройству языка
 
 ```rust
 fn safe_rust_ownership() {
-    // Move is destructive: original is gone
+    // Перемещение разрушающе: исходного значения больше нет
     let data = vec![1, 2, 3];
-    let data2 = data;           // Move happens
-    // data.len();              // Compile error: value used after move
+    let data2 = data;           // Происходит перемещение
+    // data.len();              // Ошибка компиляции: значение применено после перемещения
     
-    // Borrowing: safe shared access
+    // Заимствование: безопасный общий доступ
     let owned = String::from("Hello, World!");
-    let slice: &str = &owned;  // Borrow — no allocation
-    println!("{}", slice);     // Always safe
+    let slice: &str = &owned;  // Заимствование, без выделения памяти
+    println!("{}", slice);     // Всегда безопасно
     
-    // No dangling references possible
+    // Висячих ссылок быть не может
     /*
     let dangling_ref;
     {
         let temp = String::from("temporary");
-        dangling_ref = &temp;  // Compile error: temp doesn't live long enough
+        dangling_ref = &temp;  // Ошибка компиляции: temp живёт недостаточно долго
     }
     */
 }
@@ -89,22 +90,22 @@ fn safe_rust_ownership() {
 
 ```mermaid
 graph TD
-    A[Rust Ownership Safety] --> B[Destructive Moves]
-    A --> C[Automatic Memory Management]
-    A --> D[Compile-time Lifetime Checking]
-    A --> E[No Exceptions — Result Types]
+    A[Безопасность владения в Rust] --> B[Разрушающие перемещения]
+    A --> C[Автоматическое управление памятью]
+    A --> D[Проверка времён жизни при компиляции]
+    A --> E[Без исключений: типы Result]
     
-    B --> B1["Use-after-move is compile error"]
-    B --> B2["No zombie objects"]
+    B --> B1["Применение после перемещения это ошибка компиляции"]
+    B --> B2["Объектов-зомби нет"]
     
-    C --> C1["Drop trait = RAII done right"]
-    C --> C2["No Rule of Five needed"]
+    C --> C1["Трейт Drop это правильная RAII"]
+    C --> C2["Правило пяти не нужно"]
     
-    D --> D1["Borrow checker prevents dangling"]
-    D --> D2["References always valid"]
+    D --> D1["Проверка заимствований не даёт висячих ссылок"]
+    D --> D2["Ссылки всегда годны"]
     
-    E --> E1["Result<T,E> — errors in types"]
-    E --> E2["? operator for propagation"]
+    E --> E1["Result&lt;T,E&gt;: ошибки в типах"]
+    E --> E2["Оператор ? для передачи ошибок"]
     
     style A fill:#51cf66,color:#000
     style B fill:#91e5a3,color:#000
@@ -113,64 +114,64 @@ graph TD
     style E fill:#91e5a3,color:#000
 ```
 
-## Memory Layout: Rust References
+## Раскладка памяти: ссылки в Rust
 
 ```mermaid
 graph TD
-    RM1[Stack] --> RP1["&i32 ref"]
-    RM2[Stack/Heap] --> RV1["i32 value = 42"]
-    RP1 -.->|"Safe reference — Lifetime checked"| RV1
-    RM3[Borrow Checker] --> RC1["Prevents dangling refs at compile time"]
+    RM1[Стек] --> RP1["ссылка &i32"]
+    RM2["Стек или куча"] --> RV1["значение i32 = 42"]
+    RP1 -.->|"Безопасная ссылка, время жизни проверено"| RV1
+    RM3[Проверка заимствований] --> RC1["Не даёт висячих ссылок при компиляции"]
     
     style RC1 fill:#51cf66,color:#000
     style RP1 fill:#91e5a3,color:#000
 ```
 
-### `Box<T>` Heap Allocation Visualization
+### Выделение в куче через `Box<T>`
 
 ```rust
 fn box_allocation_example() {
-    // Stack allocation
+    // Размещение на стеке
     let stack_value = 42;
     
-    // Heap allocation with Box
+    // Размещение в куче через Box
     let heap_value = Box::new(42);
     
-    // Moving ownership
+    // Передача владения
     let moved_box = heap_value;
-    // heap_value is no longer accessible
+    // heap_value больше недоступна
 }
 ```
 
 ```mermaid
 graph TD
-    subgraph "Stack Frame"
+    subgraph "Кадр стека"
         SV["stack_value: 42"]
         BP["heap_value: Box<i32>"]
         BP2["moved_box: Box<i32>"]
     end
     
-    subgraph "Heap"
+    subgraph "Куча"
         HV["42"]
     end
     
-    BP -->|"Owns"| HV
-    BP -.->|"Move ownership"| BP2
-    BP2 -->|"Now owns"| HV
+    BP -->|"Владеет"| HV
+    BP -.->|"Передача владения"| BP2
+    BP2 -->|"Теперь владеет"| HV
     
-    subgraph "After Move"
-        BP_X["heap_value: [WARNING] MOVED"]
+    subgraph "После перемещения"
+        BP_X["heap_value: [ПРЕДУПРЕЖДЕНИЕ] ПЕРЕМЕЩЕНО"]
         BP2_A["moved_box: Box<i32>"]
     end
     
-    BP2_A -->|"Owns"| HV
+    BP2_A -->|"Владеет"| HV
     
     style BP_X fill:#ff6b6b,color:#000
     style HV fill:#91e5a3,color:#000
     style BP2_A fill:#51cf66,color:#000
 ```
 
-## Slice Operations Visualization
+## Операции со срезами
 
 ```rust
 fn slice_operations() {
@@ -186,10 +187,10 @@ fn slice_operations() {
 ```mermaid
 graph TD
     V["Vec: [1, 2, 3, 4, 5, 6, 7, 8]"]
-    V --> FS["&data[..] → all elements"]
-    V --> PS["&data[2..6] → [3, 4, 5, 6]"]
-    V --> SS["&data[..4] → [1, 2, 3, 4]"]
-    V --> ES["&data[3..] → [4, 5, 6, 7, 8]"]
+    V --> FS["&data[..] даёт все элементы"]
+    V --> PS["&data[2..6] даёт [3, 4, 5, 6]"]
+    V --> SS["&data[..4] даёт [1, 2, 3, 4]"]
+    V --> ES["&data[3..] даёт [4, 5, 6, 7, 8]"]
     
     style V fill:#e3f2fd,color:#000
     style FS fill:#91e5a3,color:#000
@@ -198,34 +199,34 @@ graph TD
     style ES fill:#91e5a3,color:#000
 ```
 
-# Other Rust USPs and features
-- No data races between threads (compile-time `Send`/`Sync` checking)
-- No use-after-move (unlike C++ `std::move` which leaves zombie objects)
-- No uninitialized variables
-    - All variables must be initialized before use
-- No trivial memory leaks
-    - `Drop` trait = RAII done right, no Rule of Five needed
-    - Compiler automatically releases memory when it goes out of scope
-- No forgotten locks on mutexes
-    - Lock guards are the *only* way to access the data (`Mutex<T>` wraps the data, not the access)
-- No exception handling complexity
-    - Errors are values (`Result<T, E>`), visible in function signatures, propagated with `?`
-- Excellent support for type inference, enums, pattern matching, zero cost abstractions
-- Built-in support for dependency management, building, testing, formatting, linting
-    - `cargo` replaces make/CMake + lint + test frameworks
+# Другие особенности Rust
+- Гонок данных между потоками нет: проверка `Send` и `Sync` при компиляции
+- Применения после перемещения нет, в отличие от `std::move` в C++, который оставляет объекты-зомби
+- Неинициализированных переменных нет
+    - Каждую переменную нужно инициализировать до применения
+- Обычных утечек памяти нет
+    - Трейт `Drop` это правильная RAII, правило пяти не нужно
+    - Компилятор освобождает память при выходе из области видимости
+- Забытых блокировок мьютексов нет
+    - Стражи блокировки это *единственный* способ добраться до данных: `Mutex<T>` обёртывает данные, а не доступ
+- Сложности обработки исключений нет
+    - Ошибки это значения `Result<T, E>`, они видны в сигнатурах функций и передаются через `?`
+- Отличная поддержка вывода типов, перечислений, сопоставления с образцом и абстракций нулевой стоимости
+- Встроенная поддержка управления зависимостями, сборки, тестирования, форматирования и статического анализа
+    - `cargo` заменяет make, CMake, средства статического анализа и среды тестирования
 
-# Quick Reference: Rust vs C/C++
+# Краткий справочник: Rust и C с C++
 
-| **Concept** | **C** | **C++** | **Rust** | **Key Difference** |
+| **Понятие** | **C** | **C++** | **Rust** | **Главное отличие** |
 |-------------|-------|---------|----------|-------------------|
-| Memory management | `malloc()/free()` | `unique_ptr`, `shared_ptr` | `Box<T>`, `Rc<T>`, `Arc<T>` | Automatic, no cycles |
-| Arrays | `int arr[10]` | `std::vector<T>`, `std::array<T>` | `Vec<T>`, `[T; N]` | Bounds checking by default |
-| Strings | `char*` with `\0` | `std::string`, `string_view` | `String`, `&str` | UTF-8 guaranteed, lifetime-checked |
-| References | `int* ptr` | `T&`, `T&&` (move) | `&T`, `&mut T` | Borrow checking, lifetimes |
-| Polymorphism | Function pointers | Virtual functions, inheritance | Traits, trait objects | Composition over inheritance |
-| Generic programming | Macros (`void*`) | Templates | Generics + trait bounds | Better error messages |
-| Error handling | Return codes, `errno` | Exceptions, `std::optional` | `Result<T, E>`, `Option<T>` | No hidden control flow |
-| NULL/null safety | `ptr == NULL` | `nullptr`, `std::optional<T>` | `Option<T>` | Forced null checking |
-| Thread safety | Manual (pthreads) | Manual synchronization | Compile-time guarantees | Data races impossible |
-| Build system | Make, CMake | CMake, Make, etc. | Cargo | Integrated toolchain |
-| Undefined behavior | Runtime crashes | Subtle UB (signed overflow, aliasing) | Compile-time errors | Safety guaranteed |
+| Управление памятью | `malloc()` и `free()` | `unique_ptr`, `shared_ptr` | `Box<T>`, `Rc<T>`, `Arc<T>` | Автоматически, без циклов |
+| Массивы | `int arr[10]` | `std::vector<T>`, `std::array<T>` | `Vec<T>`, `[T; N]` | Проверка границ по умолчанию |
+| Строки | `char*` с `\0` | `std::string`, `string_view` | `String`, `&str` | Гарантия UTF-8, проверка времён жизни |
+| Ссылки | `int* ptr` | `T&`, `T&&` для перемещения | `&T`, `&mut T` | Проверка заимствований, времена жизни |
+| Полиморфизм | Указатели на функции | Виртуальные функции, наследование | Трейты, объекты трейтов | Композиция вместо наследования |
+| Обобщённое программирование | Макросы и `void*` | Шаблоны | Обобщённые типы и границы трейтов | Понятнее сообщения об ошибках |
+| Обработка ошибок | Коды возврата, `errno` | Исключения, `std::optional` | `Result<T, E>`, `Option<T>` | Скрытых переходов управления нет |
+| Безопасность при NULL | `ptr == NULL` | `nullptr`, `std::optional<T>` | `Option<T>` | Проверка на null обязательна |
+| Потокобезопасность | Вручную на pthreads | Синхронизация вручную | Гарантии при компиляции | Гонки данных невозможны |
+| Система сборки | Make, CMake | CMake, Make и прочие | Cargo | Единый набор инструментов |
+| Неопределённое поведение | Падения при работе | Скрытое UB: переполнение со знаком, наложение ссылок | Ошибки компиляции | Безопасность гарантирована |

@@ -1,34 +1,34 @@
-## Common C# Patterns in Rust
+## Частые приёмы C# в Rust
 
-> **What you'll learn:** How to translate the Repository pattern, Builder pattern, dependency injection,
-> LINQ chains, Entity Framework queries, and configuration patterns from C# to idiomatic Rust.
+> **Что вы изучите:** как перевести шаблон хранилища, шаблон сборщика, внедрение зависимостей,
+> цепочки LINQ, запросы Entity Framework и работу с конфигурацией с C# на идиоматичный Rust.
 >
-> **Difficulty:** 🟡 Intermediate
+> **Сложность:** 🟡 Средний уровень
 
 ```mermaid
 graph LR
-    subgraph "C# Pattern"
-        I["interface IRepo&lt;T&gt;"] --> DI["DI Container"]
+    subgraph "Приём C#"
+        I["interface IRepo&lt;T&gt;"] --> DI["Контейнер DI"]
         EX["try / catch"] --> LOG["ILogger"]
         LINQ["LINQ .Where().Select()"] --> LIST["List&lt;T&gt;"]
     end
-    subgraph "Rust Equivalent"
+    subgraph "Аналог в Rust"
         TR["trait Repo&lt;T&gt;"] --> GEN["Generic&lt;R: Repo&gt;"]
-        RES["Result&lt;T, E&gt; + ?"] --> THISERR["thiserror / anyhow"]
+        RES["Result&lt;T, E&gt; и ?"] --> THISERR["thiserror / anyhow"]
         ITER[".iter().filter().map()"] --> VEC["Vec&lt;T&gt;"]
     end
-    I -->|"becomes"| TR
-    EX -->|"becomes"| RES
-    LINQ -->|"becomes"| ITER
+    I -->|"становится"| TR
+    EX -->|"становится"| RES
+    LINQ -->|"становится"| ITER
 
     style TR fill:#c8e6c9,color:#000
     style RES fill:#c8e6c9,color:#000
     style ITER fill:#c8e6c9,color:#000
 ```
 
-### Repository Pattern
+### Шаблон хранилища
 ```csharp
-// C# Repository Pattern
+// Шаблон хранилища в C#
 public interface IRepository<T> where T : IEntity
 {
     Task<T> GetByIdAsync(int id);
@@ -52,12 +52,12 @@ public class UserRepository : IRepository<User>
         return await _context.Users.FindAsync(id);
     }
     
-    // ... other implementations
+    // ... остальные реализации
 }
 ```
 
 ```rust
-// Rust Repository Pattern with traits and generics
+// Шаблон хранилища в Rust через трейты и обобщённые типы
 use async_trait::async_trait;
 use std::fmt::Debug;
 
@@ -101,13 +101,13 @@ impl std::fmt::Display for RepositoryError {
 impl std::error::Error for RepositoryError {}
 
 pub struct UserRepository {
-    // database connection pool, etc.
+    // пул соединений с базой данных и прочее
 }
 
 #[async_trait]
 impl Repository<User, RepositoryError> for UserRepository {
     async fn get_by_id(&self, id: u64) -> Result<Option<User>, RepositoryError> {
-        // Simulate database lookup
+        // Имитируем поиск в базе данных
         if id == 0 {
             return Ok(None);
         }
@@ -120,12 +120,12 @@ impl Repository<User, RepositoryError> for UserRepository {
     }
     
     async fn get_all(&self) -> Result<Vec<User>, RepositoryError> {
-        // Implementation here
+        // Здесь реализация
         Ok(vec![])
     }
     
     async fn add(&self, entity: User) -> Result<User, RepositoryError> {
-        // Validation and database insertion
+        // Проверка и вставка в базу данных
         if entity.name.is_empty() {
             return Err(RepositoryError::ValidationError("Name cannot be empty".to_string()));
         }
@@ -133,20 +133,20 @@ impl Repository<User, RepositoryError> for UserRepository {
     }
     
     async fn update(&self, entity: User) -> Result<User, RepositoryError> {
-        // Implementation here
+        // Здесь реализация
         Ok(entity)
     }
     
     async fn delete(&self, id: u64) -> Result<(), RepositoryError> {
-        // Implementation here
+        // Здесь реализация
         Ok(())
     }
 }
 ```
 
-### Builder Pattern
+### Шаблон сборщика
 ```csharp
-// C# Builder Pattern (fluent interface)
+// Шаблон сборщика в C#, текучий интерфейс
 public class HttpClientBuilder
 {
     private TimeSpan? _timeout;
@@ -184,7 +184,7 @@ public class HttpClientBuilder
     }
 }
 
-// Usage
+// Применение
 var client = new HttpClientBuilder()
     .WithTimeout(TimeSpan.FromSeconds(30))
     .WithBaseAddress("https://api.example.com")
@@ -193,7 +193,7 @@ var client = new HttpClientBuilder()
 ```
 
 ```rust
-// Rust Builder Pattern (consuming builder)
+// Шаблон сборщика в Rust, сборщик расходуется
 use std::collections::HashMap;
 use std::time::Duration;
 
@@ -245,14 +245,14 @@ impl HttpClientBuilder {
     }
 }
 
-// Usage
+// Применение
 let client = HttpClientBuilder::new()
     .with_timeout(Duration::from_secs(30))
     .with_base_address("https://api.example.com")
     .with_header("Accept", "application/json")
     .build()?;
 
-// Alternative: Using Default trait for common cases
+// Вариант: трейт Default для частых случаев
 impl Default for HttpClientBuilder {
     fn default() -> Self {
         Self::new()
@@ -262,11 +262,11 @@ impl Default for HttpClientBuilder {
 
 ***
 
-## C# to Rust Concept Mapping
+## Соответствие понятий C# и Rust
 
-### Dependency Injection → Constructor Injection + Traits
+### Внедрение зависимостей превращается во внедрение через конструктор и трейты
 ```csharp
-// C# with DI container
+// C# с контейнером внедрения зависимостей
 services.AddScoped<IUserRepository, UserRepository>();
 services.AddScoped<IUserService, UserService>();
 
@@ -282,7 +282,7 @@ public class UserService
 ```
 
 ```rust
-// Rust: Constructor injection with traits
+// Rust: внедрение через конструктор с трейтами
 pub trait UserRepository {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, Error>;
     async fn save(&self, user: &User) -> Result<(), Error>;
@@ -308,14 +308,14 @@ where
     }
 }
 
-// Usage
+// Применение
 let repository = PostgresUserRepository::new(pool);
 let service = UserService::new(repository);
 ```
 
-### LINQ → Iterator Chains
+### LINQ превращается в цепочки итераторов
 ```csharp
-// C# LINQ
+// LINQ в C#
 var result = users
     .Where(u => u.Age > 18)
     .Select(u => u.Name.ToUpper())
@@ -325,7 +325,7 @@ var result = users
 ```
 
 ```rust
-// Rust: Iterator chains (zero-cost!)
+// Rust: цепочки итераторов без затрат!
 let mut result: Vec<String> = users
     .iter()
     .filter(|u| u.age > 18)
@@ -334,7 +334,7 @@ let mut result: Vec<String> = users
 result.sort();
 result.truncate(10);
 
-// Or with itertools crate for more LINQ-like chaining
+// Или с крейтом itertools для цепочек ближе к LINQ
 use itertools::Itertools;
 
 let result: Vec<String> = users
@@ -346,9 +346,9 @@ let result: Vec<String> = users
     .collect();
 ```
 
-### Entity Framework → SQLx + Migrations
+### Entity Framework превращается в SQLx с миграциями
 ```csharp
-// C# Entity Framework
+// Entity Framework в C#
 public class ApplicationDbContext : DbContext
 {
     public DbSet<User> Users { get; set; }
@@ -360,7 +360,7 @@ var user = await context.Users
 ```
 
 ```rust
-// Rust: SQLx with compile-time checked queries
+// Rust: SQLx с проверкой запросов при компиляции
 use sqlx::{PgPool, FromRow};
 
 #[derive(FromRow)]
@@ -370,7 +370,7 @@ struct User {
     name: String,
 }
 
-// Compile-time checked query
+// Запрос проверяется при компиляции
 let user = sqlx::query_as!(
     User,
     "SELECT id, email, name FROM users WHERE email = $1",
@@ -379,7 +379,7 @@ let user = sqlx::query_as!(
 .fetch_optional(&pool)
 .await?;
 
-// Or with dynamic queries
+// Или динамический запрос
 let user = sqlx::query_as::<_, User>(
     "SELECT id, email, name FROM users WHERE email = $1"
 )
@@ -388,9 +388,9 @@ let user = sqlx::query_as::<_, User>(
 .await?;
 ```
 
-### Configuration → Config Crates
+### Конфигурация превращается в крейты конфигурации
 ```csharp
-// C# Configuration
+// Конфигурация в C#
 public class AppSettings
 {
     public string DatabaseUrl { get; set; }
@@ -401,7 +401,7 @@ var config = builder.Configuration.Get<AppSettings>();
 ```
 
 ```rust
-// Rust: Config with serde
+// Rust: конфигурация через serde
 use config::{Config, ConfigError, Environment, File};
 use serde::Deserialize;
 
@@ -422,45 +422,51 @@ impl AppSettings {
     }
 }
 
-// Usage
+// Применение
 let settings = AppSettings::new()?;
 ```
 
 ---
 
-## Case Studies
+## Разборы случаев
 
-### Case Study 1: CLI Tool Migration (csvtool)
+### Случай 1. Перенос утилиты командной строки, csvtool
 
-**Background**: A team maintained a C# console app (`CsvProcessor`) that read large CSV files, applied transformations, and wrote output. At 500 MB files, memory usage spiked to 4 GB and GC pauses caused 30-second stalls.
+**Исходные данные**: команда поддерживала консольное приложение на C#, `CsvProcessor`, которое
+читало большие файлы CSV, применяло преобразования и писало результат. На файлах в 500 МБ
+потребление памяти доходило до 4 ГБ, а паузы сборщика мусора давали простой по 30 секунд.
 
-**Migration approach**: Rewrote in Rust over 2 weeks, one module at a time.
+**Как переносили**: переписали на Rust за две недели, по одному модулю за раз.
 
-| Step | What Changed | C# → Rust |
+| Шаг | Что изменилось | C# и Rust |
 |------|-------------|-----------|
-| 1 | CSV parsing | `CsvHelper` → `csv` crate (streaming `Reader`) |
-| 2 | Data model | `class Record` → `struct Record` (stack-allocated, `#[derive(Deserialize)]`) |
-| 3 | Transformations | LINQ `.Select().Where()` → `.iter().map().filter()` |
-| 4 | File I/O | `StreamReader` → `BufReader<File>` with `?` error propagation |
-| 5 | CLI args | `System.CommandLine` → `clap` with derive macros |
-| 6 | Parallel processing | `Parallel.ForEach` → `rayon`'s `.par_iter()` |
+| 1 | Разбор CSV | `CsvHelper` превратился в крейт `csv` с потоковым `Reader` |
+| 2 | Модель данных | `class Record` превратился в `struct Record` на стеке с `#[derive(Deserialize)]` |
+| 3 | Преобразования | LINQ `.Select().Where()` превратился в `.iter().map().filter()` |
+| 4 | Работа с файлами | `StreamReader` превратился в `BufReader<File>` с передачей ошибок через `?` |
+| 5 | Аргументы командной строки | `System.CommandLine` превратился в `clap` с макросами derive |
+| 6 | Параллельная обработка | `Parallel.ForEach` превратился в `.par_iter()` из `rayon` |
 
-**Results**:
-- Memory: 4 GB → 12 MB (streaming instead of loading entire file)
-- Speed: 45s → 3s for 500 MB file
-- Binary size: single 2 MB executable, no runtime dependency
+**Результаты**:
+- Память: с 4 ГБ до 12 МБ, потоковая обработка вместо загрузки всего файла
+- Скорость: с 45 с до 3 с на файле в 500 МБ
+- Размер сборки: один исполняемый файл на 2 МБ без зависимостей среды выполнения
 
-**Key lesson**: The biggest win wasn't Rust itself — it was that Rust's ownership model *forced* a streaming design. In C#, it was easy to `.ToList()` everything into memory. In Rust, the borrow checker naturally steered toward `Iterator`-based processing.
+**Главный вывод**: наибольшую выгоду дал не сам Rust, а то, что модель владения *вынудила*
+построить потоковую обработку. В C# было легко вызвать `.ToList()` и загрузить всё в память.
+В Rust проверка заимствований естественно ведёт к обработке через `Iterator`.
 
-### Case Study 2: Microservice Replacement (auth-gateway)
+### Случай 2. Замена микросервиса, auth-gateway
 
-**Background**: A C# ASP.NET Core authentication gateway handled JWT validation and rate limiting for 50+ backend services. At 10K req/s, p99 latency hit 200ms with GC spikes.
+**Исходные данные**: шлюз аутентификации на C# ASP.NET Core проверял JWT и ограничивал частоту
+запросов для более чем 50 внутренних служб. На 10 тысячах запросов в секунду задержка p99
+доходила до 200 мс с всплесками сборщика мусора.
 
-**Migration approach**: Replaced with a Rust service using `axum` + `tower`, keeping the API contract identical.
+**Как переносили**: заменили службой на Rust с `axum` и `tower`, контракт API оставили прежним.
 
 ```rust
-// Before (C#):  services.AddAuthentication().AddJwtBearer(...)
-// After (Rust):  tower middleware layer
+// Было в C#:  services.AddAuthentication().AddJwtBearer(...)
+// Стало в Rust:  слой промежуточного программного обеспечения tower
 
 use axum::{Router, middleware};
 use tower::ServiceBuilder;
@@ -474,28 +480,28 @@ let app = Router::new()
     );
 ```
 
-| Metric | C# (ASP.NET Core) | Rust (axum) |
+| Показатель | C#, ASP.NET Core | Rust, axum |
 |--------|-------------------|-------------|
-| p50 latency | 5ms | 0.8ms |
-| p99 latency | 200ms (GC spikes) | 4ms |
-| Memory | 300 MB | 8 MB |
-| Docker image | 210 MB (.NET runtime) | 12 MB (static binary) |
-| Cold start | 2.1s | 0.05s |
+| Задержка p50 | 5 мс | 0,8 мс |
+| Задержка p99 | 200 мс, всплески сборщика мусора | 4 мс |
+| Память | 300 МБ | 8 МБ |
+| Образ Docker | 210 МБ, среда .NET | 12 МБ, статический файл |
+| Холодный запуск | 2,1 с | 0,05 с |
 
-**Key lessons**:
-1. **Keep the same API contract** — no client changes needed. Rust service was a drop-in replacement.
-2. **Start with the hot path** — JWT validation was the bottleneck. Migrating just that one middleware would have captured 80% of the win.
-3. **Use `tower` middleware** — it mirrors ASP.NET Core's middleware pipeline pattern, so C# developers found the Rust architecture familiar.
-4. **p99 latency improvement** came from eliminating GC pauses, not from faster code — Rust's steady-state throughput was only 2x faster, but the absence of GC made the tail latency predictable.
+**Главные выводы**:
+1. **Сохранили контракт API**: клиенты менять не пришлось. Служба на Rust заменила прежнюю без правок.
+2. **Начали с горячего пути**: узким местом была проверка JWT. Перенос одного этого слоя дал бы 80% выгоды.
+3. **Применили `tower`**: он повторяет схему конвейера промежуточных слоёв ASP.NET Core, поэтому архитектура на Rust показалась разработчикам знакомой.
+4. **Улучшение p99** дало устранение пауз сборщика мусора, а не более быстрый код. Установившаяся пропускная способность Rust оказалась лишь вдвое выше. Но без сборщика мусора задержка в хвосте стала предсказуемой.
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Migrate a C# Service</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: перенесите службу с C#</strong> (нажмите, чтобы раскрыть)</summary>
 
-Translate this C# service to idiomatic Rust:
+Переведите эту службу с C# на идиоматичный Rust:
 
 ```csharp
 public interface IUserService
@@ -522,10 +528,11 @@ public class UserService : IUserService
 }
 ```
 
-**Hints**: Use a trait, `Option<User>` instead of null, `Result` instead of try/catch, and fix the SQL injection vulnerability.
+**Подсказки**: примените трейт, `Option<User>` вместо null, `Result` вместо `try` и `catch`
+и устраните уязвимость внедрения SQL.
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use async_trait::async_trait;
@@ -546,33 +553,31 @@ trait UserService: Send + Sync {
 }
 
 struct UserServiceImpl<D: Database> {
-    db: D,  // No Arc needed — Rust's ownership handles it
+    db: D,  // Arc не нужен: владение в Rust решает задачу
 }
 
 #[async_trait]
 impl<D: Database> UserService for UserServiceImpl<D> {
     async fn get_by_id(&self, id: i64) -> Result<Option<User>, AppError> {
-        // Option instead of null; Result instead of try/catch
+        // Option вместо null, Result вместо try и catch
         Ok(self.db.get_user(id).await?)
     }
 
     async fn search(&self, query: &str) -> Result<Vec<User>, AppError> {
-        // Parameterized query — NO SQL injection!
-        // (sqlx uses $1 placeholders, not string interpolation)
+        // Параметризованный запрос: внедрения SQL нет!
+        // sqlx применяет заполнители $1, а не склейку строк
         self.db.search_users(query).await.map_err(Into::into)
     }
 }
 ```
 
-**Key changes from C#**:
-- `null` → `Option<User>` (compile-time null safety)
-- `try/catch` → `Result` + `?` (explicit error propagation)
-- SQL injection fixed: parameterized queries, not string interpolation
-- `IDatabase _db` → generic `D: Database` (static dispatch, no boxing)
+**Главные изменения от C#**:
+- `null` заменён на `Option<User>`: безопасность при null на этапе компиляции
+- `try` и `catch` заменены на `Result` и `?`: явная передача ошибок
+- Уязвимость внедрения SQL устранена: параметризованные запросы вместо склейки строк
+- `IDatabase _db` заменён на обобщённый `D: Database`: статическая диспетчеризация без упаковки
 
 </details>
 </details>
 
 ***
-
-

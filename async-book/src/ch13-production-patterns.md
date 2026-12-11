@@ -1,38 +1,38 @@
-# 13. Production Patterns 🔴
+# 13. Промышленные приёмы 🔴
 
-> **What you'll learn:**
-> - Graceful shutdown with `watch` channels and `select!`
-> - Backpressure: bounded channels prevent OOM
-> - Structured concurrency: `JoinSet` and `TaskTracker`
-> - Timeouts, retries, and exponential backoff
-> - Error handling: `thiserror` vs `anyhow`, the double-`?` pattern
-> - Tower: the middleware pattern used by axum, tonic, and hyper
+> **Что вы изучите:**
+> - Корректное завершение через каналы `watch` и `select!`
+> - Обратное давление: ограниченные каналы защищают память
+> - Структурированную многозадачность: `JoinSet` и `TaskTracker`
+> - Таймауты, повторы и растущие задержки
+> - Обработку ошибок: `thiserror` и `anyhow`, приём двойного `?`
+> - Tower: шаблон промежуточных слоёв в axum, tonic и hyper
 
-## Graceful Shutdown
+## Корректное завершение
 
-Production servers must shut down cleanly — finish in-flight requests, flush buffers, close connections:
+Рабочие серверы должны завершаться аккуратно: доделать текущие запросы, сбросить буферы, закрыть соединения:
 
 ```rust
 use tokio::signal;
 use tokio::sync::watch;
 
 async fn main_server() {
-    // Create a shutdown signal channel
+    // Создаём канал сигнала завершения
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
 
-    // Spawn the server
+    // Запускаем сервер
     let server_handle = tokio::spawn(run_server(shutdown_rx.clone()));
 
-    // Wait for Ctrl+C
+    // Ждём Ctrl+C
     signal::ctrl_c().await.expect("Failed to listen for Ctrl+C");
     println!("Shutdown signal received, finishing in-flight requests...");
 
-    // Notify all tasks to shut down
-    // NOTE: .unwrap() is used for brevity. Production code should handle
-    // the case where all receivers have been dropped.
+    // Уведомляем все задачи о завершении.
+    // Примечание: .unwrap() применён для краткости. Рабочий код должен
+    // обрабатывать случай, когда все получатели уничтожены.
     shutdown_tx.send(true).unwrap();
 
-    // Wait for server to finish (with timeout)
+    // Ждём завершения сервера с ограничением времени
     match tokio::time::timeout(
         std::time::Duration::from_secs(30),
         server_handle,
@@ -46,12 +46,12 @@ async fn main_server() {
 async fn run_server(mut shutdown: watch::Receiver<bool>) {
     loop {
         tokio::select! {
-            // Accept new connections
+            // Принимаем новые соединения
             conn = accept_connection() => {
                 let shutdown = shutdown.clone();
                 tokio::spawn(handle_connection(conn, shutdown));
             }
-            // Shutdown signal
+            // Сигнал завершения
             _ = shutdown.changed() => {
                 if *shutdown.borrow() {
                     println!("Stopping accepting new connections");
@@ -60,20 +60,19 @@ async fn run_server(mut shutdown: watch::Receiver<bool>) {
             }
         }
     }
-    // In-flight connections will finish on their own
-    // because they have their own shutdown_rx clone
+    // Текущие соединения завершатся сами: у каждого свой клон shutdown_rx
 }
 
 async fn handle_connection(conn: Connection, mut shutdown: watch::Receiver<bool>) {
     loop {
         tokio::select! {
             request = conn.next_request() => {
-                // Process the request fully — don't abandon mid-request
+                // Обрабатываем запрос полностью: не бросаем его на середине
                 process_request(request).await;
             }
             _ = shutdown.changed() => {
                 if *shutdown.borrow() {
-                    // Finish current request, then exit
+                    // Завершаем текущий запрос и выходим
                     break;
                 }
             }
@@ -84,63 +83,63 @@ async fn handle_connection(conn: Connection, mut shutdown: watch::Receiver<bool>
 
 ```mermaid
 sequenceDiagram
-    participant OS as OS Signal
-    participant Main as Main Task
-    participant WCH as watch Channel
-    participant W1 as Worker 1
-    participant W2 as Worker 2
+    participant OS as Сигнал ОС
+    participant Main as Главная задача
+    participant WCH as Канал watch
+    participant W1 as Работник 1
+    participant W2 as Работник 2
 
     OS->>Main: SIGINT (Ctrl+C)
     Main->>WCH: send(true)
     WCH-->>W1: changed()
     WCH-->>W2: changed()
 
-    Note over W1: Finish current request
-    Note over W2: Finish current request
+    Note over W1: Завершает текущий запрос
+    Note over W2: Завершает текущий запрос
 
-    W1-->>Main: Task complete
-    W2-->>Main: Task complete
-    Main->>Main: All workers done → exit
+    W1-->>Main: Задача завершена
+    W2-->>Main: Задача завершена
+    Main->>Main: Все работники завершены, выход
 ```
 
-### Backpressure with Bounded Channels
+### Обратное давление с ограниченными каналами
 
-Unbounded channels can lead to OOM if the producer is faster than the consumer. Always use bounded channels in production:
+Неограниченные каналы могут исчерпать память, если отправитель быстрее получателя. В рабочем коде применяйте ограниченные каналы:
 
 ```rust
 use tokio::sync::mpsc;
 
 async fn backpressure_example() {
-    // Bounded channel: max 100 items buffered
+    // Ограниченный канал: в буфере не более 100 элементов
     let (tx, mut rx) = mpsc::channel::<WorkItem>(100);
 
-    // Producer: slows down naturally when buffer is full
+    // Отправитель замедляется сам, когда буфер полон
     let producer = tokio::spawn(async move {
         for i in 0..1_000_000 {
-            // send() is async — waits if buffer is full
-            // This creates natural backpressure!
+            // send() асинхронный и ждёт, когда буфер полон.
+            // Так возникает обратное давление.
             tx.send(WorkItem { id: i }).await.unwrap();
         }
     });
 
-    // Consumer: processes items at its own pace
+    // Получатель обрабатывает элементы в своём темпе
     let consumer = tokio::spawn(async move {
         while let Some(item) = rx.recv().await {
-            process(item).await; // Slow processing is OK — producer waits
+            process(item).await; // Медленная обработка допустима: отправитель ждёт
         }
     });
 
     let _ = tokio::join!(producer, consumer);
 }
 
-// Compare with unbounded — DANGEROUS:
-// let (tx, rx) = mpsc::unbounded_channel(); // No backpressure!
-// Producer can fill memory indefinitely
+// Для сравнения: неограниченный канал опасен.
+// let (tx, rx) = mpsc::unbounded_channel(); // Обратного давления нет
+// Отправитель может занять всю память.
 ```
 
-### Structured Concurrency: JoinSet and TaskTracker
+### Структурированная многозадачность: JoinSet и TaskTracker
 
-`JoinSet` groups related tasks and ensures they all complete:
+`JoinSet` объединяет связанные задачи и ждёт их завершения:
 
 ```rust
 use tokio::task::JoinSet;
@@ -149,14 +148,14 @@ use tokio::time::{sleep, Duration};
 async fn structured_concurrency() {
     let mut set = JoinSet::new();
 
-    // Spawn a batch of tasks
+    // Запускаем группу задач
     for url in get_urls() {
         set.spawn(async move {
             fetch_and_process(url).await
         });
     }
 
-    // Collect all results (order not guaranteed)
+    // Собираем результаты: порядок не гарантирован
     let mut results = Vec::new();
     while let Some(result) = set.join_next().await {
         match result {
@@ -166,11 +165,11 @@ async fn structured_concurrency() {
         }
     }
 
-    // ALL tasks are done here — no dangling background work
+    // Здесь все задачи завершены: фоновой работы не осталось
     println!("Processed {} items", results.len());
 }
 
-// TaskTracker (tokio-util 0.7.9+) — wait for all spawned tasks
+// TaskTracker из tokio-util 0.7.9+: ждём все запущенные задачи
 use tokio_util::task::TaskTracker;
 
 async fn with_tracker() {
@@ -183,18 +182,18 @@ async fn with_tracker() {
         });
     }
 
-    tracker.close(); // No more tasks will be added
-    tracker.wait().await; // Wait for ALL tracked tasks
+    tracker.close(); // Новые задачи больше не добавляют
+    tracker.wait().await; // Ждём все учтённые задачи
     println!("All tasks finished");
 }
 ```
 
-### Timeouts and Retries
+### Таймауты и повторы
 
 ```rust
 use tokio::time::{timeout, sleep, Duration};
 
-// Simple timeout
+// Простой таймаут
 async fn with_timeout() -> Result<Response, Error> {
     match timeout(Duration::from_secs(5), fetch_data()).await {
         Ok(Ok(response)) => Ok(response),
@@ -203,7 +202,7 @@ async fn with_timeout() -> Result<Response, Error> {
     }
 }
 
-// Exponential backoff retry
+// Повтор с растущей задержкой
 async fn retry_with_backoff<F, Fut, T, E>(
     max_attempts: u32,
     base_delay_ms: u64,
@@ -226,33 +225,30 @@ where
                 }
                 eprintln!("Attempt {attempt} failed: {e}, retrying in {delay:?}");
                 sleep(delay).await;
-                delay *= 2; // Exponential backoff
+                delay *= 2; // Задержка растёт в два раза
             }
         }
     }
     unreachable!()
 }
 
-// Usage:
+// Применение:
 // let result = retry_with_backoff(3, 100, || async {
 //     reqwest::get("https://api.example.com/data").await
 // }).await?;
 ```
 
-> **Production tip — add jitter**: The function above uses pure exponential backoff, but in
-> production many clients failing simultaneously will all retry at the same intervals (thundering
-> herd). Add random *jitter* — e.g., `sleep(delay + rand_jitter)` where `rand_jitter` is
-> `0..delay/4` — so retries spread out over time.
+> **Совет для рабочего кода: добавьте разброс.** Функция выше применяет чистую экспоненциальную задержку. В рабочей системе много клиентов откажут одновременно и повторят попытки в одни и те же моменты. Возникает лавина повторов. Добавьте случайный *разброс*: `sleep(delay + rand_jitter)`, где `rand_jitter` лежит в `0..delay/4`. Тогда повторы распределятся во времени.
 
-### Error Handling in Async Code
+### Обработка ошибок в асинхронном коде
 
-Async introduces unique error propagation challenges — spawned tasks create error boundaries, timeout errors wrap inner errors, and `?` interacts differently when futures cross task boundaries.
+Асинхронность усложняет передачу ошибок. Запущенные задачи создают границы ошибок. Ошибка таймаута содержит внутреннюю ошибку. Оператор `?` работает иначе, когда фьючеры пересекают границы задач.
 
-**`thiserror` vs `anyhow`** — choosing the right tool:
+**`thiserror` и `anyhow`.** Как выбрать:
 
 ```rust
-// thiserror: Define typed errors for libraries and public APIs
-// Every variant is explicit — callers can match on specific errors
+// thiserror: типизированные ошибки для библиотек и открытых API.
+// Каждый вариант явный, вызывающий код может сопоставить конкретную ошибку.
 use thiserror::Error;
 
 #[derive(Error, Debug)]
@@ -270,31 +266,31 @@ enum DiagError {
     TaskPanic(#[from] tokio::task::JoinError),
 }
 
-// anyhow: Quick error handling for applications and prototypes
-// Wraps any error — no need to define types for every case
+// anyhow: быстрая обработка ошибок в приложениях и прототипах.
+// Оборачивает любую ошибку: типы для каждого случая не нужны.
 use anyhow::{Context, Result};
 
 async fn run_diagnostics() -> Result<()> {
     let config = load_config()
         .await
-        .context("Failed to load diagnostic config")?;  // Adds context
+        .context("Failed to load diagnostic config")?;  // Добавляем контекст
 
     let result = run_gpu_test(&config)
         .await
-        .context("GPU diagnostic failed")?;              // Chains context
+        .context("GPU diagnostic failed")?;              // Добавляем следующий контекст
 
     Ok(())
 }
-// anyhow prints: "GPU diagnostic failed: IPMI command failed: timeout"
+// anyhow напечатает: "GPU diagnostic failed: IPMI command failed: timeout"
 ```
 
-| Crate | Use When | Error Type | Matching |
+| Крейт | Когда применять | Тип ошибки | Сопоставление |
 |-------|----------|-----------|----------|
-| `thiserror` | Library code, public APIs | `enum MyError { ... }` | `match err { MyError::Timeout => ... }` |
-| `anyhow` | Applications, CLI tools, scripts | `anyhow::Error` (type-erased) | `err.downcast_ref::<MyError>()` |
-| Both together | Library exposes `thiserror`, app wraps with `anyhow` | Best of both | Library errors are typed, app doesn't care |
+| `thiserror` | Код библиотеки, открытые API | `enum MyError { ... }` | `match err { MyError::Timeout => ... }` |
+| `anyhow` | Приложения, утилиты, сценарии | `anyhow::Error` без конкретного типа | `err.downcast_ref::<MyError>()` |
+| Оба вместе | Библиотека даёт `thiserror`, приложение оборачивает через `anyhow` | Лучшее из двух | Ошибки библиотеки типизированы, приложению это не важно |
 
-**The double-`?` pattern** with `tokio::spawn`:
+**Приём двойного `?`** с `tokio::spawn`:
 
 ```rust
 use thiserror::Error;
@@ -315,42 +311,43 @@ async fn spawn_with_errors() -> Result<String, AppError> {
         Ok::<_, reqwest::Error>(resp.text().await?)
     });
 
-    // Double ?: First ? unwraps JoinError (task panic), second ? unwraps inner Result
+    // Двойной ?: первый снимает JoinError (паника задачи),
+    // второй — внутренний Result
     let result = handle.await??;
     Ok(result)
 }
 ```
 
-**The error boundary problem** — `tokio::spawn` erases context:
+**Граница ошибок.** `tokio::spawn` стирает контекст:
 
 ```rust
-// ❌ Error context is lost across spawn boundaries:
+// ❌ Контекст ошибки теряется на границе spawn:
 async fn bad_error_handling() -> Result<()> {
     let handle = tokio::spawn(async {
-        some_fallible_work().await  // Returns Result<T, SomeError>
+        some_fallible_work().await  // Возвращает Result<T, SomeError>
     });
 
-    // handle.await returns Result<Result<T, SomeError>, JoinError>
-    // The inner error has no context about what task failed
+    // handle.await возвращает Result<Result<T, SomeError>, JoinError>.
+    // У внутренней ошибки нет данных о том, какая задача отказала.
     let result = handle.await??;
     Ok(())
 }
 
-// ✅ Add context at the spawn boundary:
+// ✅ Добавляем контекст на границе spawn:
 async fn good_error_handling() -> Result<()> {
     let handle = tokio::spawn(async {
         some_fallible_work()
             .await
-            .context("worker task failed")  // Context before crossing boundary
+            .context("worker task failed")  // Контекст до пересечения границы
     });
 
     let result = handle.await
-        .context("worker task panicked")??;  // Context for JoinError too
+        .context("worker task panicked")??;  // Контекст и для JoinError
     Ok(())
 }
 ```
 
-**Timeout errors** — wrapping vs replacing:
+**Ошибки таймаута.** Обёртка или замена:
 
 ```rust
 use tokio::time::{timeout, Duration};
@@ -359,18 +356,18 @@ async fn with_timeout_context() -> Result<String, DiagError> {
     let dur = Duration::from_secs(30);
     match timeout(dur, fetch_sensor_data()).await {
         Ok(Ok(data)) => Ok(data),
-        Ok(Err(e)) => Err(e),                      // Inner error preserved
-        Err(_) => Err(DiagError::Timeout(dur)),     // Timeout → typed error
+        Ok(Err(e)) => Err(e),                      // Внутренняя ошибка сохранена
+        Err(_) => Err(DiagError::Timeout(dur)),     // Таймаут превращаем в типизированную ошибку
     }
 }
 ```
 
-### Tower: The Middleware Pattern
+### Tower: шаблон промежуточных слоёв
 
-The [Tower](https://docs.rs/tower) crate defines a composable `Service` trait — the backbone of async middleware in Rust (used by `axum`, `tonic`, `hyper`):
+Крейт [Tower](https://docs.rs/tower) задаёт трейт `Service`, из которого складываются слои. На нём держатся промежуточные слои в `axum`, `tonic` и `hyper`:
 
 ```rust
-// Tower's core trait (simplified):
+// Основной трейт Tower, упрощённо:
 pub trait Service<Request> {
     type Response;
     type Error;
@@ -381,29 +378,29 @@ pub trait Service<Request> {
 }
 ```
 
-Middleware wraps a `Service` to add cross-cutting behavior — logging, timeouts, rate-limiting — without modifying inner logic:
+Промежуточный слой оборачивает `Service` и добавляет сквозное поведение: журналирование, таймауты, ограничение частоты. Внутреннюю логику менять не нужно:
 
 ```rust
 use tower::{ServiceBuilder, timeout::TimeoutLayer, limit::RateLimitLayer};
 use std::time::Duration;
 
 let service = ServiceBuilder::new()
-    .layer(TimeoutLayer::new(Duration::from_secs(10)))       // Outermost: timeout
-    .layer(RateLimitLayer::new(100, Duration::from_secs(1))) // Then: rate limit
-    .service(my_handler);                                     // Innermost: your code
+    .layer(TimeoutLayer::new(Duration::from_secs(10)))       // Внешний слой: таймаут
+    .layer(RateLimitLayer::new(100, Duration::from_secs(1))) // Затем ограничение частоты
+    .service(my_handler);                                     // Внутренний слой: ваш код
 ```
 
-**Why this matters**: If you've used ASP.NET middleware or Express.js middleware, Tower is the Rust equivalent. It's how production Rust services add cross-cutting concerns without code duplication.
+**Зачем это нужно:** если вы применяли промежуточные слои ASP.NET или Express.js, Tower — их аналог в Rust. Так рабочие сервисы добавляют сквозные функции без копирования кода.
 
-### Exercise: Graceful Shutdown with Worker Pool
-
-<details>
-<summary>🏋️ Exercise (click to expand)</summary>
-
-**Challenge**: Build a task processor with a channel-based work queue, N worker tasks, and graceful shutdown on Ctrl+C. Workers should finish in-flight work before exiting.
+### Упражнение: корректное завершение с пулом работников
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🏋️ Упражнение (нажмите, чтобы раскрыть)</summary>
+
+**Задача:** постройте обработчик задач. Нужны очередь на канале, N задач-работников и корректное завершение по Ctrl+C. Работники должны доделать текущую работу перед выходом.
+
+<details>
+<summary>🔑 Решение</summary>
 
 ```rust
 use tokio::sync::{mpsc, watch};
@@ -443,14 +440,15 @@ async fn main() {
         }));
     }
 
-    // Submit work
+    // Отправляем работу
     for i in 0..20 {
         let _ = work_tx.send(WorkItem { id: i, payload: format!("task-{i}") }).await;
         sleep(Duration::from_millis(50)).await;
     }
 
-    // On Ctrl+C: signal shutdown, wait for workers
-    // NOTE: .unwrap() is used for brevity — handle errors in production.
+    // По Ctrl+C: подаём сигнал завершения и ждём работников.
+    // Примечание: .unwrap() применён для краткости. В рабочем коде
+    // обрабатывайте ошибки.
     tokio::signal::ctrl_c().await.unwrap();
     shutdown_tx.send(true).unwrap();
     for h in handles { let _ = h.await; }
@@ -461,15 +459,13 @@ async fn main() {
 </details>
 </details>
 
-> **Key Takeaways — Production Patterns**
-> - Use a `watch` channel + `select!` for coordinated graceful shutdown
-> - Bounded channels (`mpsc::channel(N)`) provide **backpressure** — senders block when the buffer is full
-> - `JoinSet` and `TaskTracker` provide **structured concurrency**: track, abort, and await task groups
-> - Always add timeouts to network operations — `tokio::time::timeout(dur, fut)`
-> - Tower's `Service` trait is the standard middleware pattern for production Rust services
+> **Главное — промышленные приёмы**
+> - Для согласованного завершения применяйте канал `watch` и `select!`
+> - Ограниченные каналы `mpsc::channel(N)` дают **обратное давление**: отправитель ждёт, когда буфер полон
+> - `JoinSet` и `TaskTracker` дают **структурированную многозадачность**: отслеживание, отмена и ожидание групп задач
+> - Всегда ограничивайте время сетевых операций: `tokio::time::timeout(dur, fut)`
+> - Трейт `Service` из Tower — стандартный шаблон промежуточных слоёв в рабочих сервисах на Rust
 
-> **See also:** [Ch 8 — Tokio Deep Dive](ch08-tokio-deep-dive.md) for channels and sync primitives, [Ch 12 — Common Pitfalls](ch12-common-pitfalls.md) for cancellation hazards during shutdown
+> **См. также:** [глава 8 — tokio подробно](ch08-tokio-deep-dive.md) разбирает каналы и примитивы синхронизации. [Глава 12 — типичные ошибки](ch12-common-pitfalls.md) объясняет риски отмены при завершении.
 
 ***
-
-

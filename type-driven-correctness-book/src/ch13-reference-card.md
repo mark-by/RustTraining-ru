@@ -1,119 +1,118 @@
-# Reference Card
+# Справочная карточка
 
-> **Quick-reference for all 14+ correct-by-construction patterns** with selection flowchart, pattern catalogue, composition rules, crate mapping, and types-as-guarantees cheat sheet.
+> **Быстрый справочник по всем 14 и более приёмам correct-by-construction**: схема выбора, каталог приёмов, правила сочетания, соответствие крейтам и шпаргалка «типы как гарантии».
 >
-> **Cross-references:** Every chapter — this is the lookup table for the entire book.
+> **Связанные главы:** все главы. Это таблица поиска по всей книге.
 
-## Quick Reference: Correct-by-Construction Patterns
+## Кратко: приёмы correct-by-construction
 
-### Pattern Selection Guide
+### Схема выбора приёма
 
 ```text
-Is the bug catastrophic if missed?
-├── Yes → Can it be encoded in types?
-│         ├── Yes → USE CORRECT-BY-CONSTRUCTION
-│         └── No  → Runtime check + extensive testing
-└── No  → Runtime check is fine
+Ошибка катастрофична, если её пропустить?
+├── Да → её можно выразить в типах?
+│         ├── Да → ПРИМЕНЯЙТЕ CORRECT-BY-CONSTRUCTION
+│         └── Нет → проверка при работе и подробные тесты
+└── Нет → проверки при работе достаточно
 ```
 
-### Pattern Catalogue
+### Каталог приёмов
 
-| # | Pattern | Key Trait/Type | Prevents | Runtime Cost | Chapter |
+| # | Приём | Ключевой трейт или тип | Что предотвращает | Затраты при работе | Глава |
 |---|---------|---------------|----------|:------:|---------|
-| 1 | Typed Commands | `trait IpmiCmd { type Response; }` | Wrong response type | Zero | ch02 |
-| 2 | Single-Use Types | `struct Nonce` (not Clone/Copy) | Nonce/key reuse | Zero | ch03 |
-| 3 | Capability Tokens | `struct AdminToken { _private: () }` | Unauthorised access | Zero | ch04 |
-| 4 | Type-State | `Session<Active>` | Protocol violations | Zero | ch05 |
-| 5 | Dimensional Types | `struct Celsius(f64)` | Unit confusion | Zero | ch06 |
-| 6 | Validated Boundaries | `struct ValidFru` (via TryFrom) | Unvalidated data use | Parse once | ch07 |
-| 7 | Capability Mixins | `trait FanDiagMixin: HasSpi + HasI2c` | Missing bus access | Zero | ch08 |
-| 8 | Phantom Types | `Register<Width16>` | Width/direction mismatch | Zero | ch09 |
-| 9 | Sentinel → Option | `Option<u8>` (not `0xFF`) | Sentinel-as-value bugs | Zero | ch11 |
-| 10 | Sealed Traits | `trait Cmd: private::Sealed` | Unsound external impls | Zero | ch11 |
-| 11 | Non-Exhaustive Enums | `#[non_exhaustive] enum Sku` | Silent match fallthrough | Zero | ch11 |
-| 12 | Typestate Builder | `DerBuilder<Set, Missing>` | Incomplete construction | Zero | ch11 |
-| 13 | FromStr Validation | `impl FromStr for DiagLevel` | Unvalidated string input | Parse once | ch11 |
-| 14 | Const-Generic Size | `RegisterBank<const N: usize>` | Buffer size mismatch | Zero | ch11 |
-| 15 | Safe `unsafe` Wrapper | `MmioRegion::read_u32()` | Unchecked MMIO/FFI | Zero | ch11 |
-| 16 | Async Type-State | `AsyncSession<Active>` | Async protocol violations | Zero | ch11 |
-| 17 | Const Assertions | `SdrSensorId<const N: u8>` | Invalid compile-time IDs | Zero | ch11 |
-| 18 | Session Types | `Chan<SendRequest>` | Out-of-order channel ops | Zero | ch11 |
-| 19 | Pin Self-Referential | `Pin<Box<StreamParser>>` | Dangling intra-struct pointer | Zero | ch11 |
-| 20 | RAII / Drop | `impl Drop for Session` | Resource leak on any exit path | Zero | ch11 |
-| 21 | Error Type Hierarchy | `#[derive(Error)] enum DiagError` | Silent error swallowing | Zero | ch11 |
-| 22 | `#[must_use]` | `#[must_use] struct Token` | Silently dropped values | Zero | ch11 |
+| 1 | Типизированные команды | `trait IpmiCmd { type Response; }` | Неверный тип ответа | Нет | ch02 |
+| 2 | Одноразовые типы | `struct Nonce` без Clone и Copy | Повторное использование nonce и ключа | Нет | ch03 |
+| 3 | Токены полномочий | `struct AdminToken { _private: () }` | Доступ без права | Нет | ch04 |
+| 4 | Типовое состояние | `Session<Active>` | Нарушения протокола | Нет | ch05 |
+| 5 | Типы размерностей | `struct Celsius(f64)` | Путаница единиц | Нет | ch06 |
+| 6 | Проверенные границы | `struct ValidFru`, создаётся через TryFrom | Применение непроверенных данных | Один разбор | ch07 |
+| 7 | Примеси возможностей | `trait FanDiagMixin: HasSpi + HasI2c` | Отсутствие доступа к шине | Нет | ch08 |
+| 8 | Фантомные типы | `Register<Width16>` | Несовпадение ширины или направления | Нет | ch09 |
+| 9 | Сторожевое значение в Option | `Option<u8>` вместо `0xFF` | Ошибки со сторожевыми значениями | Нет | ch11 |
+| 10 | Закрытые трейты | `trait Cmd: private::Sealed` | Некорректные внешние реализации | Нет | ch11 |
+| 11 | Неполные перечисления | `#[non_exhaustive] enum Sku` | Молчаливый пропуск варианта в match | Нет | ch11 |
+| 12 | Построитель на типовом состоянии | `DerBuilder<Set, Missing>` | Неполное построение | Нет | ch11 |
+| 13 | Проверка через FromStr | `impl FromStr for DiagLevel` | Непроверенный ввод строк | Один разбор | ch11 |
+| 14 | Размер через const-обобщение | `RegisterBank<const N: usize>` | Несовпадение размера буфера | Нет | ch11 |
+| 15 | Безопасная обёртка над unsafe | `MmioRegion::read_u32()` | Непроверенный MMIO и FFI | Нет | ch11 |
+| 16 | Асинхронное типовое состояние | `AsyncSession<Active>` | Нарушения асинхронного протокола | Нет | ch11 |
+| 17 | Const-утверждения | `SdrSensorId<const N: u8>` | Неверные идентификаторы при компиляции | Нет | ch11 |
+| 18 | Сессионные типы | `Chan<SendRequest>` | Неверный порядок операций канала | Нет | ch11 |
+| 19 | Закрепление самоссылок | `Pin<Box<StreamParser>>` | Висячий указатель внутри структуры | Нет | ch11 |
+| 20 | RAII и Drop | `impl Drop for Session` | Утечка ресурса на любом пути выхода | Нет | ch11 |
+| 21 | Иерархия типов ошибок | `#[derive(Error)] enum DiagError` | Молчаливое проглатывание ошибок | Нет | ch11 |
+| 22 | `#[must_use]` | `#[must_use] struct Token` | Молчаливый отброс значения | Нет | ch11 |
 
-### Composition Rules
+### Правила сочетания
 
 ```text
-Capability Token + Type-State = Authorised state transitions
-Typed Command + Dimensional Type = Physically-typed responses
-Validated Boundary + Phantom Type = Typed register access on validated config
-Capability Mixin + Typed Command = Bus-aware typed operations
-Single-Use Type + Type-State = Consume-on-transition protocols
-Sealed Trait + Typed Command = Closed, sound command set
-Sentinel → Option + Validated Boundary = Clean parse-once pipeline
-Typestate Builder + Capability Token = Proof-of-complete construction
-FromStr + #[non_exhaustive] = Evolvable, fail-fast enum parsing
-Const-Generic Size + Validated Boundary = Sized, validated protocol buffers
-Safe unsafe Wrapper + Phantom Type = Typed, safe MMIO access
-Async Type-State + Capability Token = Authorised async transitions
-Session Types + Typed Command = Fully-typed request-response channels
-Pin + Type-State = Self-referential state machines that can't move
-RAII (Drop) + Type-State = State-dependent cleanup guarantees
-Error Hierarchy + Validated Boundary = Typed parse errors with exhaustive handling
-#[must_use] + Single-Use Type = Hard-to-ignore, hard-to-reuse tokens
+Токен полномочий + типовое состояние = разрешённые переходы состояний
+Типизированная команда + тип размерности = ответы с физическим типом
+Проверенная граница + фантомный тип = типизированный доступ к регистрам проверенной конфигурации
+Примесь возможностей + типизированная команда = типизированные операции с учётом шины
+Одноразовый тип + типовое состояние = протоколы с расходом при переходе
+Закрытый трейт + типизированная команда = закрытый и корректный набор команд
+Сторожевое значение в Option + проверенная граница = чистый разбор за один проход
+Построитель на типовом состоянии + токен полномочий = доказательство полного построения
+FromStr + #[non_exhaustive] = развиваемый разбор перечисления с ранним отказом
+Размер через const-обобщение + проверенная граница = буферы протокола заданного размера
+Безопасная обёртка над unsafe + фантомный тип = типизированный и безопасный доступ к MMIO
+Асинхронное типовое состояние + токен полномочий = разрешённые асинхронные переходы
+Сессионные типы + типизированная команда = полностью типизированные каналы «запрос и ответ»
+Pin + типовое состояние = самоссылающиеся автоматы, которые нельзя переместить
+RAII (Drop) + типовое состояние = очистка в зависимости от состояния
+Иерархия ошибок + проверенная граница = типизированные ошибки разбора с полной обработкой
+#[must_use] + одноразовый тип = токены, которые трудно проигнорировать и повторить
 ```
 
-### Anti-Patterns to Avoid
+### Антипаттерны
 
-| Anti-Pattern | Why It's Wrong | Correct Alternative |
+| Антипаттерн | Чем плох | Верная замена |
 |-------------|---------------|-------------------|
-| `fn read_sensor() -> f64` | Unitless — could be °C, °F, or RPM | `fn read_sensor() -> Celsius` |
-| `fn encrypt(nonce: &[u8; 12])` | Nonce can be reused (borrow) | `fn encrypt(nonce: Nonce)` (move) |
-| `fn admin_op(is_admin: bool)` | Caller can lie (`true`) | `fn admin_op(_: &AdminToken)` |
-| `fn send(session: &Session)` | No state guarantee | `fn send(session: &Session<Active>)` |
-| `fn process(data: &[u8])` | Not validated | `fn process(data: &ValidFru)` |
-| `Clone` on ephemeral keys | Defeats single-use guarantee | Don't derive Clone |
-| `let vendor_id: u16 = 0xFFFF` | Sentinel carried internally | `let vendor_id: Option<u16> = None` |
-| `fn route(level: &str)` with fallback | Typos silently default | `let level: DiagLevel = s.parse()?` |
-| `Builder::new().finish()` without fields | Incomplete object constructed | Typestate builder: `finish()` gated on `Set` |
-| `let buf: Vec<u8>` for fixed-size HW buffer | Size only checked at runtime | `RegisterBank<4096>` (const generic) |
-| Raw `unsafe { ptr::read(...) }` scattered | UB risk, unauditable | `MmioRegion::read_u32()` safe wrapper |
-| `async fn transition(&mut self)` | Mutable borrows don't enforce state | `async fn transition(self) -> NextState` |
-| `fn cleanup()` called manually | Forgotten on early return / panic | `impl Drop` — compiler inserts call |
-| `fn op() -> Result<T, String>` | Opaque error, no variant matching | `fn op() -> Result<T, DiagError>` enum |
+| `fn read_sensor() -> f64` | Нет единицы: может быть °C, °F или обороты | `fn read_sensor() -> Celsius` |
+| `fn encrypt(nonce: &[u8; 12])` | Nonce можно применить повторно: заимствование | `fn encrypt(nonce: Nonce)`, перемещение |
+| `fn admin_op(is_admin: bool)` | Вызывающий может соврать, передав `true` | `fn admin_op(_: &AdminToken)` |
+| `fn send(session: &Session)` | Нет гарантии состояния | `fn send(session: &Session<Active>)` |
+| `fn process(data: &[u8])` | Данные не проверены | `fn process(data: &ValidFru)` |
+| `Clone` у временных ключей | Уничтожает гарантию одноразовости | Не выводить Clone |
+| `let vendor_id: u16 = 0xFFFF` | Сторожевое значение живёт внутри | `let vendor_id: Option<u16> = None` |
+| `fn route(level: &str)` с ветвью по умолчанию | Опечатка молча даёт значение по умолчанию | `let level: DiagLevel = s.parse()?` |
+| `Builder::new().finish()` без полей | Создан неполный объект | Построитель на типовом состоянии: `finish()` доступен при `Set` |
+| `let buf: Vec<u8>` для буфера фиксированного размера | Размер проверяется только при работе | `RegisterBank<4096>`, const-обобщение |
+| Разрозненные `unsafe { ptr::read(...) }` | Риск неопределённого поведения, нет аудита | Безопасная обёртка `MmioRegion::read_u32()` |
+| `async fn transition(&mut self)` | Изменяемое заимствование не хранит состояние | `async fn transition(self) -> NextState` |
+| `fn cleanup()` вызывают вручную | Забывают при раннем возврате или панике | `impl Drop`: компилятор вставляет вызов |
+| `fn op() -> Result<T, String>` | Ошибка непрозрачна, варианты не сопоставить | `fn op() -> Result<T, DiagError>` с перечислением |
 
-### Mapping to a Diagnostics Codebase
+### Соответствие модулям кода диагностики
 
-| Module | Applicable Pattern(s) |
+| Модуль | Подходящие приёмы |
 |---------------------|----------------------|
-| `protocol_lib` | Typed commands, type-state sessions |
-| `thermal_diag` | Capability mixins, dimensional types |
-| `accel_diag` | Validated boundaries, phantom registers |
-| `network_diag` | Type-state (link training), capability tokens |
-| `pci_topology` | Phantom types (register width), validated config, sentinel → Option |
-| `event_handler` | Single-use audit tokens, capability tokens, FromStr (Component) |
-| `event_log` | Validated boundaries (SEL record parsing) |
-| `compute_diag` | Dimensional types (temperature, frequency) |
-| `memory_diag` | Validated boundaries (SPD data), dimensional types |
-| `switch_diag` | Type-state (port enumeration), phantom types |
-| `config_loader` | FromStr (DiagLevel, FaultStatus, DiagAction) |
-| `log_analyzer` | Validated boundaries (CompiledPatterns) |
-| `diag_framework` | Typestate builder (DerBuilder), session types (orchestrator↔worker) |
-| `topology_lib` | Const-generic register banks, safe MMIO wrappers |
+| `protocol_lib` | Типизированные команды, сессии на типовом состоянии |
+| `thermal_diag` | Примеси возможностей, типы размерностей |
+| `accel_diag` | Проверенные границы, фантомные регистры |
+| `network_diag` | Типовое состояние для обучения линии, токены полномочий |
+| `pci_topology` | Фантомные типы для ширины регистра, проверенная конфигурация, сторожевое значение в Option |
+| `event_handler` | Одноразовые токены аудита, токены полномочий, FromStr для Component |
+| `event_log` | Проверенные границы для разбора записей SEL |
+| `compute_diag` | Типы размерностей: температура, частота |
+| `memory_diag` | Проверенные границы для данных SPD, типы размерностей |
+| `switch_diag` | Типовое состояние перечисления портов, фантомные типы |
+| `config_loader` | FromStr для DiagLevel, FaultStatus, DiagAction |
+| `log_analyzer` | Проверенные границы для CompiledPatterns |
+| `diag_framework` | Построитель на типовом состоянии (DerBuilder), сессионные типы оркестратора и работника |
+| `topology_lib` | Банки регистров через const-обобщения, безопасные обёртки MMIO |
 
-### Types as Guarantees — Quick Mapping
+### Типы как гарантии: краткое соответствие
 
-| Guarantee | Rust Equivalent | Example |
+| Гарантия | Аналог в Rust | Пример |
 |-----------|----------------|---------|
-| "This proof exists" | A type | `AdminToken` |
-| "I have the proof" | A value of that type | `let tok = authenticate()?;` |
-| "A implies B" | Function `fn(A) -> B` | `fn activate(AdminToken) -> Session<Active>` |
-| "Both A and B" | Tuple `(A, B)` or multi-param | `fn op(a: &AdminToken, b: &LinkTrained)` |
-| "Either A or B" | `enum { A(A), B(B) }` or `Result<A, B>` | `Result<Session<Active>, Error>` |
-| "Always true" | `()` (unit type) | Always constructible |
-| "Impossible" | `!` (never type) or `enum Void {}` | Can never be constructed |
+| «Это доказательство существует» | Тип | `AdminToken` |
+| «У меня есть доказательство» | Значение этого типа | `let tok = authenticate()?;` |
+| «A влечёт B» | Функция `fn(A) -> B` | `fn activate(AdminToken) -> Session<Active>` |
+| «И A, и B» | Кортеж `(A, B)` или несколько параметров | `fn op(a: &AdminToken, b: &LinkTrained)` |
+| «A или B» | `enum { A(A), B(B) }` или `Result<A, B>` | `Result<Session<Active>, Error>` |
+| «Всегда истинно» | `()`, единичный тип | Создаётся всегда |
+| «Невозможно» | `!`, тип never, или `enum Void {}` | Создать нельзя |
 
 ---
-

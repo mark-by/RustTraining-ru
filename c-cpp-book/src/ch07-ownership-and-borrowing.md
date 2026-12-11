@@ -1,53 +1,53 @@
-# Rust memory management
+# Управление памятью в Rust
 
-> **What you'll learn:** Rust's ownership system — the single most important concept in the language. After this chapter you'll understand move semantics, borrowing rules, and the `Drop` trait. If you grasp this chapter, the rest of Rust follows naturally. If you're struggling, re-read it — ownership clicks on the second pass for most C/C++ developers.
+> **Что вы изучите:** систему владения Rust, самое важное понятие языка. После этой главы вы поймёте семантику перемещения, правила заимствования и трейт `Drop`. Если разберётесь с этой главой, остальной Rust пойдёт естественно. Если трудно, перечитайте её: большинству разработчиков на C и C++ владение становится понятным при втором проходе.
 
-- Memory management in C/C++ is a source of bugs:
-    - In C: memory is allocated with `malloc()` and freed with `free()`. No checks against dangling pointers, use-after-free, or double-free
-    - In C++: RAII (Resource Acquisition Is Initialization) and smart pointers help, but `std::move(ptr)` compiles even after the move — use-after-move is UB
-- Rust makes RAII **foolproof**:
-    - Move is **destructive** — the compiler refuses to let you touch the moved-from variable
-    - No Rule of Five needed (no copy ctor, move ctor, copy assign, move assign, destructor)
-    - Rust gives complete control of memory allocation, but enforces safety at **compile time**
-    - This is done by a combination of mechanisms including ownership, borrowing, mutability and lifetimes
-    - Rust runtime allocations can happen both on the stack and the heap
+- Управление памятью в C и C++ служит источником ошибок:
+    - В C память выделяют через `malloc()` и освобождают через `free()`. Проверок против висячих указателей, использования после освобождения и двойного освобождения нет
+    - В C++ RAII, то есть получение ресурса есть инициализация, и умные указатели помогают, но `std::move(ptr)` компилируется и после перемещения: использование после перемещения даёт неопределённое поведение
+- Rust делает RAII **защищённой от ошибок**:
+    - Перемещение **разрушающе**: компилятор не даёт обратиться к перемещённой переменной
+    - Правило пяти не нужно: не нужно определять ни конструктор копирования, ни конструктор перемещения, ни операторы присваивания, ни деструктор
+    - Rust даёт полный контроль над выделением памяти, но обеспечивает безопасность при **компиляции**
+    - Это достигается сочетанием механизмов: владение, заимствование, изменяемость и времена жизни
+    - Выделение памяти в Rust бывает и на стеке, и в куче
 
-> **For C++ developers — Smart Pointer Mapping:**
+> **Разработчику на C++: соответствие умных указателей:**
 >
-> | **C++** | **Rust** | **Safety Improvement** |
+> | **C++** | **Rust** | **Что стало безопаснее** |
 > |---------|----------|----------------------|
-> | `std::unique_ptr<T>` | `Box<T>` | No use-after-move possible |
-> | `std::shared_ptr<T>` | `Rc<T>` (single-thread) | No reference cycles by default |
-> | `std::shared_ptr<T>` (thread-safe) | `Arc<T>` | Explicit thread-safety |
-> | `std::weak_ptr<T>` | `Weak<T>` | Must check validity |
-> | Raw pointer | `*const T` / `*mut T` | Only in `unsafe` blocks |
+> | `std::unique_ptr<T>` | `Box<T>` | Использование после перемещения невозможно |
+> | `std::shared_ptr<T>` | `Rc<T>` для одного потока | Циклических ссылок по умолчанию нет |
+> | `std::shared_ptr<T>` с потоками | `Arc<T>` | Потокобезопасность задана явно |
+> | `std::weak_ptr<T>` | `Weak<T>` | Годность проверяется обязательно |
+> | Сырой указатель | `*const T` и `*mut T` | Только в блоках `unsafe` |
 >
-> For C developers: `Box<T>` replaces `malloc`/`free` pairs. `Rc<T>` replaces manual reference counting. Raw pointers exist but are confined to `unsafe` blocks.
+> Разработчику на C: `Box<T>` заменяет пары `malloc` и `free`. `Rc<T>` заменяет подсчёт ссылок вручную. Сырые указатели есть, но ограничены блоками `unsafe`.
 
-# Rust ownership, borrowing and lifetimes
-- Recall that Rust only permits a single mutable reference to a variable and multiple read-only references
-    - The initial declaration of the variable establishes ```ownership```
-    - Subsequent references ```borrow``` from the original owner. The rule is that the scope of the borrow can never exceed the owning scope. In other words, the ```lifetime``` of a borrow cannot exceed the owning lifetime
+# Владение, заимствование и времена жизни в Rust
+- Напомним: Rust разрешает только одну изменяемую ссылку на переменную и много ссылок только для чтения
+    - Первое объявление переменной устанавливает ```владение```
+    - Последующие ссылки ```заимствуют``` у исходного владельца. Правило: область заимствования не может превосходить область владельца. Иными словами, ```время жизни``` заимствования не может превосходить время жизни владельца
 ```rust
 fn main() {
-    let a = 42; // Owner
-    let b = &a; // First borrow
+    let a = 42; // Владелец
+    let b = &a; // Первое заимствование
     {
         let aa = 42;
-        let c = &a; // Second borrow; a is still in scope
-        // Ok: c goes out of scope here
-        // aa goes out of scope here
+        let c = &a; // Второе заимствование: a ещё в области видимости
+        // Можно: c выходит из области видимости здесь
+        // aa выходит из области видимости здесь
     }
-    // let d = &aa; // Will not compile unless aa is moved to outside scope
-    // b implicitly goes out of scope before a
-    // a goes out of scope last
+    // let d = &aa; // Не скомпилируется, пока aa не перемещена в внешнюю область
+    // b неявно выходит из области видимости раньше a
+    // a выходит из области видимости последней
 }
 ```
 
-- Rust can pass parameters to methods using several different mechanisms
-    - By value (copy): Typically types that can be trivially copied (ex: u8, u32, i8, i32)
-    - By reference: This is the equivalent of passing a pointer to the actual value. This is also commonly known as borrowing, and the reference can be immutable (```&```), or mutable (```&mut```) 
-    - By moving: This transfers "ownership" of the value to the function. The caller can no longer reference the original value
+- Rust передаёт параметры в методы несколькими механизмами
+    - По значению, то есть копированием: обычно это типы, которые копируются просто, например u8, u32, i8, i32
+    - По ссылке: это аналог передачи указателя на само значение. Такой приём называют заимствованием, ссылка бывает неизменяемой, то есть ```&```, и изменяемой, то есть ```&mut```
+    - Перемещением: это передаёт «владение» значением функции. Вызывающий больше не может обращаться к исходному значению
 ```rust
 fn foo(x: &u32) {
     println!("{x}");
@@ -57,89 +57,89 @@ fn bar(x: u32) {
 }
 fn main() {
     let a = 42;
-    foo(&a);    // By reference
-    bar(a);     // By value (copy)
+    foo(&a);    // По ссылке
+    bar(a);     // По значению, копированием
 }
 ```
 
-- Rust prohibits dangling references from methods
-    - References returned by methods must still be in scope
-    - Rust will automatically ```drop``` a reference when it goes out of scope. 
+- Rust не допускает висячих ссылок из методов
+    - Ссылки, возвращаемые методами, должны оставаться в области видимости
+    - Rust сам ```drop```-ит ссылку при выходе из области видимости.
 ```rust
 fn no_dangling() -> &u32 {
-    // lifetime of a begins here
+    // время жизни a начинается здесь
     let a = 42;
-    // Won't compile. lifetime of a ends here
+    // Не скомпилируется: время жизни a кончается здесь
     &a
 }
 
 fn ok_reference(a: &u32) -> &u32 {
-    // Ok because the lifetime of a always exceeds ok_reference()
+    // Можно: время жизни a всегда превосходит ok_reference()
     a
 }
 fn main() {
-    let a = 42;     // lifetime of a begins here
+    let a = 42;     // время жизни a начинается здесь
     let b = ok_reference(&a);
-    // lifetime of b ends here
-    // lifetime of a ends here
+    // время жизни b кончается здесь
+    // время жизни a кончается здесь
 }
 ```
 
-# Rust move semantics
-- By default, Rust assignment transfers ownership
+# Семантика перемещения в Rust
+- По умолчанию присваивание в Rust передаёт владение
 ```rust
 fn main() {
-    let s = String::from("Rust");    // Allocate a string from the heap
-    let s1 = s; // Transfer ownership to s1. s is invalid at this point
+    let s = String::from("Rust");    // Выделяем строку в куче
+    let s1 = s; // Владение передано s1. s здесь негодна
     println!("{s1}");
-    // This will not compile
+    // Это не скомпилируется
     //println!("{s}");
-    // s1 goes out of scope here and the memory is deallocated
-    // s goes out of scope here, but nothing happens because it doesn't own anything
+    // s1 выходит из области видимости здесь, память освобождается
+    // s выходит из области видимости здесь, но ничего не происходит: она ничем не владеет
 }
 ```
 ```mermaid
 graph LR
-    subgraph "Before: let s1 = s"
-        S["s (stack)<br/>ptr"] -->|"owns"| H1["Heap: R u s t"]
+    subgraph "До: let s1 = s"
+        S["s (стек)<br/>указатель"] -->|"владеет"| H1["Куча: R u s t"]
     end
 
-    subgraph "After: let s1 = s"
-        S_MOVED["s (stack)<br/>⚠️ MOVED"] -.->|"invalid"| H2["Heap: R u s t"]
-        S1["s1 (stack)<br/>ptr"] -->|"now owns"| H2
+    subgraph "После: let s1 = s"
+        S_MOVED["s (стек)<br/>⚠️ ПЕРЕМЕЩЕНО"] -.->|"негодно"| H2["Куча: R u s t"]
+        S1["s1 (стек)<br/>указатель"] -->|"теперь владеет"| H2
     end
 
     style S_MOVED fill:#ff6b6b,color:#000,stroke:#333
     style S1 fill:#51cf66,color:#000,stroke:#333
     style H2 fill:#91e5a3,color:#000,stroke:#333
 ```
-*After `let s1 = s`, ownership transfers to `s1`. The heap data stays put — only the stack pointer moves. `s` is now invalid.*
+*После `let s1 = s` владение переходит к `s1`. Данные в куче остаются на месте, переезжает только указатель в стеке. `s` теперь негодна.*
 
 ----
-# Rust move semantics and borrowing
+# Семантика перемещения и заимствование в Rust
 ```rust
 fn foo(s : String) {
     println!("{s}");
-    // The heap memory pointed to by s will be deallocated here
+    // Память в куче, на которую указывала s, освобождается здесь
 }
 fn bar(s : &String) {
     println!("{s}");
-    // Nothing happens -- s is borrowed
+    // Ничего не происходит: s заимствована
 }
 fn main() {
-    let s = String::from("Rust string move example");    // Allocate a string from the heap
-    foo(s); // Transfers ownership; s is invalid now
-    // println!("{s}");  // will not compile
+    let s = String::from("Rust string move example");    // Выделяем строку в куче
+    foo(s); // Владение передано, s теперь негодна
+    // println!("{s}");  // Не скомпилируется
     let t = String::from("Rust string borrow example");
-    bar(&t);    // t continues to hold ownership
+    bar(&t);    // t сохраняет владение
     println!("{t}"); 
 }
 ```
 
-# Rust move semantics and ownership
-- It is possible to transfer ownership by moving
-    - It is illegal to reference outstanding references after the move is completed
-    - Consider borrowing if a move is not desirable
+# Семантика перемещения и владение
+- Владение можно передать перемещением
+    - После завершения перемещения обращаться к прежним ссылкам нельзя
+    - Если перемещение не нужно, рассмотрите заимствование
 ```rust
 struct Point {
     x: u32,
@@ -153,29 +153,29 @@ fn borrow_point(p: &Point) {
 }
 fn main() {
     let p = Point {x: 10, y: 20};
-    // Try flipping the two lines
+    // Попробуйте поменять две строки местами
     borrow_point(&p);
     consume_point(p);
 }
 ```
 
-# Rust Clone
-- The ```clone()``` method can be used to copy the original memory. The original reference continues to be valid (the downside is that we have 2x the allocation)
+# Clone в Rust
+- Метод ```clone()``` копирует исходную память. Исходная ссылка остаётся годной, но плата за это двойное выделение памяти
 ```rust
 fn main() {
-    let s = String::from("Rust");    // Allocate a string from the heap
-    let s1 = s.clone(); // Copy the string; creates a new allocation on the heap
+    let s = String::from("Rust");    // Выделяем строку в куче
+    let s1 = s.clone(); // Копируем строку: создаётся новое выделение в куче
     println!("{s1}");  
     println!("{s}");
-    // s1 goes out of scope here and the memory is deallocated
-    // s goes out of scope here, and the memory is deallocated
+    // s1 выходит из области видимости здесь, память освобождается
+    // s выходит из области видимости здесь, память освобождается
 }
 ```
 ```mermaid
 graph LR
-    subgraph "After: let s1 = s.clone()"
-        S["s (stack)<br/>ptr"] -->|"owns"| H1["Heap: R u s t"]
-        S1["s1 (stack)<br/>ptr"] -->|"owns (copy)"| H2["Heap: R u s t"]
+    subgraph "После: let s1 = s.clone()"
+        S["s (стек)<br/>указатель"] -->|"владеет"| H1["Куча: R u s t"]
+        S1["s1 (стек)<br/>указатель"] -->|"владеет копией"| H2["Куча: R u s t"]
     end
 
     style S fill:#51cf66,color:#000,stroke:#333
@@ -183,49 +183,49 @@ graph LR
     style H1 fill:#91e5a3,color:#000,stroke:#333
     style H2 fill:#91e5a3,color:#000,stroke:#333
 ```
-*`clone()` creates a **separate** heap allocation. Both `s` and `s1` are valid — each owns its own copy.*
+*`clone()` создаёт **отдельное** выделение в куче. И `s`, и `s1` годны: каждая владеет своей копией.*
 
-# Rust Copy trait
-- Rust implements copy semantics for built-in types using the ```Copy``` trait
-    - Examples include u8, u32, i8, i32, etc. Copy semantics use "pass by value"
-    - User defined data types can optionally opt into ```copy``` semantics using the ```derive``` macro with to automatically implement the ```Copy``` trait
-    - The compiler will allocate space for the copy following a new assignment
+# Трейт Copy в Rust
+- Для встроенных типов Rust реализует семантику копирования через трейт ```Copy```
+    - Примеры: u8, u32, i8, i32 и подобные. Семантика копирования означает передачу по значению
+    - Свои типы данных могут по выбору получить семантику ```copy```: макрос ```derive``` автоматически реализует трейт ```Copy```
+    - При новом присваивании компилятор выделяет место под копию
 ```rust
-// Try commenting this out to see the change in let p1 = p; below
-#[derive(Copy, Clone, Debug)]   // We'll discuss this more later
+// Попробуйте закомментировать эту строку и посмотрите, что изменится в let p1 = p ниже
+#[derive(Copy, Clone, Debug)]   // Подробнее обсудим позже
 struct Point{x: u32, y:u32}
 fn main() {
     let p = Point {x: 42, y: 40};
-    let p1 = p;     // This will perform a copy now instead of move
+    let p1 = p;     // Теперь это копирование, а не перемещение
     println!("p: {p:?}");
     println!("p1: {p:?}");
-    let p2 = p1.clone();    // Semantically the same as copy
+    let p2 = p1.clone();    // По смыслу то же, что копирование
 }
 ```
 
-# Rust Drop trait
+# Трейт Drop в Rust
 
-- Rust automatically calls the `drop()` method at the end of scope
-    - `drop` is part of a generic trait called `Drop`. The compiler provides a blanket NOP implementation for all types, but types can override it. For example, the `String` type overrides it to release heap-allocated memory
-    - For C developers: this replaces the need for manual `free()` calls — resources are automatically released when they go out of scope (RAII)
-- **Key safety:** You cannot call `.drop()` directly (the compiler forbids it). Instead, use `drop(obj)` which moves the value into the function, runs its destructor, and prevents any further use — eliminating double-free bugs
+- Rust сам вызывает метод `drop()` в конце области видимости
+    - `drop` входит в обобщённый трейт `Drop`. Компилятор даёт всем типам реализацию, которая ничего не делает, но её можно переопределить. Например, тип `String` переопределяет её, чтобы освободить память в куче
+    - Разработчику на C: это заменяет ручные вызовы `free()`: ресурсы освобождаются автоматически при выходе из области видимости, это RAII
+- **Главное для безопасности:** вызвать `.drop()` напрямую нельзя, компилятор это запрещает. Вместо этого применяют `drop(obj)`: значение перемещается в функцию, её деструктор выполняется, а дальнейшее применение невозможно, поэтому двойного освобождения не бывает
 
-> **For C++ developers:** `Drop` maps directly to C++ destructors (`~ClassName()`):
+> **Разработчику на C++:** `Drop` прямо соответствует деструкторам C++, то есть `~ClassName()`:
 >
-> | | **C++ destructor** | **Rust `Drop`** |
+> | | **Деструктор C++** | **`Drop` в Rust** |
 > |---|---|---|
-> | **Syntax** | `~MyClass() { ... }` | `impl Drop for MyType { fn drop(&mut self) { ... } }` |
-> | **When called** | End of scope (RAII) | End of scope (same) |
-> | **Called on move** | Source left in "valid but unspecified" state — destructor still runs on the moved-from object | Source is **gone** — no destructor call on moved-from value |
-> | **Manual call** | `obj.~MyClass()` (dangerous, rarely used) | `drop(obj)` (safe — takes ownership, calls `drop`, prevents further use) |
-> | **Order** | Reverse declaration order | Reverse declaration order (same) |
-> | **Rule of Five** | Must manage copy ctor, move ctor, copy assign, move assign, destructor | Only `Drop` — compiler handles move semantics, and `Clone` is opt-in |
-> | **Virtual dtor needed?** | Yes, if deleting through base pointer | No — no inheritance, so no slicing problem |
+> | **Синтаксис** | `~MyClass() { ... }` | `impl Drop for MyType { fn drop(&mut self) { ... } }` |
+> | **Когда вызывается** | В конце области, RAII | В конце области, так же |
+> | **При перемещении** | Источник остаётся в «годном, но неопределённом» состоянии, деструктор перемещённого объекта всё равно выполнится | Источника **нет**, деструктор перемещённого значения не вызывается |
+> | **Ручной вызов** | `obj.~MyClass()`, опасно, применяют редко | `drop(obj)`: безопасно, забирает владение, вызывает `drop` и запрещает дальнейшее применение |
+> | **Порядок** | Обратный порядку объявления | Обратный порядку объявления, так же |
+> | **Правило пяти** | Нужно управлять конструктором копирования, конструктором перемещения, обоими операторами присваивания и деструктором | Только `Drop`: семантикой перемещения занимается компилятор, а `Clone` подключается по выбору |
+> | **Нужен виртуальный деструктор?** | Да, при удалении через указатель на базовый тип | Нет: наследования нет, значит и проблемы срезки нет |
 
 ```rust
 struct Point {x: u32, y:u32}
 
-// Equivalent to: ~Point() { printf("Goodbye point x:%u, y:%u\n", x, y); }
+// Эквивалент: ~Point() { printf("Goodbye point x:%u, y:%u\n", x, y); }
 impl Drop for Point {
     fn drop(&mut self) {
         println!("Goodbye point x:{}, y:{}", self.x, self.y);
@@ -236,27 +236,27 @@ fn main() {
     {
         let p1 = Point{x:43, y: 43};
         println!("Exiting inner block");
-        // p1.drop() called here — like C++ end-of-scope destructor
+        // здесь вызывается p1.drop(), как деструктор в конце области в C++
     }
     println!("Exiting main");
-    // p.drop() called here
+    // здесь вызывается p.drop()
 }
 ```
 
-# Exercise: Move, Copy and Drop
+# Упражнение: перемещение, Copy и Drop
 
-🟡 **Intermediate** — experiment freely; the compiler will guide you
-- Create your own experiments with ```Point``` with and without ```Copy``` in ```#[derive(Debug)]``` in the below make sure you understand the differences. The idea is to get a solid understanding of how move vs. copy works, so make sure to ask
-- Implement a custom ```Drop``` for ```Point``` that sets x and y to 0 in ```drop```. This is a pattern that's useful for releasing locks and other resources for example
+🟡 **Средний уровень**: экспериментируйте свободно, компилятор подскажет
+- Поставьте свои опыты с ```Point``` с ```Copy``` и без неё в ```#[derive(Debug)]``` ниже и убедитесь, что понимаете разницу. Цель: твёрдо понять различие перемещения и копирования, поэтому обязательно спрашивайте
+- Реализуйте свой ```Drop``` для ```Point```, который обнуляет x и y в ```drop```. Этот приём полезен, например, для снятия блокировок и освобождения других ресурсов
 ```rust
 struct Point{x: u32, y: u32}
 fn main() {
-    // Create Point, assign it to a different variable, create a new scope,
-    // pass point to a function, etc.
+    // Создайте Point, присвойте её другой переменной, создайте новую область,
+    // передайте точку в функцию и так далее
 }
 ```
 
-<details><summary>Solution (click to expand)</summary>
+<details><summary>Решение (нажмите, чтобы раскрыть)</summary>
 
 ```rust
 #[derive(Debug)]
@@ -267,34 +267,34 @@ impl Drop for Point {
         println!("Dropping Point({}, {})", self.x, self.y);
         self.x = 0;
         self.y = 0;
-        // Note: setting to 0 in drop demonstrates the pattern,
-        // but you can't observe these values after drop completes
+        // Замечание: обнуление в drop показывает приём,
+        // но наблюдать эти значения после drop нельзя
     }
 }
 
 fn consume(p: Point) {
     println!("Consuming: {:?}", p);
-    // p is dropped here
+    // здесь p уничтожается
 }
 
 fn main() {
     let p1 = Point { x: 10, y: 20 };
-    let p2 = p1;  // Move — p1 is no longer valid
-    // println!("{:?}", p1);  // Won't compile: p1 was moved
+    let p2 = p1;  // Перемещение: p1 больше негодна
+    // println!("{:?}", p1);  // Не скомпилируется: p1 перемещена
 
     {
         let p3 = Point { x: 30, y: 40 };
         println!("p3 in inner scope: {:?}", p3);
-        // p3 is dropped here (end of scope)
+        // здесь p3 уничтожается, конец области видимости
     }
 
-    consume(p2);  // p2 is moved into consume and dropped there
-    // println!("{:?}", p2);  // Won't compile: p2 was moved
+    consume(p2);  // p2 перемещена в consume и уничтожается там
+    // println!("{:?}", p2);  // Не скомпилируется: p2 перемещена
 
-    // Now try: add #[derive(Copy, Clone)] to Point (and remove the Drop impl)
-    // and observe how p1 remains valid after let p2 = p1;
+    // Теперь попробуйте добавить #[derive(Copy, Clone)] к Point, удалив реализацию Drop,
+    // и посмотрите, что p1 остаётся годной после let p2 = p1;
 }
-// Output:
+// Вывод:
 // p3 in inner scope: Point { x: 30, y: 40 }
 // Dropping Point(30, 40)
 // Consuming: Point { x: 10, y: 20 }
@@ -302,5 +302,3 @@ fn main() {
 ```
 
 </details>
-
-

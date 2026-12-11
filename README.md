@@ -6,59 +6,59 @@
 
 <div style="background-color: #d9d9d9; padding: 16px; border-radius: 6px; color: #000000;">
 
-**Trademarks** This project may contain trademarks or logos for projects, products, or services. Authorized use of Microsoft trademarks or logos is subject to and must follow [Microsoft's Trademark & Brand Guidelines](https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks/usage/general). Use of Microsoft trademarks or logos in modified versions of this project must not cause confusion or imply Microsoft sponsorship. Any use of third-party trademarks or logos are subject to those third-party's policies.
+**Trademarks** This project may contain trademarks or logos for projects, products, or services. Authorized use of Microsoft trademarks or logos is subject to and must follow [Microsoft's Trademark & Brand Guidelines](https://www.microsoft.com/en-us/legal/intellectualproperty/trademarks/usage/general). Use of Microsoft trademarks or logos in modified versions of this project must not cause confusion or imply Microsoft sponsorship. Any use of third-party trademarks or logos is subject to those third-party's policies.
 
 </div>
 
-# Rust Training Books
+# Учебные книги по Rust
 
-Seven training courses covering Rust from different programming backgrounds, plus deep-dives on async, advanced patterns, and engineering practices.
+Семь учебных курсов по Rust для разработчиков с разным опытом. Курс также содержит углублённые материалы по асинхронности, продвинутым приёмам и инженерным практикам.
 
-This material combines original content with ideas and examples inspired by some of the best resources in the Rust ecosystem. The goal is to present an in-depth, technically accurate curriculum that weaves together knowledge scattered across books, blogs, conference talks, and video series into a cohesive, pedagogically structured experience.
+Материал объединяет собственный текст с идеями и примерами из лучших источников по Rust. Цель курса — дать полное и технически точное изложение. Курс собирает знания из книг, блогов, докладов и видеосерий в единую последовательность.
 
-> **Disclaimer:** These books are training material, not an authoritative reference. While we strive for accuracy, always verify critical details against the [official Rust documentation](https://doc.rust-lang.org/) and the [Rust Reference](https://doc.rust-lang.org/reference/).
+> **Отказ от ответственности:** книги — учебный материал, а не нормативный справочник. Авторы стремятся к точности, но материал может содержать ошибки. Проверяйте важные детали по [официальной документации Rust](https://doc.rust-lang.org/) и [Rust Reference](https://doc.rust-lang.org/reference/).
 
-### Inspirations & Acknowledgments
+### Источники и благодарности
 
-- [**The Rust Programming Language**](https://doc.rust-lang.org/book/) — the foundation everything builds on
-- [**Jon Gjengset**](https://www.youtube.com/c/JonGjengset) — deep-dive streams on advanced Rust internals, `Crust of Rust` series
-- [**withoutboats**](https://without.boats/blog/) — async design, `Pin`, and the futures model
-- [**fasterthanlime (Amos)**](https://fasterthanli.me/) — systems programming from first principles, engaging long-form explorations
-- [**Mara Bos**](https://marabos.nl/) — *Rust Atomics and Locks*, concurrency primitives
-- [**Aleksey Kladov (matklad)**](https://matklad.github.io/) — Rust analyzer insights, API design, error handling patterns
-- [**Niko Matsakis**](https://smallcultfollowing.com/babysteps/) — language design, borrow checker internals, Polonius
-- [**Rust by Example**](https://doc.rust-lang.org/rust-by-example/) and [**Rustonomicon**](https://doc.rust-lang.org/nomicon/) — practical patterns and unsafe deep-dives
-- [**This Week in Rust**](https://this-week-in-rust.org/) — community discoveries that shaped many examples
-- [**Binary Musings - Tag(Rust)**](https://binarymusings.org/posts/category/rust/) — Deep dive into Rust internals 
-- …and many others in the **Rust community at large** whose blog posts, conference talks, RFCs, and forum discussions have informed this material — too numerous to list individually, but deeply appreciated
+- [**The Rust Programming Language**](https://doc.rust-lang.org/book/) — основа всего курса
+- [**Jon Gjengset**](https://www.youtube.com/c/JonGjengset) — разборы внутреннего устройства Rust, серия `Crust of Rust`
+- [**withoutboats**](https://without.boats/blog/) — устройство асинхронности, `Pin`, модель фьючеров
+- [**fasterthanlime (Amos)**](https://fasterthanli.me/) — системное программирование с основ, подробные разборы
+- [**Mara Bos**](https://marabos.nl/) — книга *Rust Atomics and Locks*, примитивы синхронизации
+- [**Aleksey Kladov (matklad)**](https://matklad.github.io/) — устройство rust-analyzer, проектирование API, приёмы обработки ошибок
+- [**Niko Matsakis**](https://smallcultfollowing.com/babysteps/) — проектирование языка, внутреннее устройство borrow checker, Polonius
+- [**Rust by Example**](https://doc.rust-lang.org/rust-by-example/) и [**Rustonomicon**](https://doc.rust-lang.org/nomicon/) — практические примеры и разбор `unsafe`
+- [**This Week in Rust**](https://this-week-in-rust.org/) — находки сообщества, которые легли в основу многих примеров
+- [**Binary Musings - Tag(Rust)**](https://binarymusings.org/posts/category/rust/) — подробный разбор внутреннего устройства Rust
+- …и многие другие участники **сообщества Rust**. Их статьи, доклады, RFC и обсуждения на форумах повлияли на материал. Список слишком велик для полного перечисления.
 
-## 📖 Start Reading
+## 📖 Как начать читать
 
-Pick the book that matches your background. Books are grouped by complexity so you can chart a learning path:
+Выберите книгу по своему опыту. Книги сгруппированы по сложности, чтобы вы построили путь обучения:
 
-| Level | Description |
+| Уровень | Описание |
 |-------|-------------|
-| 🟢 **Bridge** | Learn Rust coming from another language — start here |
-| 🔵 **Deep Dive** | Focused exploration of a major Rust subsystem |
-| 🟡 **Advanced** | Patterns and techniques for experienced Rustaceans |
-| 🟣 **Expert** | Cutting-edge type-level and correctness techniques |
-| 🟤 **Practices** | Engineering, tooling, and production readiness |
+| 🟢 **Переход** | Изучение Rust после другого языка. Начните с этих книг |
+| 🔵 **Углублённое изучение** | Разбор одной крупной подсистемы Rust |
+| 🟡 **Продвинутый уровень** | Приёмы и техники для опытных разработчиков на Rust |
+| 🟣 **Экспертный уровень** | Типы и доказательства корректности на уровне компилятора |
+| 🟤 **Практики** | Инженерия, инструменты и промышленная эксплуатация |
 
-| Book | Level | Who it's for |
+| Книга | Уровень | Для кого |
 |------|-------|-------------|
-| [**Rust for C/C++ Programmers**](https://microsoft.github.io/RustTraining/c-cpp-book/) | 🟢 Bridge | Move semantics, RAII, FFI, embedded, no_std |
-| [**Rust for C# Programmers**](https://microsoft.github.io/RustTraining/csharp-book/) | 🟢 Bridge | Swift / C# / Java → ownership & type system |
-| [**Rust for Python Programmers**](https://microsoft.github.io/RustTraining/python-book/) | 🟢 Bridge | Dynamic → static typing, GIL-free concurrency |
-| [**Async Rust**](https://microsoft.github.io/RustTraining/async-book/) | 🔵 Deep Dive | Tokio, streams, cancellation safety |
-| [**Rust Patterns**](https://microsoft.github.io/RustTraining/rust-patterns-book/) | 🟡 Advanced | Pin, allocators, lock-free structures, unsafe |
-| [**Type-Driven Correctness**](https://microsoft.github.io/RustTraining/type-driven-correctness-book/) | 🟣 Expert | Type-state, phantom types, capability tokens |
-| [**Rust Engineering Practices**](https://microsoft.github.io/RustTraining/engineering-book/) | 🟤 Practices | Build scripts, cross-compilation, CI/CD, Miri |
+| [**Rust для программистов на C/C++**](https://microsoft.github.io/RustTraining/c-cpp-book/) | 🟢 Переход | Семантика перемещения, RAII, FFI, встраиваемые системы, no_std |
+| [**Rust для программистов на C#**](https://microsoft.github.io/RustTraining/csharp-book/) | 🟢 Переход | Swift / C# / Java → владение и система типов |
+| [**Rust для программистов на Python**](https://microsoft.github.io/RustTraining/python-book/) | 🟢 Переход | Динамическая типизация → статическая, параллелизм без GIL |
+| [**Асинхронный Rust**](https://microsoft.github.io/RustTraining/async-book/) | 🔵 Углублённое изучение | Tokio, потоки данных, безопасная отмена |
+| [**Паттерны Rust**](https://microsoft.github.io/RustTraining/rust-patterns-book/) | 🟡 Продвинутый уровень | Pin, аллокаторы, структуры без блокировок, unsafe |
+| [**Корректность через типы**](https://microsoft.github.io/RustTraining/type-driven-correctness-book/) | 🟣 Экспертный уровень | Типовые состояния, фантомные типы, токены полномочий |
+| [**Инженерные практики Rust**](https://microsoft.github.io/RustTraining/engineering-book/) | 🟤 Практики | Сценарии сборки, кросс-компиляция, CI/CD, Miri |
 
-Each book has 15–16 chapters with Mermaid diagrams, editable Rust playgrounds, exercises, and full-text search.
+В каждой книге 15–16 глав. Главы содержат диаграммы Mermaid, редактируемые примеры Rust, упражнения и полнотекстовый поиск.
 
-> **Tip:** Browse the rendered books with sidebar navigation and search at the [GitHub Pages site](https://microsoft.github.io/RustTraining/).
+> **Совет:** откройте готовые книги с навигацией и поиском на [сайте GitHub Pages](https://microsoft.github.io/RustTraining/).
 >
-> **Local preview:** For offline reading or while contributing ([install Rust](https://rustup.rs/) first):
+> **Локальный просмотр:** для чтения без сети или работы над материалом. Сначала [установите Rust](https://rustup.rs/).
 > ```
 > git clone https://github.com/microsoft/RustTraining.git
 > cd RustTraining
@@ -68,44 +68,43 @@ Each book has 15–16 chapters with Mermaid diagrams, editable Rust playgrounds,
 
 ---
 
-## 🔧 For Maintainers
+## 🔧 Для сопровождающих
 
 <details>
-<summary>Building, serving, and editing the books locally</summary>
+<summary>Сборка, запуск и правка книг на локальной машине</summary>
 
-### Prerequisites
+### Требования
 
-Install [Rust via **rustup**](https://rustup.rs/) if you haven't already, then:
+Установите [Rust через **rustup**](https://rustup.rs/), если он ещё не установлен. Затем выполните команды.
 
 ```bash
 cargo install mdbook@0.4.52 mdbook-mermaid@0.14.0
 ```
 
-### Clone the repo
+### Клонируйте репозиторий
 
 ```bash
 git clone https://github.com/microsoft/RustTraining.git
 cd RustTraining
 ```
 
-### Build & serve
+### Сборка и запуск
 
 ```bash
-cargo xtask build               # Build all books into site/ (local preview)
-cargo xtask serve               # Build and serve at http://localhost:3000
-cargo xtask deploy              # Build all books into docs/ (for GitHub Pages)
-cargo xtask clean               # Remove site/ and docs/
+cargo xtask build               # Собрать все книги в site/ для локального просмотра
+cargo xtask serve               # Собрать и запустить сервер на http://localhost:3000
+cargo xtask deploy              # Собрать все книги в docs/ для GitHub Pages
+cargo xtask clean               # Удалить site/ и docs/
 ```
 
-To build or serve a single book:
+Чтобы собрать или запустить одну книгу, выполните команды в её каталоге:
 
 ```bash
 cd c-cpp-book && mdbook serve --open    # http://localhost:3000
 ```
 
-### Deployment
+### Развёртывание
 
-The site auto-deploys to GitHub Pages on push to `main` via `.github/workflows/pages.yml`. No manual steps needed.
+Сайт разворачивается на GitHub Pages автоматически при отправке изменений в ветку `main`. Процесс задаёт файл `.github/workflows/pages.yml`. Ручные действия не нужны.
 
 </details>
-

@@ -1,26 +1,28 @@
-## Smart Pointers: When Single Ownership Isn't Enough
+## Умные указатели: когда одного владельца мало
 
-> **What you'll learn:** `Box<T>`, `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>`, and `Cow<'a, T>` —
-> when to use each, how they compare to C#'s GC-managed references, `Drop` as Rust's `IDisposable`,
-> `Deref` coercion, and a decision tree for choosing the right smart pointer.
+> **Что вы изучите:** `Box<T>`, `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>` и `Cow<'a, T>`:
+> когда что применять, чем они отличаются от ссылок C# под управлением сборщика мусора, `Drop` как аналог `IDisposable`,
+> приведение через `Deref` и дерево решений для выбора умного указателя.
 >
-> **Difficulty:** 🔴 Advanced
+> **Сложность:** 🔴 Продвинутый уровень
 
-In C#, every object is essentially reference-counted by the GC. In Rust, single ownership is the default — but sometimes you need shared ownership, heap allocation, or interior mutability. That's where smart pointers come in.
+В C# каждый объект по сути учитывается сборщиком мусора по ссылкам. В Rust по умолчанию
+один владелец, но иногда нужно общее владение, выделение в куче или внутренняя изменяемость.
+Здесь и нужны умные указатели.
 
-### Box&lt;T&gt; — Simple Heap Allocation
+### Box&lt;T&gt;: простое выделение в куче
 ```rust
-// Stack allocation (default in Rust)
-let x = 42;           // on the stack
+// Размещение на стеке, по умолчанию в Rust
+let x = 42;           // на стеке
 
-// Heap allocation with Box
-let y = Box::new(42); // on the heap, like C# `new int(42)` (boxed)
-println!("{}", y);     // auto-derefs: prints 42
+// Выделение в куче через Box
+let y = Box::new(42); // в куче, как `new int(42)` с упаковкой в C#
+println!("{}", y);     // разыменование автоматически: печатает 42
 
-// Common use: recursive types (can't know size at compile time)
+// Частое применение: рекурсивные типы, размер нельзя узнать при компиляции
 #[derive(Debug)]
 enum List {
-    Cons(i32, Box<List>),  // Box gives a known pointer size
+    Cons(i32, Box<List>),  // Box даёт указатель известного размера
     Nil,
 }
 
@@ -28,32 +30,32 @@ let list = List::Cons(1, Box::new(List::Cons(2, Box::new(List::Nil))));
 ```
 
 ```csharp
-// C# — everything on the heap already (reference types)
-// Box<T> is only needed in Rust because stack is the default
-var list = new LinkedListNode<int>(1);  // always heap-allocated
+// C#: всё уже лежит в куче, это ссылочные типы
+// Box<T> нужен в Rust только потому, что по умолчанию используется стек
+var list = new LinkedListNode<int>(1);  // всегда выделяется в куче
 ```
 
-### Rc&lt;T&gt; — Shared Ownership (Single Thread)
+### Rc&lt;T&gt;: общее владение в одном потоке
 ```rust
 use std::rc::Rc;
 
-// Multiple owners of the same data — like multiple C# references
+// Несколько владельцев одних данных, как несколько ссылок в C#
 let shared = Rc::new(vec![1, 2, 3]);
-let clone1 = Rc::clone(&shared); // reference count: 2
-let clone2 = Rc::clone(&shared); // reference count: 3
+let clone1 = Rc::clone(&shared); // счётчик ссылок: 2
+let clone2 = Rc::clone(&shared); // счётчик ссылок: 3
 
 println!("Count: {}", Rc::strong_count(&shared)); // 3
-// Data is dropped when last Rc goes out of scope
+// Данные уничтожаются, когда выходит из области видимости последний Rc
 
-// Common use: shared configuration, graph nodes, tree structures
+// Частое применение: общая конфигурация, узлы графа, структуры дерева
 ```
 
-### Arc&lt;T&gt; — Shared Ownership (Thread-Safe)
+### Arc&lt;T&gt;: общее владение с потоками
 ```rust
 use std::sync::Arc;
 use std::thread;
 
-// Arc = Atomic Reference Counting — safe to share across threads
+// Arc это атомарный счётчик ссылок: безопасно делить между потоками
 let data = Arc::new(vec![1, 2, 3]);
 
 let handles: Vec<_> = (0..3).map(|i| {
@@ -67,17 +69,17 @@ for h in handles { h.join().unwrap(); }
 ```
 
 ```csharp
-// C# — all references are thread-safe by default (GC handles it)
+// C#: все ссылки потокобезопасны по умолчанию, этим занят сборщик мусора
 var data = new List<int> { 1, 2, 3 };
-// Can share freely across threads (but mutation is still unsafe!)
+// Делить между потоками можно свободно, но изменение всё равно небезопасно!
 ```
 
-### Cell&lt;T&gt; and RefCell&lt;T&gt; — Interior Mutability
+### Cell&lt;T&gt; и RefCell&lt;T&gt;: внутренняя изменяемость
 ```rust
 use std::cell::RefCell;
 
-// Sometimes you need to mutate data behind a shared reference.
-// RefCell moves borrow checking from compile time to runtime.
+// Иногда нужно изменять данные через общую ссылку.
+// RefCell переносит проверку заимствований с компиляции на выполнение.
 struct Logger {
     entries: RefCell<Vec<String>>,
 }
@@ -87,7 +89,7 @@ impl Logger {
         Logger { entries: RefCell::new(Vec::new()) }
     }
 
-    fn log(&self, msg: &str) { // &self, not &mut self!
+    fn log(&self, msg: &str) { // &self, а не &mut self!
         self.entries.borrow_mut().push(msg.to_string());
     }
 
@@ -97,60 +99,61 @@ impl Logger {
         }
     }
 }
-// ⚠️ RefCell panics at runtime if borrow rules are violated
-// Use sparingly — prefer compile-time checking when possible
+// ⚠️ RefCell паникует при работе, если правила заимствования нарушены
+// Применяйте редко: когда можно, проверяйте при компиляции
 ```
 
-### Cow&lt;'a, str&gt; — Clone on Write
+### Cow&lt;'a, str&gt;: клонирование при записи
 ```rust
 use std::borrow::Cow;
 
-// Sometimes you have a &str that MIGHT need to become a String
+// Иногда у вас есть &str, который МОЖЕТ понадобиться превратить в String
 fn normalize(input: &str) -> Cow<'_, str> {
     if input.contains('\t') {
-        // Only allocate when we need to modify
+        // Выделяем память, только когда нужно изменить
         Cow::Owned(input.replace('\t', "    "))
     } else {
-        // Borrow the original — zero allocation
+        // Заимствуем исходные данные: выделения нет
         Cow::Borrowed(input)
     }
 }
 
-let clean = normalize("hello");           // Cow::Borrowed — no allocation
-let dirty = normalize("hello\tworld");    // Cow::Owned — allocated
-// Both can be used as &str via Deref
+let clean = normalize("hello");           // Cow::Borrowed: без выделения
+let dirty = normalize("hello\tworld");    // Cow::Owned: с выделением
+// Оба значения применимы как &str через Deref
 println!("{clean} / {dirty}");
 ```
 
-### Drop: Rust's `IDisposable`
+### Drop: аналог `IDisposable`
 
-In C#, `IDisposable` + `using` handles resource cleanup. Rust's equivalent is the `Drop` trait — but it's **automatic**, not opt-in:
+В C# очистку ресурсов делают `IDisposable` и `using`. Аналог в Rust это трейт `Drop`,
+но он работает **автоматически**, а не по выбору:
 
 ```csharp
-// C# — must remember to use 'using' or call Dispose()
+// C#: нужно помнить про 'using' или вызов Dispose()
 using var file = File.OpenRead("data.bin");
-// Dispose() called at end of scope
+// Dispose() вызывается в конце области видимости
 
-// Forgetting 'using' is a resource leak!
+// Забыли 'using' и получили утечку ресурса!
 var file2 = File.OpenRead("data.bin");
-// GC will *eventually* finalize, but timing is unpredictable
+// Сборщик мусора *когда-нибудь* финализирует, но момент непредсказуем
 ```
 
 ```rust
-// Rust — Drop runs automatically when value goes out of scope
+// Rust: Drop срабатывает автоматически при выходе значения из области видимости
 {
     let file = File::open("data.bin")?;
-    // use file...
-}   // file.drop() called HERE, deterministically — no 'using' needed
+    // применяем file...
+}   // drop() для file вызывается ЗДЕСЬ, детерминированно, 'using' не нужен
 
-// Custom Drop (like implementing IDisposable)
+// Свой Drop, как реализация IDisposable
 struct TempFile {
     path: std::path::PathBuf,
 }
 
 impl Drop for TempFile {
     fn drop(&mut self) {
-        // Guaranteed to run when TempFile goes out of scope
+        // Гарантированно выполнится при выходе TempFile из области видимости
         let _ = std::fs::remove_file(&self.path);
         println!("Cleaned up {:?}", self.path);
     }
@@ -158,81 +161,89 @@ impl Drop for TempFile {
 
 fn main() {
     let tmp = TempFile { path: "scratch.tmp".into() };
-    // ... use tmp ...
-}   // scratch.tmp deleted automatically here
+    // ... применяем tmp ...
+}   // здесь scratch.tmp удаляется автоматически
 ```
 
-**Key difference from C#:** In Rust, *every* type can have deterministic cleanup. You never forget `using` because there's nothing to forget — `Drop` runs when the owner goes out of scope. This pattern is called **RAII** (Resource Acquisition Is Initialization).
+**Главное отличие от C#:** в Rust *любой* тип может иметь детерминированную очистку.
+Про `using` забыть нельзя, потому что забывать нечего: `Drop` срабатывает, когда владелец
+выходит из области видимости. Такой приём называется **RAII**, получение ресурса есть
+инициализация.
 
-> **Rule**: If your type holds a resource (file handle, network connection, lock guard, temp file), implement `Drop`. The ownership system guarantees it runs exactly once.
+> **Правило**: если тип владеет ресурсом, дескриптором файла, сетевым соединением,
+> стражем блокировки или временным файлом, реализуйте `Drop`. Система владения
+> гарантирует, что он сработает ровно один раз.
 
-### Deref Coercion: Automatic Smart Pointer Unwrapping
+### Приведение через Deref: автоматическое разворачивание умных указателей
 
-Rust automatically "unwraps" smart pointers when you call methods or pass them to functions. This is called **Deref coercion**:
+Rust автоматически «разворачивает» умные указатели при вызове методов и передаче
+в функции. Это называется **приведением через `Deref`**:
 
 ```rust
 let boxed: Box<String> = Box::new(String::from("hello"));
 
-// Deref coercion chain: Box<String> → String → str
-println!("Length: {}", boxed.len());   // calls str::len() — auto-deref!
+// Цепочка приведения: Box<String> превращается в String, затем в str
+println!("Length: {}", boxed.len());   // вызывается str::len(), автоматически!
 
 fn greet(name: &str) {
     println!("Hello, {name}");
 }
 
 let s = String::from("Alice");
-greet(&s);       // &String → &str via Deref coercion
-greet(&boxed);   // &Box<String> → &String → &str — two levels!
+greet(&s);       // &String превращается в &str приведением
+greet(&boxed);   // &Box<String> превращается в &String, затем в &str, два уровня!
 ```
 
 ```csharp
-// C# has no equivalent — you'd need explicit casts or .ToString()
-// Closest: implicit conversion operators, but those require explicit definition
+// В C# аналога нет: нужны явные приведения или .ToString()
+// Ближайшее: операторы неявного преобразования, но их нужно объявлять явно
 ```
 
-**Why this matters:** You can pass `&String` where `&str` is expected, `&Vec<T>` where `&[T]` is expected, and `&Box<T>` where `&T` is expected — all without explicit conversion. This is why Rust APIs typically accept `&str` and `&[T]` rather than `&String` and `&Vec<T>`.
+**Почему это важно:** `&String` подходит там, где ожидается `&str`, а `&Vec<T>` там, где
+ожидается `&[T]`. Так же `&Box<T>` подходит там, где ожидается `&T`, без явных
+преобразований. Поэтому API на Rust обычно принимают `&str` и `&[T]`, а не `&String` и `&Vec<T>`.
 
-### Rc vs Arc: When to Use Which
+### Rc и Arc: что выбирать
 
 | | `Rc<T>` | `Arc<T>` |
 |---|---|---|
-| **Thread safety** | ❌ Single-thread only | ✅ Thread-safe (atomic ops) |
-| **Overhead** | Lower (non-atomic refcount) | Higher (atomic refcount) |
-| **Compiler enforced** | Won't compile across `thread::spawn` | Works everywhere |
-| **Combine with** | `RefCell<T>` for mutation | `Mutex<T>` or `RwLock<T>` for mutation |
+| **Безопасность потоков** | ❌ Только один поток | ✅ Потокобезопасно, атомарные операции |
+| **Накладные расходы** | Ниже: счётчик неатомарный | Выше: счётчик атомарный |
+| **Проверка компилятором** | Не пройдёт через `thread::spawn` | Работает везде |
+| **Сочетается с** | `RefCell<T>` для изменения | `Mutex<T>` или `RwLock<T>` для изменения |
 
-**Rule of thumb:** Start with `Rc`. The compiler will tell you if you need `Arc`.
+**Практическое правило:** начинайте с `Rc`. Компилятор скажет, если нужен `Arc`.
 
-### Decision Tree: Which Smart Pointer?
+### Дерево решений: какой умный указатель
 
 ```mermaid
 graph TD
-    START["Need shared ownership<br/>or heap allocation?"]
-    HEAP["Just need heap allocation?"]
-    SHARED["Shared ownership needed?"]
-    THREADED["Shared across threads?"]
-    MUTABLE["Need interior mutability?"]
-    MAYBE_OWN["Sometimes borrowed,<br/>sometimes owned?"]
+    START["Нужно общее владение<br/>или выделение в куче?"]
+    HEAP["Нужно только выделение в куче?"]
+    SHARED["Нужно общее владение?"]
+    THREADED["Делить между потоками?"]
+    MUTABLE["Нужна внутренняя изменяемость?"]
+    MAYBE_OWN["Иногда заимствование,<br/>иногда владение?"]
 
-    BOX["Use Box&lt;T&gt;"]
-    RC["Use Rc&lt;T&gt;"]
-    ARC["Use Arc&lt;T&gt;"]
-    REFCELL["Use RefCell&lt;T&gt;<br/>(or Rc&lt;RefCell&lt;T&gt;&gt;)"]
-    MUTEX["Use Arc&lt;Mutex&lt;T&gt;&gt;"]
-    COW["Use Cow&lt;'a, T&gt;"]
-    OWN["Use owned type<br/>(String, Vec, etc.)"]
+    BOX["Берите Box&lt;T&gt;"]
+    RC["Берите Rc&lt;T&gt;"]
+    ARC["Берите Arc&lt;T&gt;"]
+    REFCELL["Берите RefCell&lt;T&gt;<br/>или Rc&lt;RefCell&lt;T&gt;&gt;"]
+    MUTEX["Берите Arc&lt;Mutex&lt;T&gt;&gt;"]
+    COW["Берите Cow&lt;'a, T&gt;"]
+    OWN["Берите владеемый тип<br/>(String, Vec и подобные)"]
 
-    START -->|Yes| HEAP
-    START -->|No| OWN
-    HEAP -->|Yes| BOX
-    HEAP -->|Shared| SHARED
-    SHARED -->|Single thread| RC
-    SHARED -->|Multi thread| THREADED
-    THREADED -->|Read only| ARC
-    THREADED -->|Read + write| MUTEX
-    RC -->|Need mutation?| MUTABLE
-    MUTABLE -->|Yes| REFCELL
-    MAYBE_OWN -->|Yes| COW
+    START -->|Да| HEAP
+    START -->|Нет| OWN
+    HEAP -->|Да| BOX
+    HEAP -->|Общее| SHARED
+    SHARED -->|Один поток| RC
+    SHARED -->|Много потоков| THREADED
+    THREADED -->|Только чтение| ARC
+    THREADED -->|Чтение и запись| MUTEX
+    RC -->|Нужно изменение?| MUTABLE
+    MUTABLE -->|Да| REFCELL
+    MAYBE_OWN -->|Да| COW
 
     style BOX fill:#e3f2fd,color:#000
     style RC fill:#e8f5e8,color:#000
@@ -244,30 +255,30 @@ graph TD
 ```
 
 <details>
-<summary><strong>🏋️ Exercise: Choose the Right Smart Pointer</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: выберите умный указатель</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: For each scenario, choose the correct smart pointer and explain why.
+**Задача**: для каждого сценария выберите правильный умный указатель и объясните почему.
 
-1. A recursive tree data structure
-2. A shared configuration object read by multiple components (single thread)
-3. A request counter shared across HTTP handler threads
-4. A cache that might return borrowed or owned strings
-5. A logging buffer that needs mutation through a shared reference
+1. Рекурсивная структура дерева
+2. Объект конфигурации, который читают несколько компонентов в одном потоке
+3. Счётчик запросов, общий для потоков обработки HTTP
+4. Кэш, который может вернуть заимствованную или владеемую строку
+5. Буфер журналирования, который нужно изменять через общую ссылку
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
-1. **`Box<T>`** — recursive types need indirection for known size at compile time
-2. **`Rc<T>`** — shared read-only access, single thread, no `Arc` overhead needed
-3. **`Arc<Mutex<u64>>`** — shared across threads (`Arc`) with mutation (`Mutex`)
-4. **`Cow<'a, str>`** — sometimes returns `&str` (cache hit), sometimes `String` (cache miss)
-5. **`RefCell<Vec<String>>`** — interior mutability behind `&self` (single thread)
+1. **`Box<T>`**: рекурсивным типам нужна косвенность, чтобы размер был известен при компиляции
+2. **`Rc<T>`**: общий доступ только на чтение, один поток, накладные расходы `Arc` не нужны
+3. **`Arc<Mutex<u64>>`**: общий доступ между потоками через `Arc` и изменение через `Mutex`
+4. **`Cow<'a, str>`**: иногда возвращается `&str` при попадании в кэш, иногда `String` при промахе
+5. **`RefCell<Vec<String>>`**: внутренняя изменяемость через `&self` в одном потоке
 
-**Rule of thumb**: Start with owned types. Reach for `Box` when you need indirection, `Rc`/`Arc` when you need sharing, `RefCell`/`Mutex` when you need interior mutability, `Cow` when you want zero-copy for the common case.
+**Практическое правило**: начинайте с владеемых типов. `Box` нужен для косвенности.
+`Rc` и `Arc` берите для общего владения, `RefCell` и `Mutex` для внутренней изменяемости.
+`Cow` для работы без копирования в обычном случае.
 
 </details>
 </details>
 
 ***
-
-

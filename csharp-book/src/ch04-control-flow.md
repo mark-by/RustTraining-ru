@@ -1,29 +1,29 @@
-## Functions vs Methods
+## Функции и методы
 
-> **What you'll learn:** Functions and methods in Rust vs C#, the critical distinction between
-> expressions and statements, `if`/`match`/`loop`/`while`/`for` syntax, and how Rust's
-> expression-oriented design eliminates the need for ternary operators.
+> **Что вы изучите:** функции и методы в Rust в сравнении с C#, важное различие выражений
+> и операторов, синтаксис `if`, `match`, `loop`, `while` и `for`, а также то, как
+> ориентация Rust на выражения убирает нужду в тернарном операторе.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 Начальный уровень
 
-### C# Function Declaration
+### Объявление функций в C#
 ```csharp
-// C# - Methods in classes
+// C#: методы внутри классов
 public class Calculator
 {
-    // Instance method
+    // Метод экземпляра
     public int Add(int a, int b)
     {
         return a + b;
     }
     
-    // Static method
+    // Статический метод
     public static int Multiply(int a, int b)
     {
         return a * b;
     }
     
-    // Method with ref parameter
+    // Метод с параметром ref
     public void Increment(ref int value)
     {
         value++;
@@ -31,18 +31,18 @@ public class Calculator
 }
 ```
 
-### Rust Function Declaration
+### Объявление функций в Rust
 ```rust
-// Rust - Standalone functions
+// Rust: функции существуют отдельно от типов
 fn add(a: i32, b: i32) -> i32 {
-    a + b  // No 'return' needed for final expression
+    a + b  // Для последнего выражения 'return' не нужен
 }
 
 fn multiply(a: i32, b: i32) -> i32 {
-    return a * b;  // Explicit return is also fine
+    return a * b;  // Явный return тоже годится
 }
 
-// Function with mutable reference
+// Функция с изменяемой ссылкой
 fn increment(value: &mut i32) {
     *value += 1;
 }
@@ -57,20 +57,20 @@ fn main() {
 }
 ```
 
-### Expression vs Statement (Important!)
+### Выражение и оператор: это важно
 
 ```mermaid
 graph LR
-    subgraph "C# — Statements"
+    subgraph "C#: операторы"
         CS1["if (cond)"] --> CS2["return 42;"]
         CS1 --> CS3["return 0;"]
-        CS2 --> CS4["Value exits via return"]
+        CS2 --> CS4["Значение уходит через return"]
         CS3 --> CS4
     end
-    subgraph "Rust — Expressions"
-        RS1["if cond"] --> RS2["42  (no semicolon)"]
-        RS1 --> RS3["0  (no semicolon)"]
-        RS2 --> RS4["Block IS the value"]
+    subgraph "Rust: выражения"
+        RS1["if cond"] --> RS2["42  без точки с запятой"]
+        RS1 --> RS3["0  без точки с запятой"]
+        RS2 --> RS4["Блок И ЕСТЬ значение"]
         RS3 --> RS4
     end
 
@@ -79,47 +79,47 @@ graph LR
 ```
 
 ```csharp
-// C# - Statements vs expressions
+// C#: операторы и выражения
 public int GetValue()
 {
     if (condition)
     {
-        return 42;  // Statement
+        return 42;  // Оператор
     }
-    return 0;       // Statement
+    return 0;       // Оператор
 }
 ```
 
 ```rust
-// Rust - Everything can be an expression
+// Rust: всё может быть выражением
 fn get_value(condition: bool) -> i32 {
     if condition {
-        42  // Expression (no semicolon)
+        42  // Выражение, без точки с запятой
     } else {
-        0   // Expression (no semicolon)
+        0   // Выражение, без точки с запятой
     }
-    // The if-else block itself is an expression that returns a value
+    // Сам блок if-else это выражение, которое возвращает значение
 }
 
-// Or even simpler
+// Или ещё короче
 fn get_value_ternary(condition: bool) -> i32 {
     if condition { 42 } else { 0 }
 }
 ```
 
-### Function Parameters and Return Types
+### Параметры и типы возврата
 ```rust
-// No parameters, no return value (returns unit type ())
+// Нет параметров и нет возврата, возвращается единичный тип ()
 fn say_hello() {
     println!("Hello!");
 }
 
-// Multiple parameters
+// Несколько параметров
 fn greet(name: &str, age: u32) {
     println!("{} is {} years old", name, age);
 }
 
-// Multiple return values using tuple
+// Несколько значений возврата через кортеж
 fn divide_and_remainder(dividend: i32, divisor: i32) -> (i32, i32) {
     (dividend / divisor, dividend % divisor)
 }
@@ -132,11 +132,11 @@ fn main() {
 
 ***
 
-## Control Flow Basics
+## Основы управляющих конструкций
 
-### Conditional Statements
+### Условные конструкции
 ```csharp
-// C# if statements
+// Операторы if в C#
 int x = 5;
 if (x > 10)
 {
@@ -151,12 +151,12 @@ else
     Console.WriteLine("Small number");
 }
 
-// C# ternary operator
+// Тернарный оператор C#
 string message = x > 10 ? "Big" : "Small";
 ```
 
 ```rust
-// Rust if expressions
+// Выражения if в Rust
 let x = 5;
 if x > 10 {
     println!("Big number");
@@ -166,10 +166,10 @@ if x > 10 {
     println!("Small number");
 }
 
-// Rust if as expression (like ternary)
+// if как выражение, вместо тернарного оператора
 let message = if x > 10 { "Big" } else { "Small" };
 
-// Multiple conditions
+// Несколько условий
 let message = if x > 10 {
     "Big"
 } else if x > 5 {
@@ -179,23 +179,23 @@ let message = if x > 10 {
 };
 ```
 
-### Loops
+### Циклы
 ```csharp
-// C# loops
-// For loop
+// Циклы C#
+// Цикл for
 for (int i = 0; i < 5; i++)
 {
     Console.WriteLine(i);
 }
 
-// Foreach loop
+// Цикл foreach
 var numbers = new[] { 1, 2, 3, 4, 5 };
 foreach (var num in numbers)
 {
     Console.WriteLine(num);
 }
 
-// While loop
+// Цикл while
 int count = 0;
 while (count < 3)
 {
@@ -205,32 +205,32 @@ while (count < 3)
 ```
 
 ```rust
-// Rust loops
-// Range-based for loop
-for i in 0..5 {  // 0 to 4 (exclusive end)
+// Циклы Rust
+// Цикл for по диапазону
+for i in 0..5 {  // от 0 до 4, правый конец не входит
     println!("{}", i);
 }
 
-// Iterate over collection
+// Перебор коллекции
 let numbers = vec![1, 2, 3, 4, 5];
-for num in numbers {  // Takes ownership
+for num in numbers {  // Забирает владение
     println!("{}", num);
 }
 
-// Iterate over references (more common)
+// Перебор по ссылкам, так чаще
 let numbers = vec![1, 2, 3, 4, 5];
-for num in &numbers {  // Borrows elements
+for num in &numbers {  // Заимствует элементы
     println!("{}", num);
 }
 
-// While loop
+// Цикл while
 let mut count = 0;
 while count < 3 {
     println!("{}", count);
     count += 1;
 }
 
-// Infinite loop with break
+// Бесконечный цикл с выходом
 let mut counter = 0;
 loop {
     if counter >= 3 {
@@ -241,9 +241,9 @@ loop {
 }
 ```
 
-### Loop Control
+### Управление циклом
 ```csharp
-// C# loop control
+// Управление циклом в C#
 for (int i = 0; i < 10; i++)
 {
     if (i == 3) continue;
@@ -253,18 +253,18 @@ for (int i = 0; i < 10; i++)
 ```
 
 ```rust
-// Rust loop control
+// Управление циклом в Rust
 for i in 0..10 {
     if i == 3 { continue; }
     if i == 7 { break; }
     println!("{}", i);
 }
 
-// Loop labels (for nested loops)
+// Метки циклов, для вложенных циклов
 'outer: for i in 0..3 {
     'inner: for j in 0..3 {
         if i == 1 && j == 1 {
-            break 'outer;  // Break out of outer loop
+            break 'outer;  // Выход из внешнего цикла
         }
         println!("i: {}, j: {}", i, j);
     }
@@ -273,14 +273,14 @@ for i in 0..10 {
 
 ***
 
-
 <details>
-<summary><strong>🏋️ Exercise: Temperature Converter</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: конвертер температур</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Convert this C# program to idiomatic Rust. Use expressions, pattern matching, and proper error handling.
+**Задача**: переведите эту программу C# в идиоматичный Rust. Примените выражения,
+сопоставление с образцом и правильную обработку ошибок.
 
 ```csharp
-// C# — convert this to Rust
+// C#: переведите этот код на Rust
 public static double Convert(double value, string from, string to)
 {
     double celsius = from switch
@@ -301,7 +301,7 @@ public static double Convert(double value, string from, string to)
 ```
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 #[derive(Debug, Clone, Copy)]
@@ -337,12 +337,10 @@ fn main() -> Result<(), String> {
 }
 ```
 
-**Key takeaways**:
-- Enums replace magic strings — exhaustive matching catches missing units at compile time
-- `Result<T, E>` replaces exceptions — the caller sees possible failures in the signature
-- `match` is an expression that returns a value — no `return` statements needed
+**Главное**:
+- Перечисления заменяют магические строки, а полное сопоставление ловит пропущенные единицы при компиляции
+- `Result<T, E>` заменяет исключения: вызывающий видит возможные отказы в сигнатуре
+- `match` это выражение, которое возвращает значение, поэтому операторы `return` не нужны
 
 </details>
 </details>
-
-

@@ -1,72 +1,74 @@
-# 4. PhantomData — Types That Carry No Data 🔴
+# 4. PhantomData — типы без данных 🔴
 
-> **What you'll learn:**
-> - Why `PhantomData<T>` exists and the three problems it solves
-> - Lifetime branding for compile-time scope enforcement
-> - The unit-of-measure pattern for dimension-safe arithmetic
-> - Variance (covariant, contravariant, invariant) and how PhantomData controls it
+> **Что вы изучите:**
+> - Зачем нужен `PhantomData<T>` и какие три задачи он решает
+> - Маркировку времён жизни для проверки области видимости при компиляции
+> - Приём единиц измерения для арифметики с проверкой размерности
+> - Вариативность (ковариантность, контравариантность, инвариантность) и управление ею через PhantomData
 
-## What PhantomData Solves
+## Что решает PhantomData
 
-`PhantomData<T>` is a zero-sized type that tells the compiler "this struct is logically associated with `T`, even though it doesn't contain a `T`." It affects variance, drop checking, and auto-trait inference — without using any memory.
+`PhantomData<T>` — тип нулевого размера. Он говорит компилятору: «эта структура логически
+связана с `T`, хотя не содержит `T`». Он влияет на вариативность, проверку при уничтожении
+и вывод автоматических трейтов, не занимая памяти.
 
 ```rust
 use std::marker::PhantomData;
 
-// Without PhantomData:
+// Без PhantomData:
 struct Slice<'a, T> {
     ptr: *const T,
     len: usize,
-    // Problem: compiler doesn't know this struct borrows from 'a
-    // or that it's associated with T for drop-check purposes
+    // Проблема: компилятор не знает, что структура заимствует данные с временем 'a
+    // и что она связана с T для проверки при уничтожении
 }
 
-// With PhantomData:
+// С PhantomData:
 struct Slice<'a, T> {
     ptr: *const T,
     len: usize,
     _marker: PhantomData<&'a T>,
-    // Now the compiler knows:
-    // 1. This struct borrows data with lifetime 'a
-    // 2. It's covariant over 'a (lifetimes can shrink)
-    // 3. Drop check considers T
+    // Теперь компилятор знает:
+    // 1. Структура заимствует данные с временем жизни 'a
+    // 2. Она ковариантна по 'a: времена жизни можно сокращать
+    // 3. Проверка при уничтожении учитывает T
 }
 ```
 
-**The three jobs of PhantomData**:
+**Три задачи PhantomData**:
 
-| Job | Example | What It Does |
+| Задача | Пример | Что делает |
 |-----|---------|-------------|
-| **Lifetime binding** | `PhantomData<&'a T>` | Struct is treated as borrowing `'a` |
-| **Ownership simulation** | `PhantomData<T>` | Drop check assumes struct owns a `T` |
-| **Variance control** | `PhantomData<fn(T)>` | Makes struct contravariant over `T` |
+| **Привязка времён жизни** | `PhantomData<&'a T>` | Структура считается заимствующей `'a` |
+| **Имитация владения** | `PhantomData<T>` | Проверка при уничтожении считает, что структура владеет `T` |
+| **Управление вариативностью** | `PhantomData<fn(T)>` | Делает структуру контравариантной по `T` |
 
-### Lifetime Branding
+### Маркировка времён жизни
 
-Use `PhantomData` to prevent mixing values from different "sessions" or "contexts":
+Применяйте `PhantomData`, чтобы запретить смешивание значений из разных «сессий» или «контекстов».
 
-This example intentionally fails to compile at the cross-arena lookup, even when
-the handle is allocated inside the inner closure:
+Пример намеренно не компилируется при обращении к чужой арене, даже если дескриптор
+создан во внутреннем замыкании:
 
 ```rust,compile_fail,E0521
 use std::cell::RefCell;
 use std::marker::PhantomData;
 
-/// A handle branded to a specific arena instance.
+/// Дескриптор, помеченный конкретным экземпляром арены.
 struct ArenaHandle<'arena> {
     index: usize,
     _phantom: PhantomData<&'arena ()>,
 }
 
-/// An arena that brands each handle with its unique lifetime.
-/// Invariant over 'arena — prevents shortening the brand to match another arena.
+/// Арена, которая помечает каждый дескриптор своим временем жизни.
+/// Инвариантна по 'arena: не даёт сократить метку под другую арену.
 struct Arena<'arena> {
     data: RefCell<Vec<String>>,
     _brand: PhantomData<*mut &'arena ()>,
 }
 
-/// Create an arena and pass it to a closure.
-/// Each call gets a unique, opaque lifetime that can't be forged.
+/// Создаёт арену и передаёт её в замыкание.
+/// Каждый вызов получает уникальное непрозрачное время жизни, подделать которое нельзя.
 fn with_arena<R>(f: impl for<'arena> FnOnce(&Arena<'arena>) -> R) -> R {
     let arena = Arena {
         data: RefCell::new(Vec::new()),
@@ -76,7 +78,7 @@ fn with_arena<R>(f: impl for<'arena> FnOnce(&Arena<'arena>) -> R) -> R {
 }
 
 impl<'arena> Arena<'arena> {
-    /// Allocate a string and return a branded handle
+    /// Выделяет строку и возвращает помеченный дескриптор
     fn alloc(&self, value: String) -> ArenaHandle<'arena> {
         let mut data = self.data.borrow_mut();
         let index = data.len();
@@ -84,7 +86,7 @@ impl<'arena> Arena<'arena> {
         ArenaHandle { index, _phantom: PhantomData }
     }
 
-    /// Look up by handle — only accepts handles from THIS arena
+    /// Ищет по дескриптору: принимает только дескрипторы ЭТОЙ арены
     fn get(&self, handle: &ArenaHandle<'arena>) -> String {
         let data = self.data.borrow();
         data[handle.index].clone()
@@ -97,28 +99,28 @@ fn main() {
             let handle1 = arena1.alloc("hello".to_string());
             println!("{}", arena1.get(&handle1)); // ✅
 
-            // Can't use handle1 with a different arena — compile-time error
-            arena2.get(&handle1); // ❌ borrowed data escapes outside of closure
+            // С другой ареной handle1 применять нельзя: ошибка компиляции
+            arena2.get(&handle1); // ❌ заимствованные данные выходят за пределы замыкания
         });
     });
 }
 ```
 
-The arena must be **invariant** over `'arena`: otherwise, a shared reference to an
-outer arena can be shortened to an inner arena's brand. Making only the handle
-invariant is not enough — allocating from the outer arena inside the inner closure
-can then produce a handle with the inner brand. `PhantomData<*mut &'arena ()>`
-fixes the arena's brand, while the handle can remain covariant.
+Арена должна быть **инвариантна** по `'arena`. Иначе разделяемая ссылка на внешнюю арену
+сократится до метки внутренней арены. Делать инвариантным только дескриптор недостаточно:
+выделение из внешней арены внутри внутреннего замыкания даст дескриптор с внутренней
+меткой. `PhantomData<*mut &'arena ()>` фиксирует метку арены, а дескриптор может оставаться
+ковариантным.
 
-### Unit-of-Measure Pattern
+### Приём единиц измерения
 
-Prevent mixing incompatible units at compile time, with zero runtime cost:
+Запрещайте смешивание несовместимых единиц при компиляции без затрат при работе:
 
 ```rust
 use std::marker::PhantomData;
 use std::ops::{Add, Mul};
 
-// Unit marker types (zero-sized)
+// Маркерные типы единиц: нулевого размера
 struct Meters;
 struct Seconds;
 struct MetersPerSecond;
@@ -135,7 +137,7 @@ impl<U> Quantity<U> {
     }
 }
 
-// Can only add same units:
+// Складывать можно только одинаковые единицы:
 impl<U> Add for Quantity<U> {
     type Output = Quantity<U>;
     fn add(self, rhs: Self) -> Self::Output {
@@ -143,7 +145,7 @@ impl<U> Add for Quantity<U> {
     }
 }
 
-// Meters / Seconds = MetersPerSecond (custom trait)
+// Метры / секунды = метры в секунду (свой трейт)
 impl std::ops::Div<Quantity<Seconds>> for Quantity<Meters> {
     type Output = Quantity<MetersPerSecond>;
     fn div(self, rhs: Quantity<Seconds>) -> Quantity<MetersPerSecond> {
@@ -157,61 +159,63 @@ fn main() {
     let speed = dist / time; // Quantity<MetersPerSecond>
     println!("Speed: {:.2} m/s", speed.value); // 10.44 m/s
 
-    // let nonsense = dist + time; // ❌ Compile error: can't add Meters + Seconds
+    // let nonsense = dist + time; // ❌ Ошибка компиляции: нельзя складывать метры и секунды
 }
 ```
 
-> **This is pure type-system magic** — `PhantomData<Meters>` is zero-sized,
-> so `Quantity<Meters>` has the same layout as `f64`. No wrapper overhead
-> at runtime, but full unit safety at compile time.
+> **Это чистая работа системы типов**: `PhantomData<Meters>` имеет нулевой размер,
+> поэтому `Quantity<Meters>` имеет ту же раскладку, что `f64`. Накладных расходов нет,
+> а безопасность единиц полная.
 
-### PhantomData and Drop Check
+### PhantomData и проверка при уничтожении
 
-When the compiler checks whether a struct's destructor might access expired data, it uses `PhantomData` to decide:
+Когда компилятор проверяет, может ли деструктор структуры обратиться к просроченным данным,
+он применяет `PhantomData`:
 
 ```rust
 use std::marker::PhantomData;
 
-// PhantomData<T> — compiler assumes we MIGHT drop a T
-// This means T must outlive our struct
+// PhantomData<T>: компилятор считает, что мы МОЖЕМ уничтожить T.
+// Значит, T должно жить дольше нашей структуры.
 struct OwningSemantic<T> {
     ptr: *const T,
-    _marker: PhantomData<T>,  // "I logically own a T"
+    _marker: PhantomData<T>,  // «Я логически владею T»
 }
 
-// PhantomData<*const T> — compiler assumes we DON'T own T
-// More permissive — T doesn't need to outlive us
+// PhantomData<*const T>: компилятор считает, что T нам НЕ принадлежит.
+// Правила мягче: T не обязано жить дольше нас.
 struct NonOwningSemantic<T> {
     ptr: *const T,
-    _marker: PhantomData<*const T>,  // "I just point to T"
+    _marker: PhantomData<*const T>,  // «Я только указываю на T»
 }
 ```
 
-**Practical rule**: When wrapping raw pointers, choose PhantomData carefully:
-- Writing a container that owns its data? → `PhantomData<T>`
-- Writing a view/reference type? → `PhantomData<&'a T>` or `PhantomData<*const T>`
+**Практическое правило**: оборачивая сырые указатели, выбирайте PhantomData осознанно:
 
-### Variance — Why PhantomData's Type Parameter Matters
+- Контейнер владеет данными → `PhantomData<T>`
+- Тип-вид или тип-ссылка → `PhantomData<&'a T>` или `PhantomData<*const T>`
 
-**Variance** determines whether a generic type can be substituted with a sub- or
-super-type (in Rust, "subtype" means "has a longer lifetime"). Getting variance
-wrong causes either rejected-good-code or unsound-accepted-code.
+### Вариативность: почему параметр типа PhantomData важен
+
+**Вариативность** определяет, можно ли подставить в обобщённый тип подтип или надтип.
+В Rust «подтип» означает «более длинное время жизни». Неверная вариативность приводит
+к двум ошибкам: отклоняется корректный код или принимается некорректный.
 
 ```mermaid
 graph LR
     subgraph Covariant
         direction TB
-        A1["&'long T"] -->|"can become"| A2["&'short T"]
+        A1["&'long T"] -->|"можно заменить на"| A2["&'short T"]
     end
 
     subgraph Contravariant
         direction TB
-        B1["fn(&'short T)"] -->|"can become"| B2["fn(&'long T)"]
+        B1["fn(&'short T)"] -->|"можно заменить на"| B2["fn(&'long T)"]
     end
 
     subgraph Invariant
         direction TB
-        C1["&'a mut T"] ---|"NO substitution"| C2["&'b mut T"]
+        C1["&'a mut T"] ---|"замена НЕЛЬЗЯ"| C2["&'b mut T"]
     end
 
     style A1 fill:#d4efdf,stroke:#27ae60,color:#000
@@ -222,15 +226,15 @@ graph LR
     style C2 fill:#fadbd8,stroke:#e74c3c,color:#000
 ```
 
-#### The Three Variances
+#### Три вида вариативности
 
-| Variance | Meaning | "Can I substitute…" | Rust example |
+| Вариативность | Значение | «Можно ли подставить…» | Пример в Rust |
 |----------|---------|---------------------|--------------|
-| **Covariant** | Subtype flows through | `'long` where `'short` expected ✅ | `&'a T`, `Vec<T>`, `Box<T>` |
-| **Contravariant** | Subtype flows *against* | `'short` where `'long` expected ✅ | `fn(T)` (in parameter position) |
-| **Invariant** | No substitution allowed | Neither direction ✅ | `&mut T`, `Cell<T>`, `UnsafeCell<T>` |
+| **Ковариантность** | Подтип передаётся напрямую | `'long` вместо `'short` ✅ | `&'a T`, `Vec<T>`, `Box<T>` |
+| **Контравариантность** | Подтип передаётся *навстречу* | `'short` вместо `'long` ✅ | `fn(T)` в позиции параметра |
+| **Инвариантность** | Подстановка запрещена | Ни в одну сторону ✅ | `&mut T`, `Cell<T>`, `UnsafeCell<T>` |
 
-#### Why `&'a T` is Covariant Over `'a`
+#### Почему `&'a T` ковариантна по `'a`
 
 ```rust
 fn print_str(s: &str) {
@@ -239,78 +243,79 @@ fn print_str(s: &str) {
 
 fn main() {
     let owned = String::from("hello");
-    // owned lives for the entire function ('long)
-    // print_str expects &'_ str ('short — just for the call)
-    print_str(&owned); // ✅ Covariance: 'long → 'short is safe
-    // A longer-lived reference can always be used where a shorter one is needed.
+    // owned живёт всю функцию: это 'long
+    // print_str ожидает &'_ str: 'short, только на время вызова
+    print_str(&owned); // ✅ Ковариантность: 'long → 'short безопасно
+    // Ссылку с большим временем жизни всегда можно применить там, где нужно меньшее.
 }
 ```
 
-#### Why `&mut T` is Invariant Over `T`
+#### Почему `&mut T` инвариантна по `T`
 
 ```rust
-// If &mut T were covariant over T, this would compile:
+// Если бы &mut T была ковариантна по T, этот код компилировался бы:
 fn evil(s: &mut &'static str) {
-    // We could write a shorter-lived &str into a &'static str slot!
+    // Мы могли бы записать короткоживущую &str в ячейку &'static str
     let local = String::from("temporary");
-    // *s = &local; // ← Would create a dangling &'static str
+    // *s = &local; // ← создало бы висячую &'static str
 }
 
-// Invariance prevents this: &'static str ≠ &'a str when mutating.
-// The compiler rejects the substitution entirely.
+// Инвариантность это запрещает: при изменении &'static str ≠ &'a str.
+// Компилятор вообще отказывает в подстановке.
 ```
 
-#### How PhantomData Controls Variance
+#### Как PhantomData управляет вариативностью
 
-`PhantomData<X>` gives your struct the **same variance as `X`**:
+`PhantomData<X>` даёт структуре **ту же вариативность, что у `X`**:
 
 ```rust
 use std::marker::PhantomData;
 
-// Covariant over 'a — a Ref<'long> can be used as Ref<'short>
+// Ковариантна по 'a: Ref<'long> можно применять как Ref<'short>
 struct Ref<'a, T> {
     ptr: *const T,
-    _marker: PhantomData<&'a T>,  // Covariant over 'a, covariant over T
+    _marker: PhantomData<&'a T>,  // Ковариантна по 'a и по T
 }
 
-// Invariant over T — prevents unsound lifetime shortening of T
+// Инвариантна по T: запрещает некорректное сокращение времени жизни T
 struct MutRef<'a, T> {
     ptr: *mut T,
-    _marker: PhantomData<&'a mut T>,  // Covariant over 'a, INVARIANT over T
+    _marker: PhantomData<&'a mut T>,  // Ковариантна по 'a, ИНВАРИАНТНА по T
 }
 
-// Contravariant over T — useful for callback containers
+// Контравариантна по T: полезна для контейнеров обратных вызовов
 struct CallbackSlot<T> {
-    _marker: PhantomData<fn(T)>,  // Contravariant over T
+    _marker: PhantomData<fn(T)>,  // Контравариантна по T
 }
 ```
 
-**PhantomData variance cheat sheet**:
+**Шпаргалка вариативности PhantomData**:
 
-| PhantomData type | Variance over `T` | Variance over `'a` | Use when |
+| Тип PhantomData | Вариативность по `T` | Вариативность по `'a` | Когда применять |
 |------------------|--------------------|--------------------|-----------|
-| `PhantomData<T>` | Covariant | — | You logically own a `T` |
-| `PhantomData<&'a T>` | Covariant | Covariant | You borrow a `T` with lifetime `'a` |
-| `PhantomData<&'a mut T>` | **Invariant** | Covariant | You mutably borrow `T` |
-| `PhantomData<*const T>` | Covariant | — | Non-owning pointer to `T` |
-| `PhantomData<*mut T>` | **Invariant** | — | Non-owning mutable pointer |
-| `PhantomData<fn(T)>` | **Contravariant** | — | `T` appears in argument position |
-| `PhantomData<fn() -> T>` | Covariant | — | `T` appears in return position |
-| `PhantomData<fn(T) -> T>` | **Invariant** | — | `T` in both positions cancels out |
+| `PhantomData<T>` | Ковариантна | — | Логически владеете `T` |
+| `PhantomData<&'a T>` | Ковариантна | Ковариантна | Заимствуете `T` со временем `'a` |
+| `PhantomData<&'a mut T>` | **Инвариантна** | Ковариантна | Изменяемо заимствуете `T` |
+| `PhantomData<*const T>` | Ковариантна | — | Указатель на `T` без владения |
+| `PhantomData<*mut T>` | **Инвариантна** | — | Изменяемый указатель без владения |
+| `PhantomData<fn(T)>` | **Контравариантна** | — | `T` стоит в позиции аргумента |
+| `PhantomData<fn() -> T>` | Ковариантна | — | `T` стоит в позиции возврата |
+| `PhantomData<fn(T) -> T>` | **Инвариантна** | — | `T` в обеих позициях гасит вариативность |
 
-#### Worked Example: Why This Matters in Practice
+#### Пример: зачем это на практике
 
 ```rust
 use std::marker::PhantomData;
 
-// A token that brands values with a session lifetime.
-// MUST be covariant over 'a — otherwise callers can't shorten
-// the lifetime when passing to functions that need a shorter borrow.
+// Маркер, помечающий значения временем жизни сессии.
+// ДОЛЖЕН быть ковариантен по 'a. Иначе вызывающий код не сможет сократить
+// время жизни при передаче в функции, которым нужно короткое заимствование.
 struct SessionToken<'a> {
     id: u64,
-    _brand: PhantomData<&'a ()>,  // ✅ Covariant — callers can shorten 'a
-    // _brand: PhantomData<fn(&'a ())>,  // ❌ Contravariant — breaks ergonomics
-    // _brand: PhantomData<&'a mut ()>;  // Still covariant over 'a (invariant over T, but T is fixed as ())
+    _brand: PhantomData<&'a ()>,  // ✅ Ковариантна: вызывающий может сократить 'a
+    // _brand: PhantomData<fn(&'a ())>,  // ❌ Контравариантна: ломает удобство
+    // _brand: PhantomData<&'a mut ()>;  // Ковариантна по 'a: инвариантность по T,
+                                        // но T здесь фиксирован как ()
 }
 
 fn use_token(token: &SessionToken<'_>) {
@@ -319,34 +324,34 @@ fn use_token(token: &SessionToken<'_>) {
 
 fn main() {
     let token = SessionToken { id: 42, _brand: PhantomData };
-    use_token(&token); // ✅ Works because SessionToken is covariant over 'a
+    use_token(&token); // ✅ Работает: SessionToken ковариантна по 'a
 }
 ```
 
-> **Decision rule**: Start with `PhantomData<&'a T>` (covariant). Switch to
-> `PhantomData<&'a mut T>` (invariant) only if your abstraction hands out
-> mutable access to `T`. Use `PhantomData<fn(T)>` (contravariant) almost
-> never — it's only correct for callback-storage scenarios.
+> **Правило выбора**: начинайте с `PhantomData<&'a T>` (ковариантность). Переходите
+> на `PhantomData<&'a mut T>` (инвариантность), только если абстракция выдаёт изменяемый
+> доступ к `T`. `PhantomData<fn(T)>` (контравариантность) нужен почти никогда: он верен
+> только для хранения обратных вызовов.
 
-> **Key Takeaways — PhantomData**
-> - `PhantomData<T>` carries type/lifetime information without runtime cost
-> - Use it for lifetime branding, variance control, and unit-of-measure patterns
-> - Drop check: `PhantomData<T>` tells the compiler your type logically owns a `T`
+> **Главное — PhantomData**
+> - `PhantomData<T>` передаёт сведения о типе и времени жизни без затрат при работе
+> - Его применяют для маркировки времён жизни, управления вариативностью и единиц измерения
+> - Проверка при уничтожении: `PhantomData<T>` сообщает компилятору, что тип логически владеет `T`
 
-> **See also:** [Ch 3 — Newtype & Type-State](ch03-the-newtype-and-type-state-patterns.md) for type-state patterns that use PhantomData. [Ch 11 — Unsafe Rust](ch12-unsafe-rust-controlled-danger.md) for how PhantomData interacts with raw pointers.
+> **См. также:** [глава 3 — newtype и типовое состояние](ch03-the-newtype-and-type-state-patterns.md) разбирает приёмы типового состояния, которые применяют PhantomData. [Глава 12 — небезопасный Rust](ch12-unsafe-rust-controlled-danger.md) объясняет, как PhantomData взаимодействует с сырыми указателями.
 
 ---
 
-### Exercise: Unit-of-Measure with PhantomData ★★ (~30 min)
+### Упражнение: единицы измерения через PhantomData ★★ (около 30 минут)
 
-Extend the unit-of-measure pattern to support:
+Расширьте приём единиц измерения, добавив:
 - `Meters`, `Seconds`, `Kilograms`
-- Addition of same units
-- Multiplication: `Meters * Meters = SquareMeters`
-- Division: `Meters / Seconds = MetersPerSecond`
+- Сложение одинаковых единиц
+- Умножение: `Meters * Meters = SquareMeters`
+- Деление: `Meters / Seconds = MetersPerSecond`
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 use std::marker::PhantomData;
@@ -403,10 +408,10 @@ fn main() {
     let speed = dist / time;
     println!("Speed: {:.2} m/s", speed.value);
 
-    let sum = width + height; // Same unit ✅
+    let sum = width + height; // Одинаковые единицы ✅
     println!("Sum: {:.1} m", sum.value);
 
-    // let bad = width + time; // ❌ Compile error: can't add Meters + Seconds
+    // let bad = width + time; // ❌ Ошибка компиляции: нельзя складывать метры и секунды
 }
 ```
 

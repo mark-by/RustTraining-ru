@@ -1,106 +1,103 @@
-# Summary and Reference Card
+# Главное и справочная карточка
 
-## Quick Reference Card
+## Справочная карточка
 
-### Async Mental Model
+### Как устроена асинхронность
 
 ```text
-┌─────────────────────────────────────────────────────┐
-│  async fn → State Machine (enum) → impl Future     │
-│  .await   → poll() the inner future                 │
-│  executor → loop { poll(); sleep_until_woken(); }   │
-│  waker    → "hey executor, poll me again"           │
-│  Pin      → "promise I won't move in memory"        │
-└─────────────────────────────────────────────────────┘
+async fn    → конечный автомат (enum) → impl Future
+.await      → poll() внутреннего фьючера
+исполнитель → цикл { poll(); sleep_until_woken(); }
+waker       → «исполнитель, опроси меня снова»
+Pin         → «обещаю не перемещаться в памяти»
 ```
 
-### Common Patterns Cheat Sheet
+### Частые приёмы
 
-| Goal | Use |
+| Цель | Средство |
 |------|-----|
-| Run two futures concurrently | `tokio::join!(a, b)` |
-| Race two futures | `tokio::select! { ... }` |
-| Spawn a background task | `tokio::spawn(async { ... })` |
-| Run blocking code in async | `tokio::task::spawn_blocking(\|\| { ... })` |
-| Limit concurrency | `Semaphore::new(N)` |
-| Collect many task results | `JoinSet` |
-| Share state across tasks | `Arc<Mutex<T>>` or channels |
-| Graceful shutdown | `watch::channel` + `select!` |
-| Process a stream N-at-a-time | `.buffer_unordered(N)` |
-| Timeout a future | `tokio::time::timeout(dur, fut)` |
-| Retry with backoff | Custom combinator (see Ch. 13) |
+| Запустить два фьючера одновременно | `tokio::join!(a, b)` |
+| Устроить гонку двух фьючеров | `tokio::select! { ... }` |
+| Запустить фоновую задачу | `tokio::spawn(async { ... })` |
+| Выполнить блокирующий код в асинхронной среде | `tokio::task::spawn_blocking(\|\| { ... })` |
+| Ограничить одновременность | `Semaphore::new(N)` |
+| Собрать результаты многих задач | `JoinSet` |
+| Разделить состояние между задачами | `Arc<Mutex<T>>` или каналы |
+| Корректно завершить работу | `watch::channel` и `select!` |
+| Обработать поток по N элементов | `.buffer_unordered(N)` |
+| Ограничить время фьючера | `tokio::time::timeout(dur, fut)` |
+| Повторять с растущей задержкой | Свой комбинатор, см. главу 13 |
 
-### Pinning Quick Reference
+### Кратко о закреплении
 
-| Situation | Use |
+| Ситуация | Средство |
 |-----------|-----|
-| Pin a future on the heap | `Box::pin(fut)` |
-| Pin a future on the stack | `tokio::pin!(fut)` |
-| Pin an `Unpin` type | `Pin::new(&mut val)` — safe, free |
-| Return a pinned trait object | `-> Pin<Box<dyn Future<Output = T> + Send>>` |
+| Закрепить фьючер в куче | `Box::pin(fut)` |
+| Закрепить фьючер в стеке | `tokio::pin!(fut)` |
+| Закрепить тип `Unpin` | `Pin::new(&mut val)` — безопасно и без затрат |
+| Вернуть закреплённый трейт-объект | `-> Pin<Box<dyn Future<Output = T> + Send>>` |
 
-### Channel Selection Guide
+### Выбор канала
 
-| Channel | Producers | Consumers | Values | Use When |
+| Канал | Отправители | Получатели | Значения | Когда применять |
 |---------|-----------|-----------|--------|----------|
-| `mpsc` | N | 1 | Stream | Work queues, event buses |
-| `oneshot` | 1 | 1 | Single | Request/response, completion notification |
-| `broadcast` | N | N | All recv all | Fan-out notifications, shutdown signals |
-| `watch` | 1 | N | Latest only | Config updates, health status |
+| `mpsc` | N | 1 | Поток | Очереди работы, шина событий |
+| `oneshot` | 1 | 1 | Одно | Запрос и ответ, уведомление о завершении |
+| `broadcast` | N | N | Каждый получает всё | Рассылка уведомлений, сигналы завершения |
+| `watch` | 1 | N | Только последнее | Обновления конфигурации, состояние работоспособности |
 
-### Mutex Selection Guide
+### Выбор мьютекса
 
-| Mutex | Use When |
+| Мьютекс | Когда применять |
 |-------|----------|
-| `std::sync::Mutex` | Lock is held briefly, never across `.await` |
-| `tokio::sync::Mutex` | Lock must be held across `.await` |
-| `parking_lot::Mutex` | High contention, no `.await`, need performance |
-| `tokio::sync::RwLock` | Many readers, few writers, locks cross `.await` |
+| `std::sync::Mutex` | Блокировка короткая и не пересекает `.await` |
+| `tokio::sync::Mutex` | Блокировку нужно удерживать через `.await` |
+| `parking_lot::Mutex` | Высокая конкуренция, нет `.await`, нужно быстродействие |
+| `tokio::sync::RwLock` | Много читателей, мало писателей, блокировка пересекает `.await` |
 
-### Decision Quick Reference
+### Быстрые решения
 
 ```text
-Need concurrency?
-├── I/O-bound → async/await
-├── CPU-bound → rayon / std::thread
-└── Mixed → spawn_blocking for CPU parts
+Нужна одновременность?
+├── Ввод-вывод → async/await
+├── Вычисления → rayon / std::thread
+└── Смешанная работа → spawn_blocking для вычислений
 
-Choosing runtime?
-├── Server app → tokio
-├── Library → runtime-agnostic (futures crate)
-├── Embedded → embassy
-└── Minimal → smol
+Выбор среды?
+├── Сервер → tokio
+├── Библиотека → без привязки к среде (крейт futures)
+├── Встраиваемая система → embassy
+└── Минимум зависимостей → smol
 
-Need concurrent futures?
-├── Can be 'static + Send → tokio::spawn
-├── Can be 'static + !Send → LocalSet
-├── Can't be 'static → FuturesUnordered
-└── Need to track/abort → JoinSet
+Нужны одновременные фьючеры?
+├── Могут быть 'static + Send → tokio::spawn
+├── Могут быть 'static + !Send → LocalSet
+├── Не могут быть 'static → FuturesUnordered
+└── Нужно отслеживать или отменять → JoinSet
 ```
 
-### Common Error Messages and Fixes
+### Частые сообщения об ошибках и исправления
 
-| Error | Cause | Fix |
+| Ошибка | Причина | Исправление |
 |-------|-------|-----|
-| `future is not Send` | Holding `!Send` type across `.await` | Scope the value so it's dropped before `.await`, or use `current_thread` runtime |
-| `borrowed value does not live long enough` in spawn | `tokio::spawn` requires `'static` | Use `Arc`, `clone()`, or `FuturesUnordered` |
-| `the trait Future is not implemented for ()` | Missing `.await` | Add `.await` to the async call |
-| `cannot borrow as mutable` in poll | Self-referential borrow | Use `Pin<&mut Self>` correctly (see Ch. 4) |
-| Program hangs silently | Forgot to call `waker.wake()` | Ensure every `Pending` path registers and triggers the waker |
+| `future is not Send` | Тип `!Send` удерживается через `.await` | Ограничьте область значения, чтобы оно уничтожалось до `.await`, или примените среду `current_thread` |
+| `borrowed value does not live long enough` в spawn | `tokio::spawn` требует `'static` | Примените `Arc`, `clone()` или `FuturesUnordered` |
+| `the trait Future is not implemented for ()` | Нет `.await` | Добавьте `.await` к асинхронному вызову |
+| `cannot borrow as mutable` в poll | Самоссылающееся заимствование | Правильно применяйте `Pin<&mut Self>`, см. главу 4 |
+| Программа зависает молча | Нет вызова `waker.wake()` | Проверьте, что каждый путь `Pending` регистрирует `Waker` и пробуждает его |
 
-### Further Reading
+### Что читать дальше
 
-| Resource | Why |
+| Источник | Зачем |
 |----------|-----|
-| [Tokio Tutorial](https://tokio.rs/tokio/tutorial) | Official hands-on guide — excellent for first projects |
-| [Async Book (official)](https://rust-lang.github.io/async-book/) | Covers `Future`, `Pin`, `Stream` at the language level |
-| [Jon Gjengset — Crust of Rust: async/await](https://www.youtube.com/watch?v=ThjvMReOXYM) | 2-hour deep dive into internals with live coding |
-| [Alice Ryhl — Actors with Tokio](https://ryhl.io/blog/actors-with-tokio/) | Production architecture pattern for stateful services |
-| [Without Boats — Pin, Unpin, and why Rust needs them](https://without.boats/blog/pin/) | The original motivation from the language designer |
-| [Tokio mini-Redis](https://github.com/tokio-rs/mini-redis) | Complete async Rust project — study-quality production code |
-| [Tower documentation](https://docs.rs/tower) | Middleware/service architecture used by axum, tonic, hyper |
+| [Tokio Tutorial](https://tokio.rs/tokio/tutorial) | Официальное практическое руководство: отлично для первых проектов |
+| [Async Book (official)](https://rust-lang.github.io/async-book/) | Разбирает `Future`, `Pin`, `Stream` на уровне языка |
+| [Jon Gjengset — Crust of Rust: async/await](https://www.youtube.com/watch?v=ThjvMReOXYM) | Двухчасовой разбор внутреннего устройства с живым кодом |
+| [Alice Ryhl — Actors with Tokio](https://ryhl.io/blog/actors-with-tokio/) | Архитектурный приём для сервисов с состоянием |
+| [Without Boats — Pin, Unpin, and why Rust needs them](https://without.boats/blog/pin/) | Исходная мотивация от автора языка |
+| [Tokio mini-Redis](https://github.com/tokio-rs/mini-redis) | Полный проект на асинхронном Rust: рабочий код учебного качества |
+| [Tower documentation](https://docs.rs/tower) | Архитектура промежуточных слоёв в axum, tonic и hyper |
 
 ***
 
-*End of Async Rust Training Guide*
-
+*Конец учебного руководства по асинхронному Rust*

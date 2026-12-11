@@ -1,26 +1,26 @@
-# Putting It All Together — A Complete Diagnostic Platform 🟡
+# Собираем всё вместе: полная платформа диагностики 🟡
 
-> **What you'll learn:** How all seven core patterns (ch02–ch09) compose into a single diagnostic workflow — authentication, sessions, typed commands, audit tokens, dimensional results, validated data, and phantom-typed registers — with zero total runtime overhead.
+> **Что вы изучите:** как семь основных приёмов (главы 2–9) складываются в один рабочий процесс диагностики: аутентификация, сессии, типизированные команды, токены аудита, результаты с размерностями, проверенные данные и регистры с фантомными типами. Суммарные затраты при работе — ноль.
 >
-> **Cross-references:** Every core pattern chapter (ch02–ch09), [ch14](ch14-testing-type-level-guarantees.md) (testing these guarantees)
+> **Связанные главы:** все главы с основными приёмами (2–9), [глава 14](ch14-testing-type-level-guarantees.md) о тестировании этих гарантий
 
-## Goal
+## Цель
 
-This chapter combines **seven patterns** from chapters 2–9 into a single, realistic
-diagnostic workflow. We'll build a server health check that:
+Глава соединяет **семь приёмов** из глав 2–9 в один реалистичный процесс диагностики.
+Мы построим проверку состояния сервера, которая:
 
-1. **Authenticates** (capability token — ch04)
-2. **Opens an IPMI session** (type-state — ch05)
-3. **Sends typed commands** (typed commands — ch02)
-4. **Uses single-use tokens** for audit logging (single-use types — ch03)
-5. **Returns dimensional results** (dimensional analysis — ch06)
-6. **Validates FRU data** (validated boundaries — ch07)
-7. **Reads typed registers** (phantom types — ch09)
+1. **Выполняет аутентификацию**: токен полномочий, глава 4
+2. **Открывает сессию IPMI**: типовое состояние, глава 5
+3. **Отправляет типизированные команды**: глава 2
+4. **Применяет одноразовые токены** для журнала аудита: глава 3
+5. **Возвращает результаты с размерностями**: глава 6
+6. **Проверяет данные FRU**: проверенные границы, глава 7
+7. **Читает типизированные регистры**: фантомные типы, глава 9
 
 ```rust,ignore
 use std::marker::PhantomData;
 use std::io;
-// ──── Pattern 1: Dimensional Types (ch06) ────
+// ──── Приём 1: типы размерностей (глава 6) ────
 
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Celsius(pub f64);
@@ -31,11 +31,11 @@ pub struct Rpm(pub f64);
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Volts(pub f64);
 
-// ──── Pattern 2: Typed Commands (ch02) ────
+// ──── Приём 2: типизированные команды (глава 2) ────
 
-/// Same trait shape as ch02, using methods (not associated constants)
-/// for consistency. Associated constants (`const NETFN: u8`) are an
-/// equally valid alternative when the value is truly fixed per type.
+/// Та же форма трейта, что в главе 2: методы, а не связанные константы.
+/// Связанные константы (`const NETFN: u8`) столь же верны, когда значение
+/// действительно фиксировано для типа.
 pub trait IpmiCmd {
     type Response;
     fn net_fn(&self) -> u8;
@@ -46,7 +46,7 @@ pub trait IpmiCmd {
 
 pub struct ReadTemp { pub sensor_id: u8 }
 impl IpmiCmd for ReadTemp {
-    type Response = Celsius;   // ← dimensional type!
+    type Response = Celsius;   // ← тип размерности
     fn net_fn(&self) -> u8 { 0x04 }
     fn cmd_byte(&self) -> u8 { 0x2D }
     fn payload(&self) -> Vec<u8> { vec![self.sensor_id] }
@@ -72,7 +72,7 @@ impl IpmiCmd for ReadFanSpeed {
     }
 }
 
-// ──── Pattern 3: Capability Token (ch04) ────
+// ──── Приём 3: токен полномочий (глава 4) ────
 
 pub struct AdminToken { _private: () }
 
@@ -84,7 +84,7 @@ pub fn authenticate(user: &str, pass: &str) -> Result<AdminToken, &'static str> 
     }
 }
 
-// ──── Pattern 4: Type-State Session (ch05) ────
+// ──── Приём 4: сессия на типовом состоянии (глава 5) ────
 
 pub struct Idle;
 pub struct Active;
@@ -101,7 +101,7 @@ impl Session<Idle> {
 
     pub fn activate(
         self,
-        _admin: &AdminToken,  // ← requires capability token
+        _admin: &AdminToken,  // ← требуется токен полномочий
     ) -> Result<Session<Active>, String> {
         println!("Session activated on {}", self.host);
         Ok(Session { host: self.host, _state: PhantomData })
@@ -109,24 +109,24 @@ impl Session<Idle> {
 }
 
 impl Session<Active> {
-    /// Execute a typed command — only available on Active sessions.
-    /// Returns io::Result to propagate transport errors (consistent with ch02).
+    /// Выполняет типизированную команду: метод есть только у активной сессии.
+    /// Возвращает io::Result и передаёт ошибки транспорта, как в главе 2.
     pub fn execute<C: IpmiCmd>(&mut self, cmd: &C) -> io::Result<C::Response> {
         let raw_response = self.raw_send(cmd.net_fn(), cmd.cmd_byte(), &cmd.payload())?;
         cmd.parse_response(&raw_response)
     }
 
     fn raw_send(&self, _nf: u8, _cmd: u8, _data: &[u8]) -> io::Result<Vec<u8>> {
-        Ok(vec![42, 0x1E]) // stub: raw IPMI response
+        Ok(vec![42, 0x1E]) // заглушка: сырой ответ IPMI
     }
 
     pub fn close(self) { println!("Session closed"); }
 }
 
-// ──── Pattern 5: Single-Use Audit Token (ch03) ────
+// ──── Приём 5: одноразовый токен аудита (глава 3) ────
 
-/// Each diagnostic run gets a unique audit token.
-/// Not Clone, not Copy — ensures each audit entry is unique.
+/// Каждый запуск диагностики получает свой токен аудита.
+/// Не Clone и не Copy: каждая запись аудита уникальна.
 pub struct AuditToken {
     run_id: u64,
 }
@@ -136,16 +136,16 @@ impl AuditToken {
         AuditToken { run_id }
     }
 
-    /// Consume the token to write an audit log entry.
+    /// Расходует токен и пишет запись в журнал аудита.
     pub fn log(self, message: &str) {
         println!("[AUDIT run_id={}] {}", self.run_id, message);
-        // token is consumed — can't log the same run_id twice
+        // токен израсходован: дважды записать один run_id нельзя
     }
 }
 
-// ──── Pattern 6: Validated Boundary (ch07) ────
-// Simplified from ch07's full ValidFru — only the fields needed for this
-// composite example.  See ch07 for the complete TryFrom<RawFruData> version.
+// ──── Приём 6: проверенная граница (глава 7) ────
+// Упрощено по сравнению с полным ValidFru из главы 7: оставлены только поля,
+// нужные для примера. Полную версию TryFrom<RawFruData> см. в главе 7.
 
 pub struct ValidFru {
     pub board_serial: String,
@@ -157,19 +157,19 @@ impl ValidFru {
         if raw.len() < 8 { return Err("FRU too short"); }
         if raw[0] != 0x01 { return Err("bad FRU version"); }
         Ok(ValidFru {
-            board_serial: "SN12345".to_string(),  // stub
+            board_serial: "SN12345".to_string(),  // заглушка
             product_name: "ServerX".to_string(),
         })
     }
 }
 
-// ──── Pattern 7: Phantom-Typed Registers (ch09) ────
+// ──── Приём 7: регистры с фантомными типами (глава 9) ────
 
 pub struct Width16;
 pub struct Reg<W> { offset: u16, _w: PhantomData<W> }
 
 impl Reg<Width16> {
-    pub fn read(&self) -> u16 { 0x8086 } // stub
+    pub fn read(&self) -> u16 { 0x8086 } // заглушка
 }
 
 pub struct PcieDev {
@@ -186,82 +186,81 @@ impl PcieDev {
     }
 }
 
-// ──── Composite Workflow ────
+// ──── Составной процесс ────
 
 fn full_diagnostic() -> Result<(), String> {
-    // 1. Authenticate → get capability token
+    // 1. Аутентификация: получаем токен полномочий
     let admin = authenticate("admin", "secret")
         .map_err(|e| e.to_string())?;
 
-    // 2. Connect and activate session (type-state: Idle → Active)
+    // 2. Подключение и активация сессии: типовое состояние Idle → Active
     let session = Session::connect("192.168.1.100");
-    let mut session = session.activate(&admin)?;  // requires AdminToken
+    let mut session = session.activate(&admin)?;  // требуется AdminToken
 
-    // 3. Send typed commands (response type matches command)
+    // 3. Типизированные команды: тип ответа соответствует команде
     let temp: Celsius = session.execute(&ReadTemp { sensor_id: 0 })
         .map_err(|e| e.to_string())?;
     let fan: Rpm = session.execute(&ReadFanSpeed { fan_id: 1 })
         .map_err(|e| e.to_string())?;
 
-    // Type mismatch would be caught:
+    // Несовпадение типов было бы поймано:
     // let wrong: Volts = session.execute(&ReadTemp { sensor_id: 0 })?;
-    //  ❌ ERROR: expected Celsius, found Volts
+    //  ❌ ОШИБКА: нужен Celsius, получен Volts
 
-    // 4. Read phantom-typed PCIe registers
+    // 4. Чтение регистров PCIe с фантомными типами
     let pcie = PcieDev::new();
-    let vid: u16 = pcie.vendor_id.read();  // guaranteed u16
+    let vid: u16 = pcie.vendor_id.read();  // гарантированно u16
 
-    // 5. Validate FRU data at the boundary
+    // 5. Проверка данных FRU на границе
     let raw_fru = vec![0x01, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0xFD];
     let fru = ValidFru::parse(&raw_fru)
         .map_err(|e| e.to_string())?;
 
-    // 6. Issue single-use audit token
+    // 6. Выдача одноразового токена аудита
     let audit = AuditToken::issue(1001);
 
-    // 7. Generate report (all data is typed and validated)
+    // 7. Формирование отчёта: все данные типизированы и проверены
     let report = format!(
         "Server: {} (SN: {}), VID: 0x{:04X}, CPU: {:?}, Fan: {:?}",
         fru.product_name, fru.board_serial, vid, temp, fan,
     );
 
-    // 8. Consume audit token — can't log twice
+    // 8. Расходуем токен аудита: дважды записать нельзя
     audit.log(&report);
-    // audit.log("oops");  // ❌ use of moved value
+    // audit.log("oops");  // ❌ значение уже перемещено
 
-    // 9. Close session (type-state: Active → dropped)
+    // 9. Закрываем сессию: типовое состояние Active → уничтожение
     session.close();
 
     Ok(())
 }
 ```
 
-### What the Compiler Proves
+### Что доказывает компилятор
 
-| Bug class | How it's prevented | Pattern |
+| Класс ошибки | Как предотвращается | Приём |
 |-----------|-------------------|---------|
-| Unauthenticated access | `activate()` requires `&AdminToken` | Capability token |
-| Command in wrong session state | `execute()` only exists on `Session<Active>` | Type-state |
-| Wrong response type | `ReadTemp::Response = Celsius`, fixed by trait | Typed commands |
-| Unit confusion (°C vs RPM) | `Celsius` ≠ `Rpm` ≠ `Volts` | Dimensional types |
-| Register width mismatch | `Reg<Width16>` returns `u16` | Phantom types |
-| Processing unvalidated data | Must call `ValidFru::parse()` first | Validated boundary |
-| Duplicate audit entries | `AuditToken` is consumed on log | Single-use type |
-| Out-of-order power sequencing | Each step requires previous token | Capability tokens (ch04) |
+| Доступ без аутентификации | `activate()` требует `&AdminToken` | Токен полномочий |
+| Команда в неверном состоянии сессии | `execute()` есть только у `Session<Active>` | Типовое состояние |
+| Неверный тип ответа | `ReadTemp::Response = Celsius` задан трейтом | Типизированные команды |
+| Путаница единиц, °C и обороты | `Celsius` ≠ `Rpm` ≠ `Volts` | Типы размерностей |
+| Несовпадение ширины регистра | `Reg<Width16>` возвращает `u16` | Фантомные типы |
+| Работа с непроверенными данными | Сначала нужен `ValidFru::parse()` | Проверенная граница |
+| Повторные записи аудита | `AuditToken` расходуется при записи | Одноразовый тип |
+| Неверный порядок включения питания | Каждый шаг требует предыдущего токена | Токены полномочий, глава 4 |
 
-**Total runtime overhead of ALL these guarantees: zero.**
+**Суммарные затраты при работе от всех этих гарантий: ноль.**
 
-Every check happens at compile time. The generated assembly is identical to
-hand-written C code with no checks at all — but **C can have bugs, this can't**.
+Все проверки выполняются при компиляции. Порождаемый ассемблер совпадает с написанным
+вручную кодом C без проверок. Но **в C ошибки возможны, здесь нет**.
 
-## Key Takeaways
+## Главное
 
-1. **Seven patterns compose seamlessly** — capability tokens, type-state, typed commands, single-use types, dimensional types, validated boundaries, and phantom types all work together.
-2. **The compiler proves eight bug classes impossible** — see the "What the Compiler Proves" table above.
-3. **Zero total runtime overhead** — the generated assembly is identical to unchecked C code.
-4. **Each pattern is independently useful** — you don't need all seven; adopt them incrementally.
-5. **The integration chapter is a design template** — use it as a starting point for your own typed diagnostic workflows.
-6. **From IPMI to Redfish at scale** — ch17 and ch18 apply these same seven patterns (plus capability mixins from ch08) to a full Redfish client and server. The IPMI workflow here is the foundation; the Redfish walkthroughs show how the composition scales to production systems with multiple data sources and schema-version constraints.
+1. **Семь приёмов складываются без трений**: токены полномочий, типовое состояние, типизированные команды, одноразовые типы, типы размерностей, проверенные границы и фантомные типы работают вместе.
+2. **Компилятор доказывает невозможность восьми классов ошибок**: см. таблицу «Что доказывает компилятор».
+3. **Суммарные затраты при работе нулевые**: порождаемый ассемблер совпадает с кодом C без проверок.
+4. **Каждый приём полезен сам по себе**: все семь не нужны, применяйте постепенно.
+5. **Глава об интеграции служит шаблоном проектирования**: берите её за основу своих типизированных процессов диагностики.
+6. **От IPMI к Redfish на масштабе**: главы 17 и 18 применяют семь приёмов и примеси возможностей из главы 8. Приёмы действуют на полном клиенте и сервере Redfish. Процесс IPMI здесь служит основой, а разборы Redfish показывают, как это складывается в рабочие системы. В такой системе несколько источников данных и ограничения версий схемы.
 
 ---
-

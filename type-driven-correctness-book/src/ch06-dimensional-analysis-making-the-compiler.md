@@ -1,59 +1,59 @@
-# Dimensional Analysis — Making the Compiler Check Your Units 🟢
+# Анализ размерностей: компилятор проверяет единицы измерения 🟢
 
-> **What you'll learn:** How newtype wrappers and the `uom` crate turn the compiler into a unit-checking engine, preventing the class of bug that destroyed a $328M spacecraft.
+> **Что вы изучите:** как обёртки-newtype и крейт `uom` превращают компилятор в средство проверки единиц. Это исключает класс ошибок, который стоил 328 миллионов долларов и одного космического аппарата.
 >
-> **Cross-references:** [ch02](ch02-typed-command-interfaces-request-determi.md) (typed commands use these types), [ch07](ch07-validated-boundaries-parse-dont-validate.md) (validated boundaries), [ch10](ch10-putting-it-all-together-a-complete-diagn.md) (integration)
+> **Связанные главы:** [глава 2](ch02-typed-command-interfaces-request-determi.md) о типизированных командах, которые применяют эти типы, [глава 7](ch07-validated-boundaries-parse-dont-validate.md) о проверенных границах, [глава 10](ch10-putting-it-all-together-a-complete-diagn.md) об интеграции
 
-## The Mars Climate Orbiter
+## Mars Climate Orbiter
 
-In 1999, NASA's Mars Climate Orbiter was lost because one team sent thrust data in
-**pound-force seconds** while the navigation team expected **newton-seconds**. The
-spacecraft entered the atmosphere at 57 km instead of 226 km and disintegrated.
-Cost: $327.6 million.
+В 1999 году NASA потеряла аппарат Mars Climate Orbiter: одна группа передавала данные
+о тяге в **фунт-силах на секунду**, а навигационная группа ожидала **ньютон-секунды**.
+Аппарат вошёл в атмосферу на высоте 57 км вместо 226 км и разрушился.
+Стоимость потери: 327,6 миллиона долларов.
 
-The root cause: **both values were `double`**. The compiler couldn't distinguish them.
+Причина: **оба значения имели тип `double`**. Компилятор не мог их различить.
 
-This same class of bug lurks in every hardware diagnostic that deals with physical
-quantities:
+Тот же класс ошибок есть в любой диагностике оборудования, работающей с физическими
+величинами:
 
 ```c
-// C — all doubles, no unit checking
-double read_temperature(int sensor_id);   // Celsius? Fahrenheit? Kelvin?
-double read_voltage(int channel);          // Volts? Millivolts?
-double read_fan_speed(int fan_id);         // RPM? Radians per second?
+// C: всюду double, единицы не проверяются
+double read_temperature(int sensor_id);   // Цельсий? Фаренгейт? Кельвин?
+double read_voltage(int channel);          // Вольты? Милливольты?
+double read_fan_speed(int fan_id);         // Обороты в минуту? Радианы в секунду?
 
-// Bug: comparing Celsius to Fahrenheit
-if (read_temperature(0) > read_temperature(1)) { ... }  // units might differ!
+// Ошибка: сравнение градусов Цельсия с градусами Фаренгейта
+if (read_temperature(0) > read_temperature(1)) { ... }  // единицы могут различаться!
 ```
 
-## Newtypes for Physical Quantities
+## Newtype для физических величин
 
-The simplest correct-by-construction approach: **wrap each unit in its own type**.
+Простейший приём correct-by-construction: **обернуть каждую единицу в свой тип**.
 
 ```rust,ignore
 use std::fmt;
 
-/// Temperature in degrees Celsius.
+/// Температура в градусах Цельсия.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Celsius(pub f64);
 
-/// Temperature in degrees Fahrenheit.
+/// Температура в градусах Фаренгейта.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Fahrenheit(pub f64);
 
-/// Voltage in volts.
+/// Напряжение в вольтах.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Volts(pub f64);
 
-/// Voltage in millivolts.
+/// Напряжение в милливольтах.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Millivolts(pub f64);
 
-/// Fan speed in RPM.
+/// Частота вращения вентилятора в оборотах в минуту.
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
 pub struct Rpm(pub f64);
 
-// Conversions are explicit:
+// Преобразования явные:
 impl From<Celsius> for Fahrenheit {
     fn from(c: Celsius) -> Self {
         Fahrenheit(c.0 * 9.0 / 5.0 + 32.0)
@@ -91,7 +91,7 @@ impl fmt::Display for Rpm {
 }
 ```
 
-Now the compiler catches unit mismatches:
+Теперь компилятор ловит несовпадение единиц:
 
 ```rust,ignore
 # #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -100,23 +100,23 @@ Now the compiler catches unit mismatches:
 # pub struct Volts(pub f64);
 
 fn check_thermal_limit(temp: Celsius, limit: Celsius) -> bool {
-    temp > limit  // ✅ same units — compiles
+    temp > limit  // ✅ единицы совпадают: компилируется
 }
 
 // fn bad_comparison(temp: Celsius, voltage: Volts) -> bool {
-//     temp > voltage  // ❌ ERROR: mismatched types — Celsius vs Volts
+//     temp > voltage  // ❌ ОШИБКА: несовпадение типов, Celsius и Volts
 // }
 ```
 
-**Zero runtime cost** — newtypes compile down to raw `f64` values. The wrapper is
-purely a type-level concept.
+**Затрат при работе нет**: newtype компилируется в обычный `f64`. Обёртка существует
+только в системе типов.
 
-## Newtype Macro for Hardware Quantities
+## Макрос newtype для величин оборудования
 
-Writing newtypes by hand gets repetitive. A macro eliminates the boilerplate:
+Писать newtype вручную утомительно. Макрос убирает повторение:
 
 ```rust,ignore
-/// Generate a newtype for a physical quantity.
+/// Порождает newtype для физической величины.
 macro_rules! quantity {
     ($Name:ident, $unit:expr) => {
         #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -145,7 +145,7 @@ macro_rules! quantity {
     };
 }
 
-// Usage:
+// Применение:
 quantity!(Celsius, "°C");
 quantity!(Fahrenheit, "°F");
 quantity!(Volts, "V");
@@ -158,22 +158,22 @@ quantity!(Hertz, "Hz");
 quantity!(Bytes, "B");
 ```
 
-Each line generates a complete type with Display, Add, Sub, and comparison operators.
-**All at zero runtime cost.**
+Каждая строка порождает полный тип с Display, Add, Sub и операторами сравнения.
+**Всё без затрат при работе.**
 
-> **Physics caveat:** The macro generates `Add` for *all* quantities, including
-> `Celsius`. Adding absolute temperatures (`25°C + 30°C = 55°C`) is not
-> physically meaningful — you'd need a separate `TemperatureDelta` type for
-> differences. The `uom` crate (shown later) handles this correctly. For
-> simple sensor diagnostics where you only compare and display, you can omit
-> `Add`/`Sub` from temperature types and keep them for quantities where
-> addition makes sense (Watts, Volts, Bytes). If you need delta arithmetic,
-> define a `CelsiusDelta(f64)` newtype with `impl Add<CelsiusDelta> for Celsius`.
+> **Замечание по физике:** макрос порождает `Add` для *всех* величин, включая
+> `Celsius`. Складывать абсолютные температуры (`25°C + 30°C = 55°C`) физически
+> бессмысленно: для разностей нужен отдельный тип `TemperatureDelta`.
+> Крейт `uom`, описанный ниже, решает это правильно. В простой диагностике
+> датчиков, где нужны только сравнение и вывод, можно не порождать `Add`
+> и `Sub` для температур, а оставить их там, где сложение осмысленно:
+> ватты, вольты, байты. Если нужна арифметика разностей, заведите
+> `CelsiusDelta(f64)` и `impl Add<CelsiusDelta> for Celsius`.
 
-## Applied Example: Sensor Pipeline
+## Пример: конвейер датчиков
 
-A typical diagnostic reads raw ADC values, converts them to physical units, and
-compares against thresholds. With dimensional types, each step is type-checked:
+Типичная диагностика читает сырые значения АЦП, переводит их в физические единицы
+и сравнивает с порогами. С типами размерностей каждый шаг проверяется компилятором:
 
 ```rust,ignore
 # macro_rules! quantity {
@@ -195,17 +195,17 @@ compares against thresholds. With dimensional types, each step is type-checked:
 # quantity!(Volts, "V");
 # quantity!(Rpm, "RPM");
 
-/// Raw ADC reading — not yet a physical quantity.
+/// Сырое значение АЦП: ещё не физическая величина.
 #[derive(Debug, Clone, Copy)]
 pub struct AdcReading {
     pub channel: u8,
-    pub raw: u16,   // 12-bit ADC value (0–4095)
+    pub raw: u16,   // 12-битное значение АЦП (0–4095)
 }
 
-/// Calibration coefficients for converting ADC → physical unit.
+/// Коэффициенты калибровки для перевода АЦП в физическую величину.
 pub struct TemperatureCalibration {
     pub offset: f64,
-    pub scale: f64,   // °C per ADC count
+    pub scale: f64,   // °C на единицу АЦП
 }
 
 pub struct VoltageCalibration {
@@ -214,20 +214,20 @@ pub struct VoltageCalibration {
 }
 
 impl TemperatureCalibration {
-    /// Convert raw ADC → Celsius. The return type guarantees the output is Celsius.
+    /// Переводит АЦП в градусы Цельсия. Тип возврата гарантирует единицу.
     pub fn convert(&self, adc: AdcReading) -> Celsius {
         Celsius::new(adc.raw as f64 * self.scale + self.offset)
     }
 }
 
 impl VoltageCalibration {
-    /// Convert raw ADC → Volts. The return type guarantees the output is Volts.
+    /// Переводит АЦП в вольты. Тип возврата гарантирует единицу.
     pub fn convert(&self, adc: AdcReading) -> Volts {
         Volts::new(adc.raw as f64 * self.reference_mv / 4096.0 / self.divider_ratio / 1000.0)
     }
 }
 
-/// Threshold check — only compiles if units match.
+/// Проверка порогов: компилируется, только если единицы совпадают.
 pub struct Threshold<T: PartialOrd> {
     pub warning: T,
     pub critical: T,
@@ -265,26 +265,26 @@ fn sensor_pipeline_example() {
     let result = temp_threshold.check(&temp);
     println!("Temperature: {temp}, Status: {result:?}");
 
-    // This won't compile — can't check a Celsius reading against a Volts threshold:
+    // Этот код не компилируется: значение Celsius нельзя проверить
+    // по порогу в вольтах.
     // let volt_threshold = Threshold {
     //     warning: Volts::new(11.4),
     //     critical: Volts::new(10.8),
     // };
-    // volt_threshold.check(&temp);  // ❌ ERROR: expected &Volts, found &Celsius
+    // volt_threshold.check(&temp);  // ❌ ОШИБКА: нужен &Volts, получен &Celsius
 }
 ```
 
-The **entire pipeline** is statically type-checked:
-- ADC readings are raw counts (not units)
-- Calibration produces typed quantities (Celsius, Volts)
-- Thresholds are generic over the quantity type
-- Comparing Celsius against Volts is a **compile error**
+**Весь конвейер** проверяется статически:
+- Значения АЦП остаются счётными значениями без единиц
+- Калибровка даёт типизированные величины: `Celsius`, `Volts`
+- Пороги обобщены по типу величины
+- Сравнение градусов Цельсия с вольтами даёт **ошибку компиляции**
 
-## The uom Crate
+## Крейт uom
 
-For production use, the [`uom`](https://crates.io/crates/uom) crate provides
-a comprehensive dimensional analysis system with hundreds of units, automatic
-conversion, and zero runtime overhead:
+Для рабочего кода крейт [`uom`](https://crates.io/crates/uom) даёт полную систему анализа
+размерностей: сотни единиц, автоматическое преобразование, отсутствие затрат при работе:
 
 ```rust,ignore
 // Cargo.toml: uom = { version = "0.36", features = ["f64"] }
@@ -298,34 +298,33 @@ conversion, and zero runtime overhead:
 // let voltage = ElectricPotential::new::<volt>(12.0);
 // let power = Power::new::<watt>(250.0);
 //
-// // temp + voltage;  // ❌ compile error — can't add temperature to voltage
-// // power > temp;    // ❌ compile error — can't compare power to temperature
+// // temp + voltage;  // ❌ ошибка компиляции: температуру с напряжением не сложить
+// // power > temp;    // ❌ ошибка компиляции: мощность с температурой не сравнить
 ```
 
-Use `uom` when you need automatic derived-unit support (e.g., Watts = Volts × Amperes).
-Use hand-rolled newtypes when you need only simple quantities without derived-unit
-arithmetic.
+Берите `uom`, когда нужны производные единицы, например ватт = вольт × ампер.
+Пишите newtype вручную, когда нужны простые величины без арифметики производных единиц.
 
-### When to Use Dimensional Types
+### Когда нужны типы размерностей
 
-| Scenario | Recommendation |
+| Сценарий | Рекомендация |
 |----------|---------------|
-| Sensor readings (temp, voltage, fan) | ✅ Always — prevents unit confusion |
-| Threshold comparisons | ✅ Always — generic `Threshold<T>` |
-| Cross-subsystem data exchange | ✅ Always — enforce contracts at API boundaries |
-| Internal calculations (same unit throughout) | ⚠️ Optional — less bug-prone |
-| String/display formatting | ❌ Use Display impl on the quantity type |
+| Показания датчиков: температура, напряжение, вентилятор | ✅ Всегда: не даёт перепутать единицы |
+| Сравнение с порогами | ✅ Всегда: обобщённый `Threshold<T>` |
+| Обмен данными между подсистемами | ✅ Всегда: проверяет контракт на границе API |
+| Внутренние вычисления в одной единице | ⚠️ Необязательно: ошибок меньше и так |
+| Форматирование в текст | ❌ Реализуйте Display для типа величины |
 
-## Sensor Pipeline Type Flow
+## Поток типов в конвейере датчиков
 
 ```mermaid
 flowchart LR
-    RAW["raw: &[u8]"] -->|parse| C["Celsius(f64)"]
-    RAW -->|parse| R["Rpm(u32)"]
-    RAW -->|parse| V["Volts(f64)"]
-    C -->|threshold check| TC["Threshold<Celsius>"]
-    R -->|threshold check| TR["Threshold<Rpm>"]
-    C -.->|"C + R"| ERR["❌ mismatched types"]
+    RAW["raw: &[u8]"] -->|"разбор"| C["Celsius(f64)"]
+    RAW -->|"разбор"| R["Rpm(u32)"]
+    RAW -->|"разбор"| V["Volts(f64)"]
+    C -->|"проверка порога"| TC["Threshold<Celsius>"]
+    R -->|"проверка порога"| TR["Threshold<Rpm>"]
+    C -.->|"C + R"| ERR["❌ несовпадение типов"]
     style RAW fill:#e1f5fe,color:#000
     style C fill:#c8e6c9,color:#000
     style R fill:#fff3e0,color:#000
@@ -335,15 +334,15 @@ flowchart LR
     style ERR fill:#ffcdd2,color:#000
 ```
 
-## Exercise: Power Budget Calculator
+## Упражнение: калькулятор бюджета мощности
 
-Create `Watts(f64)` and `Amperes(f64)` newtypes. Implement:
-- `Watts::from_vi(volts: Volts, amps: Amperes) -> Watts` (P = V × I)
-- A `PowerBudget` that tracks total watts and rejects additions that exceed a configured limit.
-- Attempting `Watts + Celsius` should be a compile error.
+Создайте newtype `Watts(f64)` и `Amperes(f64)`. Реализуйте:
+- `Watts::from_vi(volts: Volts, amps: Amperes) -> Watts` по формуле P = V × I
+- `PowerBudget`, который считает суммарные ватты и отклоняет добавление сверх заданного предела
+- Сложение `Watts + Celsius` должно давать ошибку компиляции.
 
 <details>
-<summary>Solution</summary>
+<summary>Решение</summary>
 
 ```rust,ignore
 #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
@@ -390,19 +389,18 @@ impl PowerBudget {
     }
 }
 
-// ❌ Compile error: Watts + Celsius → "mismatched types"
+// ❌ Ошибка компиляции: Watts + Celsius даёт "mismatched types"
 // let bad = Watts(100.0) + Celsius(50.0);
 ```
 
 </details>
 
-## Key Takeaways
+## Главное
 
-1. **Newtypes prevent unit confusion at zero cost** — `Celsius` and `Rpm` are both `f64` inside, but the compiler treats them as different types.
-2. **The Mars Climate Orbiter bug is impossible** — passing `Pounds` where `Newtons` is expected is a compile error.
-3. **`quantity!` macro reduces boilerplate** — stamp out Display, arithmetic, and threshold logic for each unit.
-4. **`uom` crate handles derived units** — use it when you need `Watts = Volts × Amperes` automatically.
-5. **Threshold is generic over the quantity** — `Threshold<Celsius>` can't accidentally compare to `Threshold<Rpm>`.
+1. **Newtype исключает путаницу единиц без затрат**: внутри и `Celsius`, и `Rpm` — это `f64`, но компилятор считает их разными типами.
+2. **Ошибка Mars Climate Orbiter невозможна**: передача фунтов там, где нужны ньютоны, даёт ошибку компиляции.
+3. **Макрос `quantity!` убирает повторение**: он порождает Display, арифметику и логику порогов для каждой единицы.
+4. **Крейт `uom` поддерживает производные единицы**: берите его, когда нужно автоматически получить ватт = вольт × ампер.
+5. **`Threshold` обобщён по величине**: `Threshold<Celsius>` не сравнить случайно с `Threshold<Rpm>`.
 
 ---
-

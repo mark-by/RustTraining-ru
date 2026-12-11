@@ -1,99 +1,102 @@
-## Tuples and Destructuring
+## Кортежи и деструктуризация
 
-> **What you'll learn:** Rust tuples vs C# `ValueTuple`, arrays and slices, structs vs classes,
-> the newtype pattern for domain modeling with zero-cost type safety, and destructuring syntax.
+> **Что вы изучите:** кортежи Rust в сравнении с `ValueTuple` в C#, массивы и срезы, структуры и классы,
+> приём newtype для моделирования предметной области с типобезопасностью без затрат, а также синтаксис деструктуризации.
 >
-> **Difficulty:** 🟢 Beginner
+> **Сложность:** 🟢 Начальный уровень
 
-C# has `ValueTuple` (since C# 7). Rust tuples are similar but more deeply integrated into the language.
+В C# есть `ValueTuple` начиная с C# 7. Кортежи Rust похожи, но глубже встроены в язык.
 
-### C# Tuples
+### Кортежи в C#
 ```csharp
-// C# ValueTuple (C# 7+)
+// ValueTuple в C#, начиная с C# 7
 var point = (10, 20);                         // (int, int)
-var named = (X: 10, Y: 20);                   // Named elements
+var named = (X: 10, Y: 20);                   // Именованные элементы
 Console.WriteLine($"{named.X}, {named.Y}");
 
-// Tuple as return type
+// Кортеж как тип возврата
 public (int Quotient, int Remainder) Divide(int a, int b)
 {
     return (a / b, a % b);
 }
 
-var (q, r) = Divide(10, 3);    // Deconstruction
+var (q, r) = Divide(10, 3);    // Деструктуризация
 Console.WriteLine($"{q} remainder {r}");
 
-// Discards
-var (_, remainder) = Divide(10, 3);  // Ignore quotient
+// Пропуск значений
+var (_, remainder) = Divide(10, 3);  // Частное не нужно
 ```
 
-### Rust Tuples
+### Кортежи в Rust
 ```rust
-// Rust tuples — immutable by default, no named elements
+// Кортежи Rust: неизменяемы по умолчанию, именованных элементов нет
 let point = (10, 20);                // (i32, i32)
 let point3d: (f64, f64, f64) = (1.0, 2.0, 3.0);
 
-// Access by index (0-based)
+// Доступ по индексу, начиная с нуля
 println!("x={}, y={}", point.0, point.1);
 
-// Tuple as return type
+// Кортеж как тип возврата
 fn divide(a: i32, b: i32) -> (i32, i32) {
     (a / b, a % b)
 }
 
-let (q, r) = divide(10, 3);       // Destructuring
+let (q, r) = divide(10, 3);       // Деструктуризация
 println!("{q} remainder {r}");
 
-// Discards with _
+// Пропуск значений через _
 let (_, remainder) = divide(10, 3);
 
-// Unit type () — the "empty tuple" (like C# void)
-fn greet() {          // implicit return type is ()
+// Единичный тип (), «пустой кортеж», как void в C#
+fn greet() {          // неявный тип возврата это ()
     println!("hi");
 }
 ```
 
-### Key Differences
+### Главные различия
 
-| Feature | C# `ValueTuple` | Rust Tuple |
+| Свойство | `ValueTuple` в C# | Кортеж в Rust |
 |---------|-----------------|------------|
-| Named elements | `(int X, int Y)` | Not supported — use structs |
-| Max arity | ~8 (nesting for more) | Unlimited (practical limit ~12) |
-| Comparisons | Automatic | Automatic for tuples ≤ 12 elements |
-| Used as dict key | Yes | Yes (if elements implement `Hash`) |
-| Return from functions | Common | Common |
-| Mutable elements | Always mutable | Only with `let mut` |
+| Именованные элементы | `(int X, int Y)` | Не поддерживаются, нужны структуры |
+| Предельное число элементов | Около 8, дальше вложенность | Не ограничено, на практике до 12 |
+| Сравнение | Автоматическое | Автоматическое для кортежей до 12 элементов |
+| Как ключ словаря | Да | Да, если элементы реализуют `Hash` |
+| Возврат из функций | Часто | Часто |
+| Изменяемость элементов | Всегда изменяемы | Только при `let mut` |
 
-### Tuple Structs (Newtypes)
+### Кортежные структуры, newtype
 ```rust
-// When a plain tuple isn't descriptive enough, use a tuple struct:
-struct Meters(f64);     // Single-field "newtype" wrapper
+// Когда обычного кортежа мало для ясности, применяйте кортежную структуру:
+struct Meters(f64);     // Обёртка-newtype с одним полем
 struct Celsius(f64);
 struct Fahrenheit(f64);
 
-// The compiler treats these as DIFFERENT types:
+// Компилятор считает их РАЗНЫМИ типами:
 let distance = Meters(100.0);
 let temp = Celsius(36.6);
-// distance == temp;  // ❌ ERROR: can't compare Meters with Celsius
+// distance == temp;  // ❌ ОШИБКА: Meters и Celsius не сравнить
 
-// Newtype pattern prevents unit-confusion bugs at compile time!
-// In C# you'd need a full class/struct for the same safety.
+// Приём newtype не даёт перепутать единицы при компиляции!
+// В C# для такой же защиты понадобился бы полноценный класс или структура.
 ```
 
 ```csharp
-// C# equivalent requires more ceremony:
+// Эквивалент в C# требует больше обвязки:
 public readonly record struct Meters(double Value);
 public readonly record struct Celsius(double Value);
-// Not interchangeable, but records add overhead vs Rust's zero-cost newtypes
+// Они не взаимозаменяемы, но записи добавляют накладные расходы
+// по сравнению с newtype нулевой стоимости в Rust
 ```
 
-### The Newtype Pattern in Depth: Domain Modeling with Zero Cost
+### Приём newtype подробно: моделирование предметной области без затрат
 
-Newtypes go far beyond preventing unit confusion. They're Rust's primary tool for **encoding business rules into the type system** — replacing the "guard clause" and "validation class" patterns common in C#.
+Newtype даёт гораздо больше, чем защиту от путаницы единиц. Это основной инструмент Rust
+для **записи правил предметной области в систему типов** вместо шаблонов «проверка
+в начале функции» и «класс проверки», привычных в C#.
 
-#### C# Validation Approach: Runtime Guards
+#### Подход C#: проверки при работе
 ```csharp
-// C# — validation happens at runtime, every time
+// C#: проверка выполняется при работе, каждый раз
 public class UserService
 {
     public User CreateUser(string email, int age)
@@ -108,21 +111,21 @@ public class UserService
 
     public void SendEmail(string email)
     {
-        // Must re-validate — or trust the caller?
+        // Приходится проверять снова или доверять вызывающему?
         if (!email.Contains('@')) throw new ArgumentException("Invalid email");
         // ...
     }
 }
 ```
 
-#### Rust Newtype Approach: Compile-Time Proof
+#### Подход Rust: доказательство при компиляции
 ```rust
-/// A validated email address — the type itself IS the proof of validity.
+/// Проверенный адрес электронной почты: сам тип И ЕСТЬ доказательство годности.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Email(String);
 
 impl Email {
-    /// The ONLY way to create an Email — validation happens once at construction.
+    /// ЕДИНСТВЕННЫЙ способ создать Email: проверка выполняется один раз при создании.
     pub fn new(raw: &str) -> Result<Self, &'static str> {
         if raw.contains('@') && raw.len() > 3 {
             Ok(Email(raw.to_lowercase()))
@@ -131,11 +134,11 @@ impl Email {
         }
     }
 
-    /// Safe access to the inner value
+    /// Безопасный доступ к внутреннему значению
     pub fn as_str(&self) -> &str { &self.0 }
 }
 
-/// A validated age — impossible to create an invalid one.
+/// Проверенный возраст: недопустимый создать невозможно.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Age(u8);
 
@@ -146,90 +149,90 @@ impl Age {
     pub fn value(&self) -> u8 { self.0 }
 }
 
-// Now functions take PROVEN types — no re-validation needed!
+// Теперь функции принимают ДОКАЗАННЫЕ типы: повторная проверка не нужна!
 fn create_user(email: Email, age: Age) -> User {
-    // email is GUARANTEED valid — it's a type invariant
+    // email ГАРАНТИРОВАННО годен: это инвариант типа
     User { email, age }
 }
 
 fn send_email(to: &Email) {
-    // No validation needed — Email type proves validity
+    // Проверка не нужна: тип Email доказывает годность
     println!("Sending to: {}", to.as_str());
 }
 ```
 
-#### Common Newtype Uses for C# Developers
+#### Частые применения newtype для разработчика на C#
 
-| C# Pattern | Rust Newtype | What It Prevents |
+| Шаблон C# | Newtype в Rust | Что предотвращает |
 |------------|-------------|------------------|
-| `string` for UserId, Email, etc. | `struct UserId(Uuid)` | Passing wrong string to wrong parameter |
-| `int` for Port, Count, Index | `struct Port(u16)` | Port and Count are not interchangeable |
-| Guard clauses everywhere | Constructor validation once | Re-validation, missed validation |
-| `decimal` for USD, EUR | `struct Usd(Decimal)` | Adding USD to EUR by accident |
-| `TimeSpan` for different semantics | `struct Timeout(Duration)` | Passing connection timeout as request timeout |
+| `string` для UserId, Email и подобного | `struct UserId(Uuid)` | Передачу не той строки в не тот параметр |
+| `int` для Port, Count, Index | `struct Port(u16)` | Port и Count не взаимозаменяемы |
+| Проверки в начале каждой функции | Проверка один раз в конструкторе | Повторные и пропущенные проверки |
+| `decimal` для USD, EUR | `struct Usd(Decimal)` | Сложение USD с EUR по ошибке |
+| `TimeSpan` для разных смыслов | `struct Timeout(Duration)` | Передачу тайм-аута соединения как тайм-аута запроса |
 
 ```rust
-// Zero-cost: newtypes compile to the same assembly as the inner type.
-// This Rust code:
+// Затрат нет: newtype компилируется в тот же ассемблер, что и внутренний тип.
+// Этот код Rust:
 struct UserId(u64);
 fn lookup(id: UserId) -> Option<User> { /* ... */ }
 
-// Generates the SAME machine code as:
+// Даёт ТОТ ЖЕ машинный код, что и:
 fn lookup(id: u64) -> Option<User> { /* ... */ }
-// But with full type safety at compile time!
+// Но с полной типовой безопасностью при компиляции!
 ```
 
 ***
 
-## Arrays and Slices
+## Массивы и срезы
 
-Understanding the difference between arrays, slices, and vectors is crucial.
+Понимать различие массивов, срезов и векторов очень важно.
 
-### C# Arrays
+### Массивы в C#
 ```csharp
-// C# arrays
-int[] numbers = new int[5];         // Fixed size, heap allocated
-int[] initialized = { 1, 2, 3, 4, 5 }; // Array literal
+// Массивы C#
+int[] numbers = new int[5];         // Фиксированный размер, память в куче
+int[] initialized = { 1, 2, 3, 4, 5 }; // Литерал массива
 
-// Access
+// Доступ
 numbers[0] = 10;
 int first = numbers[0];
 
-// Length
+// Длина
 int length = numbers.Length;
 
-// Array as parameter (reference type)
+// Массив как параметр, ссылочный тип
 void ProcessArray(int[] array)
 {
-    array[0] = 99;  // Modifies original
+    array[0] = 99;  // Изменяет исходный массив
 }
 ```
 
-### Rust Arrays, Slices, and Vectors
+### Массивы, срезы и векторы в Rust
 ```rust
-// 1. Arrays - Fixed size, stack allocated
-let numbers: [i32; 5] = [1, 2, 3, 4, 5];  // Type: [i32; 5]
-let zeros = [0; 10];                       // 10 zeros
+// 1. Массивы: фиксированный размер, память на стеке
+let numbers: [i32; 5] = [1, 2, 3, 4, 5];  // Тип: [i32; 5]
+let zeros = [0; 10];                       // Десять нулей
 
-// Access
+// Доступ
 let first = numbers[0];
-// numbers[0] = 10;  // ❌ Error: arrays are immutable by default
+// numbers[0] = 10;  // ❌ Ошибка: массивы неизменяемы по умолчанию
 
 let mut mut_array = [1, 2, 3, 4, 5];
-mut_array[0] = 10;  // ✅ Works with mut
+mut_array[0] = 10;  // ✅ Работает при mut
 
-// 2. Slices - Views into arrays or vectors
-let slice: &[i32] = &numbers[1..4];  // Elements 1, 2, 3
-let all_slice: &[i32] = &numbers;    // Entire array as slice
+// 2. Срезы: вид на массив или вектор
+let slice: &[i32] = &numbers[1..4];  // Элементы 1, 2, 3
+let all_slice: &[i32] = &numbers;    // Весь массив как срез
 
-// 3. Vectors - Dynamic size, heap allocated (covered earlier)
+// 3. Векторы: динамический размер, память в куче, разобраны выше
 let mut vec = vec![1, 2, 3, 4, 5];
-vec.push(6);  // Can grow
+vec.push(6);  // Может расти
 ```
 
-### Slices as Function Parameters
+### Срезы как параметры функций
 ```csharp
-// C# - Method that works with arrays
+// C#: метод работает с массивами
 public void ProcessNumbers(int[] numbers)
 {
     for (int i = 0; i < numbers.Length; i++)
@@ -238,13 +241,13 @@ public void ProcessNumbers(int[] numbers)
     }
 }
 
-// Works with arrays only
+// Работает только с массивами
 ProcessNumbers(new int[] { 1, 2, 3 });
 ```
 
 ```rust
-// Rust - Function that works with any sequence
-fn process_numbers(numbers: &[i32]) {  // Slice parameter
+// Rust: функция работает с любой последовательностью
+fn process_numbers(numbers: &[i32]) {  // Параметр-срез
     for (i, num) in numbers.iter().enumerate() {
         println!("Index {}: {}", i, num);
     }
@@ -254,16 +257,16 @@ fn main() {
     let array = [1, 2, 3, 4, 5];
     let vec = vec![1, 2, 3, 4, 5];
     
-    // Same function works with both!
-    process_numbers(&array);      // Array as slice
-    process_numbers(&vec);        // Vector as slice
-    process_numbers(&vec[1..4]);  // Partial slice
+    // Одна функция работает и с тем, и с другим!
+    process_numbers(&array);      // Массив как срез
+    process_numbers(&vec);        // Вектор как срез
+    process_numbers(&vec[1..4]);  // Часть вектора
 }
 ```
 
-### String Slices (&str) Revisited
+### Срезы строк, &str, ещё раз
 ```rust
-// String and &str relationship
+// Связь String и &str
 fn string_slice_example() {
     let owned = String::from("Hello, World!");
     let slice: &str = &owned[0..5];      // "Hello"
@@ -272,10 +275,10 @@ fn string_slice_example() {
     println!("{}", slice);   // "Hello"
     println!("{}", slice2);  // "World!"
     
-    // Function that accepts any string type
+    // Функция принимает любой строковый тип
     print_string("String literal");      // &str
-    print_string(&owned);               // String as &str
-    print_string(slice);                // &str slice
+    print_string(&owned);               // String как &str
+    print_string(slice);                // срез &str
 }
 
 fn print_string(s: &str) {
@@ -283,25 +286,27 @@ fn print_string(s: &str) {
 }
 ```
 
-### Modern C#: Span\<T\> and Inline Arrays
+### Современный C#: Span и встроенные массивы
 
-C# has evolved beyond traditional arrays. `Span<T>` provides type-safe, contiguous memory views that can live on the stack, while Inline Arrays (C# 12) offer fixed-size stack buffers.
+C# ушёл дальше обычных массивов. `Span<T>` даёт типобезопасные виды на непрерывную
+память, которые могут жить на стеке, а встроенные массивы из C# 12 дают буферы
+фиксированного размера на стеке.
 
 ```csharp
-// C# Span<T> - view into contiguous memory
+// Span<T> в C#: вид на непрерывную память
 Span<int> span = stackalloc int[] { 1, 2, 3, 4, 5 };
 span[0] = 10;
 
 ReadOnlySpan<char> text = "Hello".AsSpan();
 
-// Method accepting any contiguous memory view
+// Метод принимает любой вид на непрерывную память
 void ProcessSpan(ReadOnlySpan<int> data)
 {
     for (int i = 0; i < data.Length; i++)
         Console.WriteLine(data[i]);
 }
 
-// Inline Arrays (C# 12) - fixed-size stack buffer
+// Встроенные массивы, C# 12: буфер фиксированного размера на стеке
 [InlineArray(5)]
 struct IntBuffer
 {
@@ -310,7 +315,7 @@ struct IntBuffer
 ```
 
 ```rust
-// Rust &[T] / &mut [T] - borrowed view into contiguous memory
+// &[T] и &mut [T] в Rust: заимствованный вид на непрерывную память
 let mut array = [1, 2, 3, 4, 5];
 let slice: &mut [i32] = &mut array;
 slice[0] = 10;
@@ -318,55 +323,61 @@ slice[0] = 10;
 let slice: &[i32] = &array;
 let text: &str = "Hello";
 
-// Function accepting any sequential data
+// Функция принимает любые последовательные данные
 fn process_slice(data: &[i32]) {
     for (i, num) in data.iter().enumerate() {
         println!("Index {}: {}", i, num);
     }
 }
 
-// Fixed-size arrays (stack allocated)
+// Массивы фиксированного размера, память на стеке
 let buffer: [i32; 5] = [0; 5];
 ```
 
 | C# | Rust |
 |----|------|
-| `Span<T>` (ref struct, stack-only) | `&mut [T]` / `&[T]` (borrowed slice) |
-| `ReadOnlySpan<T>` | `&[T]` (immutable slice) |
-| `ReadOnlySpan<char>` / `string.AsSpan()` | `&str` (string slice) |
-| `[InlineArray(N)]` struct (C# 12) | `[T; N]` (fixed-size array) |
-| `stackalloc T[]` with `Span<T>` | `let arr: [T; N] = ...` (local array) |
+| `Span<T>`, структура ref, только на стеке | `&mut [T]` и `&[T]`, заимствованный срез |
+| `ReadOnlySpan<T>` | `&[T]`, неизменяемый срез |
+| `ReadOnlySpan<char>` и `string.AsSpan()` | `&str`, срез строки |
+| Структура `[InlineArray(N)]`, C# 12 | `[T; N]`, массив фиксированного размера |
+| `stackalloc T[]` со `Span<T>` | `let arr: [T; N] = ...`, локальный массив |
 
-> **Key insight:** Rust's `&[T]` combines the role of C#'s `ArraySegment<T>`, `Span<T>`, and `ReadOnlySpan<T>` — it's a fat pointer (pointer + length) that works with arrays, vectors, and subslices. C#'s Inline Arrays map naturally to Rust's `[T; N]` arrays, which are also stack-allocated by default.
+> **Главное:** `&[T]` в Rust объединяет роли `ArraySegment<T>`, `Span<T>` и
+> `ReadOnlySpan<T>` из C#: это «толстый» указатель, то есть указатель и длина, который
+> работает с массивами, векторами и их частями. Встроенные массивы C# естественно
+> соответствуют массивам `[T; N]` в Rust, которые тоже по умолчанию лежат на стеке.
 
 ***
 
-## Structs vs Classes
+## Структуры и классы
 
-Structs in Rust are similar to classes in C#, but with some key differences around ownership and methods.
+Структуры в Rust похожи на классы в C#, но есть важные различия во владении и методах.
 
 ```mermaid
 graph TD
-    subgraph "C# Class (Heap)"
-        CObj["Object Header<br/>+ vtable ptr"] --> CFields["Name: string ref<br/>Age: int<br/>Hobbies: List ref"]
-        CFields --> CHeap1["#quot;Alice#quot; on heap"]
-        CFields --> CHeap2["List&lt;string&gt; on heap"]
+    subgraph "Класс C#, куча"
+        CObj["Заголовок объекта<br/>и указатель на таблицу методов"] --> CFields["Name: ссылка на string<br/>Age: int<br/>Hobbies: ссылка на List"]
+        CFields --> CHeap1["#quot;Alice#quot; в куче"]
+        CFields --> CHeap2["List&lt;string&gt; в куче"]
     end
-    subgraph "Rust Struct (Stack)"
+    subgraph "Структура Rust, стек"
         RFields["name: String<br/>  ptr | len | cap<br/>age: i32<br/>hobbies: Vec<br/>  ptr | len | cap"]
-        RFields --> RHeap1["#quot;Alice#quot; heap buffer"]
-        RFields --> RHeap2["Vec heap buffer"]
+        RFields --> RHeap1["буфер #quot;Alice#quot; в куче"]
+        RFields --> RHeap2["буфер Vec в куче"]
     end
 
     style CObj fill:#bbdefb,color:#000
     style RFields fill:#c8e6c9,color:#000
 ```
 
-> **Key insight**: C# classes always live on the heap behind a reference. Rust structs live on the stack by default — only the dynamically-sized data (like `String` contents) goes to the heap. This eliminates GC overhead for small, frequently-created objects.
+> **Главное**: классы C# всегда живут в куче за ссылкой. Структуры Rust по умолчанию
+> лежат на стеке, а в кучу уходят только данные динамического размера, например
+> содержимое `String`. Так исчезают накладные расходы сборки мусора для маленьких
+> часто создаваемых объектов.
 
-### C# Class Definition
+### Определение класса в C#
 ```csharp
-// C# class with properties and methods
+// Класс C# со свойствами и методами
 public class Person
 {
     public string Name { get; set; }
@@ -392,18 +403,18 @@ public class Person
 }
 ```
 
-### Rust Struct Definition
+### Определение структуры в Rust
 ```rust
-// Rust struct with associated functions and methods
-#[derive(Debug)]  // Automatically implement Debug trait
+// Структура Rust со связанными функциями и методами
+#[derive(Debug)]  // Автоматически реализует трейт Debug
 pub struct Person {
-    pub name: String,    // Public field
-    pub age: u32,        // Public field
-    hobbies: Vec<String>, // Private field (no pub)
+    pub name: String,    // Открытое поле
+    pub age: u32,        // Открытое поле
+    hobbies: Vec<String>, // Закрытое поле, без pub
 }
 
 impl Person {
-    // Associated function (like static method)
+    // Связанная функция, как статический метод
     pub fn new(name: String, age: u32) -> Person {
         Person {
             name,
@@ -412,26 +423,26 @@ impl Person {
         }
     }
     
-    // Method (takes &self, &mut self, or self)
+    // Метод, принимает &self, &mut self или self
     pub fn add_hobby(&mut self, hobby: String) {
         self.hobbies.push(hobby);
     }
     
-    // Method that borrows immutably
+    // Метод с неизменяемым заимствованием
     pub fn get_info(&self) -> String {
         format!("{} is {} years old", self.name, self.age)
     }
     
-    // Getter for private field
+    // Чтение закрытого поля
     pub fn hobbies(&self) -> &Vec<String> {
         &self.hobbies
     }
 }
 ```
 
-### Creating and Using Instances
+### Создание и применение экземпляров
 ```csharp
-// C# object creation and usage
+// Создание и применение объекта в C#
 var person = new Person("Alice", 30);
 person.AddHobby("Reading");
 person.AddHobby("Swimming");
@@ -439,12 +450,12 @@ person.AddHobby("Swimming");
 Console.WriteLine(person.GetInfo());
 Console.WriteLine($"Hobbies: {string.Join(", ", person.Hobbies)}");
 
-// Modify properties directly
+// Прямое изменение свойств
 person.Age = 31;
 ```
 
 ```rust
-// Rust struct creation and usage
+// Создание и применение структуры в Rust
 let mut person = Person::new("Alice".to_string(), 30);
 person.add_hobby("Reading".to_string());
 person.add_hobby("Swimming".to_string());
@@ -452,40 +463,40 @@ person.add_hobby("Swimming".to_string());
 println!("{}", person.get_info());
 println!("Hobbies: {:?}", person.hobbies());
 
-// Modify public fields directly
+// Прямое изменение открытых полей
 person.age = 31;
 
-// Debug print the entire struct
+// Вывод всей структуры в режиме отладки
 println!("{:?}", person);
 ```
 
-### Struct Initialization Patterns
+### Приёмы инициализации структур
 ```csharp
-// C# object initialization
+// Инициализация объекта в C#
 var person = new Person("Bob", 25)
 {
     Hobbies = new List<string> { "Gaming", "Coding" }
 };
 
-// Anonymous types
+// Анонимные типы
 var anonymous = new { Name = "Charlie", Age = 35 };
 ```
 
 ```rust
-// Rust struct initialization
+// Инициализация структуры в Rust
 let person = Person {
     name: "Bob".to_string(),
     age: 25,
     hobbies: vec!["Gaming".to_string(), "Coding".to_string()],
 };
 
-// Struct update syntax (like object spread)
+// Синтаксис обновления структуры
 let older_person = Person {
     age: 26,
-    ..person  // Use remaining fields from person (moves person!)
+    ..person  // Остальные поля берутся из person, который перемещается!
 };
 
-// Tuple structs (like anonymous types)
+// Кортежные структуры, как анонимные типы
 #[derive(Debug)]
 struct Point(i32, i32);
 
@@ -495,35 +506,35 @@ println!("Point: ({}, {})", point.0, point.1);
 
 ***
 
-## Methods and Associated Functions
+## Методы и связанные функции
 
-Understanding the difference between methods and associated functions is key.
+Понимать различие методов и связанных функций важно.
 
-### C# Method Types
+### Виды методов в C#
 ```csharp
 public class Calculator
 {
     private int memory = 0;
     
-    // Instance method
+    // Метод экземпляра
     public int Add(int a, int b)
     {
         return a + b;
     }
     
-    // Instance method that uses state
+    // Метод экземпляра, использующий состояние
     public void StoreInMemory(int value)
     {
         memory = value;
     }
     
-    // Static method
+    // Статический метод
     public static int Multiply(int a, int b)
     {
         return a * b;
     }
     
-    // Static factory method
+    // Статический фабричный метод
     public static Calculator CreateWithMemory(int initialMemory)
     {
         var calc = new Calculator();
@@ -533,7 +544,7 @@ public class Calculator
 }
 ```
 
-### Rust Method Types
+### Виды методов в Rust
 ```rust
 #[derive(Debug)]
 pub struct Calculator {
@@ -541,104 +552,106 @@ pub struct Calculator {
 }
 
 impl Calculator {
-    // Associated function (like static method) - no self parameter
+    // Связанная функция, как статический метод: параметра self нет
     pub fn new() -> Calculator {
         Calculator { memory: 0 }
     }
     
-    // Associated function with parameters
+    // Связанная функция с параметрами
     pub fn with_memory(initial_memory: i32) -> Calculator {
         Calculator { memory: initial_memory }
     }
     
-    // Method that borrows immutably (&self)
+    // Метод с неизменяемым заимствованием, &self
     pub fn add(&self, a: i32, b: i32) -> i32 {
         a + b
     }
     
-    // Method that borrows mutably (&mut self)
+    // Метод с изменяемым заимствованием, &mut self
     pub fn store_in_memory(&mut self, value: i32) {
         self.memory = value;
     }
     
-    // Method that takes ownership (self)
+    // Метод, забирающий владение, self
     pub fn into_memory(self) -> i32 {
-        self.memory  // Calculator is consumed
+        self.memory  // Calculator израсходован
     }
     
-    // Getter method
+    // Метод чтения значения
     pub fn memory(&self) -> i32 {
         self.memory
     }
 }
 
 fn main() {
-    // Associated functions called with ::
+    // Связанные функции вызываются через ::
     let mut calc = Calculator::new();
     let calc2 = Calculator::with_memory(42);
     
-    // Methods called with .
+    // Методы вызываются через .
     let result = calc.add(5, 3);
     calc.store_in_memory(result);
     
     println!("Memory: {}", calc.memory());
     
-    // Consuming method
-    let memory_value = calc.into_memory();  // calc is no longer usable
+    // Метод, забирающий владение
+    let memory_value = calc.into_memory();  // calc больше неприменим
     println!("Final memory: {}", memory_value);
 }
 ```
 
-### Method Receiver Types Explained
+### Виды получателя метода
 ```rust
 impl Person {
-    // &self - Immutable borrow (most common)
-    // Use when you only need to read the data
+    // &self: неизменяемое заимствование, самый частый случай
+    // Нужно, когда данные только читают
     pub fn get_name(&self) -> &str {
         &self.name
     }
     
-    // &mut self - Mutable borrow
-    // Use when you need to modify the data
+    // &mut self: изменяемое заимствование
+    // Нужно, когда данные изменяют
     pub fn set_name(&mut self, name: String) {
         self.name = name;
     }
     
-    // self - Take ownership (less common)
-    // Use when you want to consume the struct
+    // self: забирает владение, реже
+    // Нужно, когда структура расходуется
     pub fn consume(self) -> String {
-        self.name  // Person is moved, no longer accessible
+        self.name  // Person перемещён и больше недоступен
     }
 }
 
 fn method_examples() {
     let mut person = Person::new("Alice".to_string(), 30);
     
-    // Immutable borrow
-    let name = person.get_name();  // person can still be used
+    // Неизменяемое заимствование
+    let name = person.get_name();  // person ещё можно использовать
     println!("Name: {}", name);
     
-    // Mutable borrow
-    person.set_name("Alice Smith".to_string());  // person can still be used
+    // Изменяемое заимствование
+    person.set_name("Alice Smith".to_string());  // person ещё можно использовать
     
-    // Taking ownership
-    let final_name = person.consume();  // person is no longer usable
+    // Забираем владение
+    let final_name = person.consume();  // person больше неприменим
     println!("Final name: {}", final_name);
 }
 ```
 
 ---
 
-## Exercises
+## Упражнения
 
 <details>
-<summary><strong>🏋️ Exercise: Slice Window Average</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: скользящее среднее по срезу</strong> (нажмите, чтобы раскрыть)</summary>
 
-**Challenge**: Write a function that takes a slice of `f64` values and a window size, and returns a `Vec<f64>` of rolling averages. For example, `[1.0, 2.0, 3.0, 4.0, 5.0]` with window 3 → `[2.0, 3.0, 4.0]`.
+**Задача**: напишите функцию, которая принимает срез значений `f64` и размер окна,
+а возвращает `Vec<f64>` скользящих средних. Например, `[1.0, 2.0, 3.0, 4.0, 5.0]`
+с окном 3 даёт `[2.0, 3.0, 4.0]`.
 
 ```rust
 fn rolling_average(data: &[f64], window: usize) -> Vec<f64> {
-    // Your implementation here
+    // Ваша реализация
     todo!()
 }
 
@@ -650,7 +663,7 @@ fn main() {
 ```
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 fn rolling_average(data: &[f64], window: usize) -> Vec<f64> {
@@ -667,25 +680,27 @@ fn main() {
 }
 ```
 
-**Key takeaway**: Slices have powerful built-in methods like `.windows()`, `.chunks()`, and `.split()` that replace manual index arithmetic. In C#, you'd use `Enumerable.Range` or LINQ `.Skip().Take()`.
+**Главное**: у срезов есть удобные методы вроде `.windows()`, `.chunks()` и `.split()`,
+которые заменяют ручную арифметику индексов. В C# для этого применяют
+`Enumerable.Range` или LINQ `.Skip().Take()`.
 
 </details>
 </details>
 
 <details>
-<summary><strong>🏋️ Exercise: Mini Address Book</strong> (click to expand)</summary>
+<summary><strong>🏋️ Упражнение: мини-записная книжка</strong> (нажмите, чтобы раскрыть)</summary>
 
-Build a small address book using structs, enums, and methods:
+Соберите небольшую записную книжку на структурах, перечислениях и методах:
 
-1. Define an enum `PhoneType { Mobile, Home, Work }`
-2. Define a struct `Contact` with `name: String` and `phones: Vec<(PhoneType, String)>`
-3. Implement `Contact::new(name: impl Into<String>) -> Self`
-4. Implement `Contact::add_phone(&mut self, kind: PhoneType, number: impl Into<String>)`
-5. Implement `Contact::mobile_numbers(&self) -> Vec<&str>` that returns only mobile numbers
-6. In `main`, create a contact, add two phones, and print the mobile numbers
+1. Объявите перечисление `PhoneType { Mobile, Home, Work }`
+2. Объявите структуру `Contact` с полями `name: String` и `phones: Vec<(PhoneType, String)>`
+3. Реализуйте `Contact::new(name: impl Into<String>) -> Self`
+4. Реализуйте `Contact::add_phone(&mut self, kind: PhoneType, number: impl Into<String>)`
+5. Реализуйте `Contact::mobile_numbers(&self) -> Vec<&str>`, возвращающую только мобильные номера
+6. В `main` создайте контакт, добавьте два телефона и выведите мобильные номера
 
 <details>
-<summary>🔑 Solution</summary>
+<summary>🔑 Решение</summary>
 
 ```rust
 #[derive(Debug, PartialEq)]
@@ -729,5 +744,3 @@ fn main() {
 </details>
 
 ***
-
-

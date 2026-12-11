@@ -1,130 +1,130 @@
-## Quick Reference Card
+## Справочная карточка
 
-### Pattern Decision Guide
+### Путеводитель по приёмам
 
 ```text
-Need type safety for primitives?
-└── Newtype pattern (Ch3)
+Нужна типобезопасность для примитивов?
+└── Приём newtype (глава 3)
 
-Need compile-time state enforcement?
-└── Type-state pattern (Ch3)
+Нужна проверка состояния при компиляции?
+└── Приём типового состояния (глава 3)
 
-Need a "tag" with no runtime data?
-└── PhantomData (Ch4)
+Нужен «тег» без данных при работе?
+└── PhantomData (глава 4)
 
-Need to break Rc/Arc reference cycles?
-└── Weak<T> / sync::Weak<T> (Ch8)
+Нужно разорвать циклы ссылок Rc и Arc?
+└── Weak<T> и sync::Weak<T> (глава 8)
 
-Need to wait for a condition without busy-looping?
-└── Condvar + Mutex (Ch6)
+Нужно ждать условие без активного цикла?
+└── Condvar и Mutex (глава 6)
 
-Need to handle "one of N types"?
-├── Known closed set → Enum
-├── Open set, hot path → Generics
-├── Open set, cold path → dyn Trait
-└── Completely unknown types → Any + TypeId (Ch2)
+Нужно обработать «один из N типов»?
+├── Известный закрытый набор → перечисление
+├── Открытый набор, горячий путь → обобщения
+├── Открытый набор, редкий путь → dyn Trait
+└── Совсем неизвестные типы → Any и TypeId (глава 2)
 
-Need shared state across threads?
-├── Simple counter/flag → Atomics
-├── Short critical section → Mutex
-├── Read-heavy → RwLock
-├── Lazy one-time init → OnceLock / LazyLock (Ch6)
-└── Complex state → Actor + Channels
+Нужно общее состояние между потоками?
+├── Простой счётчик или флаг → атомарные операции
+├── Короткая критическая секция → Mutex
+├── Много чтений → RwLock
+├── Ленивая инициализация один раз → OnceLock и LazyLock (глава 6)
+└── Сложное состояние → актор и каналы
 
-Need to parallelize computation?
-├── Collection processing → rayon::par_iter
-├── Background task → thread::spawn
-└── Borrow local data → thread::scope
+Нужно распараллелить вычисления?
+├── Обработка коллекции → rayon::par_iter
+├── Фоновая задача → thread::spawn
+└── Заимствование локальных данных → thread::scope
 
-Need async I/O or concurrent networking?
-├── Basic → tokio + async/await (Ch15)
-└── Advanced (streams, middleware) → see Async Rust Training
+Нужен асинхронный ввод-вывод или сетевая работа?
+├── Основы → tokio и async/await (глава 15)
+└── Сложные случаи (потоки данных, промежуточные слои) → книга «Асинхронный Rust»
 
-Need error handling?
-├── Library → thiserror (#[derive(Error)])
-└── Application → anyhow (Result<T>)
+Нужна обработка ошибок?
+├── Библиотека → thiserror (#[derive(Error)])
+└── Приложение → anyhow (Result<T>)
 
-Need to prevent a value from being moved?
-└── Pin<T> (Ch8) — required for Futures, self-referential types
+Нужно запретить перемещение значения?
+└── Pin<T> (глава 8): нужен для фьючеров и самоссылающихся типов
 ```
 
-### Trait Bounds Cheat Sheet
+### Шпаргалка по границам трейтов
 
-| Bound | Meaning |
+| Граница | Значение |
 |-------|---------|
-| `T: Clone` | Can be duplicated |
-| `T: Send` | Can be moved to another thread |
-| `T: Sync` | `&T` can be shared between threads |
-| `T: 'static` | Contains no non-static references |
-| `T: Sized` | Size known at compile time (default) |
-| `T: ?Sized` | Size may not be known (`[T]`, `dyn Trait`) |
-| `T: Unpin` | Safe to move after pinning |
-| `T: Default` | Has a default value |
-| `T: Into<U>` | Can be converted to `U` |
-| `T: AsRef<U>` | Can be borrowed as `&U` |
-| `T: Deref<Target = U>` | Auto-derefs to `&U` |
-| `F: Fn(A) -> B` | Callable, borrows state immutably |
-| `F: FnMut(A) -> B` | Callable, may mutate state |
-| `F: FnOnce(A) -> B` | Callable exactly once, may consume state |
+| `T: Clone` | Значение можно дублировать |
+| `T: Send` | Значение можно переместить в другой поток |
+| `T: Sync` | `&T` можно передавать между потоками |
+| `T: 'static` | Нет ссылок со временем жизни меньше `'static` |
+| `T: Sized` | Размер известен при компиляции, значение по умолчанию |
+| `T: ?Sized` | Размер может быть неизвестен (`[T]`, `dyn Trait`) |
+| `T: Unpin` | Перемещение после закрепления безопасно |
+| `T: Default` | Есть значение по умолчанию |
+| `T: Into<U>` | Преобразуется в `U` |
+| `T: AsRef<U>` | Можно заимствовать как `&U` |
+| `T: Deref<Target = U>` | Автоматическое разыменование в `&U` |
+| `F: Fn(A) -> B` | Вызывается, состояние заимствуется неизменяемо |
+| `F: FnMut(A) -> B` | Вызывается, состояние может меняться |
+| `F: FnOnce(A) -> B` | Вызывается ровно один раз, состояние расходуется |
 
-### Lifetime Elision Rules
+### Правила выведения времён жизни
 
-The compiler inserts lifetimes automatically in three cases (so you don't have to):
+Компилятор подставляет времена жизни сам в трёх случаях, поэтому писать их вручную не нужно:
 
 ```rust
-// Rule 1: Each reference parameter gets its own lifetime
+// Правило 1. Каждый параметр-ссылка получает своё время жизни
 // fn foo(x: &str, y: &str)  →  fn foo<'a, 'b>(x: &'a str, y: &'b str)
 
-// Rule 2: If there's exactly ONE input lifetime, it's used for all outputs
+// Правило 2. Если входное время жизни ровно одно, оно используется для всех выходов
 // fn foo(x: &str) -> &str   →  fn foo<'a>(x: &'a str) -> &'a str
 
-// Rule 3: If one parameter is &self or &mut self, its lifetime is used
+// Правило 3. Если один параметр — &self или &mut self, его время жизни используется
 // fn foo(&self, x: &str) -> &str  →  fn foo<'a>(&'a self, x: &str) -> &'a str
 ```
 
-**When you MUST write explicit lifetimes**:
-- Multiple input references and a reference output (compiler can't guess which input)
-- Struct fields that hold references: `struct Ref<'a> { data: &'a str }`
-- `'static` bounds when you need data without borrowed references
+**Когда времена жизни ПИШУТ явно**:
 
-### Common Derive Traits
+- Несколько входных ссылок и ссылка в возврате: компилятор не может выбрать вход
+- Поля структуры хранят ссылки: `struct Ref<'a> { data: &'a str }`
+- Границы `'static`, когда нужны данные без заимствованных ссылок
+
+### Частые трейты derive
 
 ```rust
 #[derive(
-    Debug,          // {:?} formatting
+    Debug,          // Форматирование {:?}
     Clone,          // .clone()
-    Copy,           // Implicit copy (only for simple types)
-    PartialEq, Eq,  // == comparison
-    PartialOrd, Ord, // < > comparison + sorting
-    Hash,           // HashMap/HashSet key
+    Copy,           // Неявное копирование, только для простых типов
+    PartialEq, Eq,  // Сравнение ==
+    PartialOrd, Ord, // Сравнение < и >, сортировка
+    Hash,           // Ключ HashMap и HashSet
     Default,        // Type::default()
 )]
 struct MyType { /* ... */ }
 ```
 
-### Module Visibility Quick Reference
+### Видимость модулей кратко
 
 ```text
-pub           → visible everywhere
-pub(crate)    → visible within the crate
-pub(super)    → visible to parent module
-pub(in path)  → visible within a specific path
-(nothing)     → private to current module + children
+pub           → видно везде
+pub(crate)    → видно внутри крейта
+pub(super)    → видно родительному модулю
+pub(in path)  → видно внутри указанного пути
+(ничего)      → закрыто для текущего модуля и дочерних
 ```
 
-### Further Reading
+### Что читать дальше
 
-| Resource | Why |
+| Источник | Зачем |
 |----------|-----|
-| [Rust Design Patterns](https://rust-unofficial.github.io/patterns/) | Catalog of idiomatic patterns and anti-patterns |
-| [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/) | Official checklist for polished public APIs |
-| [Rust Atomics and Locks](https://marabos.nl/atomics/) | Mara Bos's deep dive into concurrency primitives |
-| [The Rustonomicon](https://doc.rust-lang.org/nomicon/) | Official guide to unsafe Rust and dark corners |
-| [Error Handling in Rust](https://blog.burntsushi.net/rust-error-handling/) | Andrew Gallant's comprehensive guide |
-| [Jon Gjengset — Crust of Rust series](https://www.youtube.com/playlist?list=PLqbS7AVVErFiWDOAVrPt7aYmnuuOLYvOa) | Deep dives into iterators, lifetimes, channels, etc. |
-| [Effective Rust](https://www.lurklurk.org/effective-rust/) | 35 specific ways to improve your Rust code |
+| [Rust Design Patterns](https://rust-unofficial.github.io/patterns/) | Каталог идиоматичных приёмов и антипаттернов |
+| [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/) | Официальный чек-лист для отточенных открытых API |
+| [Rust Atomics and Locks](https://marabos.nl/atomics/) | Подробный разбор примитивов одновременности от Мары Бос |
+| [The Rustonomicon](https://doc.rust-lang.org/nomicon/) | Официальное руководство по `unsafe` и тёмным углам |
+| [Error Handling in Rust](https://blog.burntsushi.net/rust-error-handling/) | Подробное руководство Эндрю Галланта |
+| [Jon Gjengset — Crust of Rust series](https://www.youtube.com/playlist?list=PLqbS7AVVErFiWDOAVrPt7aYmnuuOLYvOa) | Разборы итераторов, времён жизни, каналов и другого |
+| [Effective Rust](https://www.lurklurk.org/effective-rust/) | 35 конкретных способов улучшить код на Rust |
 
 ***
 
-*End of Rust Patterns & Engineering How-Tos*
-
+*Конец книги «Паттерны Rust и инженерные приёмы»*
